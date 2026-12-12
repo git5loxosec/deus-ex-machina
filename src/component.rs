@@ -1,0 +1,332 @@
+//! Fuentes independientes, incluidas en el historial y el laboratorio de Studio.
+use crate::{
+    agent::{Action, Plan},
+    intent::{has, language, normalize, quoted},
+    projects,
+};
+use anyhow::{ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::Path};
+pub fn name(path: &str) -> Option<&str> {
+    path.strip_prefix("modules/")?
+        .strip_suffix(".js")
+        .filter(|id| projects::valid_id(id))
+}
+pub fn is_file(path: &str) -> bool {
+    name(path).is_some()
+}
+pub fn collect(dir: &Path, data: &mut BTreeMap<String, String>) -> Result<()> {
+    if !dir.join("modules").try_exists()? {
+        return Ok(());
+    }
+    for (i, file) in projects::files(dir)?
+        .into_iter()
+        .filter(|e| is_file(&e.path))
+        .enumerate()
+    {
+        ensure!(i < 96, "La interfaz admite 96 módulos activos.");
+        let source = projects::read_text(dir, &file.path)?;
+        ensure!(
+            !source.trim().is_empty(),
+            "El módulo {} está vacío",
+            file.path
+        );
+        data.insert(file.path, source);
+    }
+    Ok(())
+}
+pub fn manifest(data: &BTreeMap<String, String>) -> String {
+    let mut js = String::new();
+    let mut entries = vec![];
+    for (path, source) in data {
+        if let Some(id) = name(path) {
+            let digest = projects::hash(source);
+            let index = entries.len();
+            js.push_str(&format!(
+                "import * as m{index} from './{path}?v={digest}';\n"
+            ));
+            entries.push(format!("['{id}',m{index},'{digest}']"));
+        }
+    }
+    let base = data
+        .get("extension.js")
+        .map(|t| projects::hash(t))
+        .unwrap_or_default();
+    format!(
+        "{js}export const base = '{base}';\nexport default [{}];\n",
+        entries.join(",")
+    )
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Spec {
+    pub name: String,
+    pub target: String,
+    pub placement: String,
+    pub code: String,
+    #[serde(default)]
+    pub css: String,
+    #[serde(default)]
+    pub test: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::objective::Expectation>,
+}
+fn js(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+fn valid(p: &str) -> bool {
+    matches!(p, "before" | "after" | "append" | "prepend" | "replace")
+}
+pub fn compile(s: &Spec) -> Result<Action> {
+    ensure!(
+        projects::valid_id(&s.name),
+        "Usa un nombre de módulo en minúsculas sin espacios."
+    );
+    ensure!(
+        !s.target.trim().is_empty() && s.target.len() <= 360 && valid(&s.placement),
+        "Se necesita un selector CSS único y una posición válida."
+    );
+    ensure!(
+        s.checks.len() <= 16,
+        "Divide la tarea en menos interacciones."
+    );
+    ensure!(!s.code.trim().is_empty(), "Falta la implementación.");
+    let mut content=format!("export const target = {};\nexport const placement = {};\nexport const css = {};\n\nexport function mount({{root, anchor, ui, signal, notify, ask, run, navigate, preview, state}}) {{\n{}\n}}\n",
+        js(&s.target),js(&s.placement),js(&s.css),s.code);
+    if !s.test.trim().is_empty() {
+        content.push_str(&format!(
+            "\nexport async function test({{root, anchor, assert, events}}) {{\n{}\n}}\n",
+            s.test
+        ));
+    }
+    Ok(Action::WriteFile {
+        path: format!("modules/{}.js", s.name),
+        content,
+    })
+}
+pub fn expand(plan: &mut Plan, id: &str) -> Result<()> {
+    for op in &mut plan.actions {
+        if let Action::StudioModule(spec) = op {
+            ensure!(
+                id == projects::STUDIO,
+                "studio_module solo se usa en dem-studio"
+            );
+            ensure!(!spec.test.trim().is_empty(),"Incluye en test una prueba del comportamiento de studio_module con assert y eventos simulados.");
+            *op = compile(spec)?;
+        }
+    }
+    Ok(())
+}
+pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
+    let (action, title) = if let Some(body) = cmd.strip_prefix(":modulo ") {
+        let spec: Spec = serde_json::from_str(body).context("Usa :modulo con un objeto JSON")?;
+        let title = format!(
+            "Módulo {} · {} · {}",
+            spec.name, spec.placement, spec.target
+        );
+        (compile(&spec)?, title)
+    } else if let Some(body) = cmd.strip_prefix(":mover ") {
+        let mut fields = body.splitn(3, ' ');
+        let key = fields.next().unwrap_or_default();
+        let placement = fields.next().unwrap_or_default();
+        let target = fields.next().context("Falta el destino")?;
+        ensure!(
+            projects::valid_id(key) && valid(placement),
+            "Revisa el módulo y la posición."
+        );
+        let path = format!("modules/{key}.js");
+        let src = projects::read_text(dir, &path)?;
+        let mut lines = src.lines();
+        let a = lines.next().context("Sin destino")?;
+        let b = lines.next().context("Falta la posición")?;
+        ensure!(
+            a.starts_with("export const target = ") && b.starts_with("export const placement = "),
+            "Lee el módulo personalizado para cambiar su destino."
+        );
+        let find = format!("{a}\n{b}");
+        let replace = format!(
+            "export const target = {};\nexport const placement = {};",
+            js(target),
+            js(placement)
+        );
+        (
+            Action::PatchFile {
+                path,
+                find,
+                replace,
+            },
+            format!("Mover {key} · {target}"),
+        )
+    } else {
+        let key = cmd.strip_prefix(":quitar ").unwrap_or_default().trim();
+        ensure!(projects::valid_id(key), "Nombre de módulo incorrecto.");
+        (
+            Action::RemoveFile {
+                path: format!("modules/{key}.js"),
+            },
+            format!("Retirar {key}"),
+        )
+    };
+    Ok(Plan{goal:title,answer:"Preparé el cambio en el código de Studio. El ensayo comprueba el montaje y las pruebas del módulo antes de activarlo.".into(),actions:vec![action],more:false})
+}
+
+pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
+    let after = has(
+        n,
+        "derecha de|derecha del|despues de|despues del|debajo de|debajo del|tras",
+    );
+    let before = has(
+        n,
+        "izquierda de|izquierda del|antes de|antes del|encima de|encima del|sobre",
+    );
+    let adjacent = if after { "after" } else { "before" };
+    if has(n, "enviar|envio|send") {
+        return Some(("#send", adjacent));
+    }
+    if has(n, "logo|logotipo|marca de dem") {
+        return Some(("#brand", if before { "before" } else { "after" }));
+    }
+    if has(n, "ajustes|configuracion") && (after || before || has(n, "junto a|al lado")) {
+        return Some(("#settings", adjacent));
+    }
+    if has(n, "cabecera|encabezado|barra superior|arriba a la derecha") {
+        return Some(("#settings", "before"));
+    }
+    if has(n, "barra inferior|navegacion|barra de abajo") {
+        return Some(("#nav", if before { "prepend" } else { "append" }));
+    }
+    if has(n,"cuadro de texto|caja de texto|campo de texto|barra de mensajes|cuadro de mensajes|compositor|chat"){return Some((".composer",adjacent))}
+    if has(n, "orbe|esfera") {
+        return Some(("#field", if before { "before" } else { "after" }));
+    }
+    if has(
+        n,
+        "pestana terminal|vista terminal|en terminal|en la terminal",
+    ) {
+        return Some(("#terminal .bar", "append"));
+    }
+    if has(n, "en memoria|vista memoria|de memoria|en la memoria") {
+        return Some(("#memory .bar", "append"));
+    }
+    if has(n, "editor|vista codigo") {
+        return Some(("#code .bar", "append"));
+    }
+    if has(n, "inicio|bienvenida") {
+        return Some((".starters", "append"));
+    }
+    None
+}
+pub fn feature(n: &str) -> bool {
+    if has(n, "conserva el boton|manten el boton|respeta el boton")
+        && !has(n, "un boton|un menu|otro boton|un panel")
+    {
+        return false;
+    }
+    has(n,"boton|botones|menu|panel|control interactivo|componente|interruptor|desplegable|deslizador|widget|temporizador|contador|cronometro|pestana nueva|barra de herramientas") &&
+        (has(n,"crea|creame|crear|hazme|haz un|desarrolla|anade|anademe|anadir|agrega|agregame|inserta|construye|implementa|programa|incluye|coloca|dame|nuevo|nueva|quiero un boton|quiero un menu|pon un boton|pon un menu|ponme un boton|ponme un menu|funcion|funciones|accion|acciones|comportamiento|que calcule|que permita|al pulsar|al tocar|al hacer|que abra|que cuente|que haga|que muestre|que cambie|cuando|que ejecute")||has(n,"mueve|reubica|elimina|retira|quita|borra|edita|modifica|actualiza|reprograma")&&n.contains(" literal "))
+}
+pub fn natural(q: &str) -> Option<String> {
+    let n = language(q);
+    if !feature(&n) || q.len() > 460 || q.contains('\n') {
+        return None;
+    }
+    if crate::objective::counts(&n) {
+        let count = crate::objective::counter(q)?;
+        return Some(format!(
+            ":modulo {}",
+            serde_json::to_string(&count.spec).ok()?
+        ));
+    }
+    if !has(&n, "menu|desplegable") && has(&n, "y|ademas|despues de eso|e incluye|sin|excepto|pero")
+    {
+        return None;
+    }
+    if has(&n, "menu|desplegable") && !has(&n, "quita|elimina|retira|borra|mueve|reubica") {
+        let destinations="crea creame haz hazme crea agrega anade dame introduce quiero un menu desplegable en tu web ui de dem interfaz la cabecera encabezado barra superior con terminal memoria presencia codigo editor y a acceso accesos para ir abrir literal antes despues del logo ajustes junto";
+        if n.split_whitespace()
+            .any(|word| !destinations.split_whitespace().any(|v| word == v))
+        {
+            return None;
+        }
+    }
+    // Las solicitudes con lógica adicional necesitan código del proveedor.
+    // No simplificar instrucciones abiertas a un control local incompleto.
+    if has(&n,"edita|modifica|actualiza|reprograma|comportamiento|funciones|opciones extra|cada vez que|tambien|color aleatorio|personalizada|luego|reiniciar|reinicia|configurable|multiplique|reste|de dos en dos|de tres en tres|por segundo|solamente si|siempre que|con sonido|cuando|cantidad|calcule|permita|formulario|que guarde|que copie|que registre|que cambie|y despues")
+        || n.split_whitespace().any(|word|word.parse::<u32>().is_ok_and(|v| v!=1)){
+        return None;
+    }
+    let label = quoted(q)?;
+    let id = normalize(&label)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    if !projects::valid_id(&id) || label.chars().count() > 40 {
+        return None;
+    }
+    if has(&n, "elimina|retira|quita|borra") && n.split_whitespace().count() < 10 {
+        return Some(format!(":quitar {id}"));
+    }
+    let (target, placement) = place(&n)?;
+    if has(&n, "mueve|reubica") && !has(&n, "y|ademas|tambien|luego|modifica|cambia") {
+        return Some(format!(":mover {id} {placement} {target}"));
+    }
+    if has(&n,"mueve|reubica|excepto|ademas|personalizado|archivo|codigo fuente|javascript|funcion que|animacion|efecto|animado|animada|guarda|cada segundo|segundos|doble|otro boton|varios|color de fondo|api|teclado|arrastrar|reinicie|resetear|alarma|y que|en ingles|y cambia|y agrega|y anade"){return None}
+    let mut spec = Spec {
+        name: id,
+        target: target.into(),
+        placement: placement.into(),
+        ..Default::default()
+    };
+    let label_js = js(&label);
+    let init=format!("const b = document.createElement('button');\nb.type = 'button';\nb.textContent = {label_js};\nroot.append(b);\n");
+    let find = "const b = root.querySelector('button');\nassert(b, 'Falta el botón');\n";
+    if has(&n,"menu|desplegable"){
+        let mut items=vec![];
+        for (word,title,page) in [("presencia","Presencia","presence"),("terminal","Terminal","terminal"),("codigo|editor","Código","code"),("memoria","Memoria","memory")]{
+            if has(&n,word){items.push((title,page))}
+        }
+        if items.is_empty()||n.matches(" literal ").count()!=1||has(&n,"temporizador|contador|configurar|perfil|ajustes visuales|aspecto|colores|fondo|efectos|tema|opacidad|formulario|brillo|estilo|hora|fecha"){return None}
+        let links=serde_json::to_string(&items).ok()?;
+        spec.code=init+&format!("const pages = {links};\n")+r#"const panel = document.createElement('dialog');
+panel.className = 'dem-popover';
+panel.setAttribute('aria-label', b.textContent);
+for (const [title, page] of pages) {
+  const entry = document.createElement('button');
+  entry.type = 'button';
+  entry.textContent = title;
+  entry.onclick = () => { panel.close(); navigate(page); };
+  panel.append(entry);
+}
+const close = document.createElement('button');
+close.type = 'button'; close.textContent = 'Cerrar';
+close.onclick = () => panel.close(); panel.append(close);
+root.append(panel);
+b.setAttribute('aria-haspopup','dialog');
+b.onclick = () => panel.showModal();"#;
+        spec.test=find.to_string()+r#"b.click();
+const panel = root.querySelector('dialog');
+assert(panel.open, 'No abrió el menú');
+panel.querySelector('button').click();
+assert(!panel.open && events.some(x => x.type==='navigate'), 'No funciona la acción');"#;
+    }else if has(&n,"abrir|abra|abre|lleve|ir a|mostrar|muestre") && !has(&n,"nuevo archivo|ventana|modal|estado|mensaje|panel|reloj|foto|fecha|hora|datos|historial"){
+        let choices=[("memoria","memory"),("terminal","terminal"),("editor|codigo","code"),("presencia","presence")];
+        let found=choices.iter().filter(|(k,_)|has(&n,k)).collect::<Vec<_>>();
+        if found.len()!=1{return None}
+        let page=found[0].1;
+        spec.code=init+&format!("b.onclick = () => navigate('{page}');");
+        spec.test=find.to_string()+&format!("b.click();\nassert(events.at(-1)?.value === '{page}', 'Destino incorrecto');");
+    }else if has(&n,"ejecute|ejecutar|ejecuta|corra"){
+        let cmd=quoted(q.split_once(&label)?.1.trim_start_matches(['»','”','"','\'']))?;
+        if cmd.is_empty()||cmd.contains('\n'){return None}
+        let (action,cmd)=if has(&n,"mi comando|el comando guardado|tu comando|comando de dem") {
+            if !projects::valid_id(&cmd){return None}
+            ("ask",js(&format!(":ejecutar {cmd}")))
+        }else{("run",js(&cmd))};
+        spec.code=init+&format!("b.onclick = () => {action}({cmd});");
+        spec.test=find.to_string()+&format!("b.click();\nassert(events.at(-1)?.type === '{action}' && events.at(-1)?.value === {cmd}, 'Comando incorrecto');");
+    }else{return None}
+    if let Some(color) = crate::intent::named_color(&n) {
+        spec.css = format!(":host > button {{ color: {color}; }}");
+    }
+    Some(format!(":modulo {}", serde_json::to_string(&spec).ok()?))
+}

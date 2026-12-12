@@ -1,0 +1,204 @@
+use crate::{
+    agent::{self, Plan},
+    config::{Config, ProviderConfig},
+    memory::clip,
+};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use reqwest::Client;
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::task::JoinSet;
+
+#[derive(Clone)]
+struct Model {
+    family: &'static str,
+    cfg: ProviderConfig,
+}
+#[derive(Clone)]
+pub struct Router {
+    client: Client,
+    models: Vec<Model>,
+}
+
+impl Model {
+    fn label(&self) -> String {
+        format!("{} · {}", self.family, self.cfg.model)
+    }
+    async fn ask(&self, client: &Client, system: &str, input: &str) -> Result<String> {
+        let c = &self.cfg;
+        let url = c.endpoint.trim_end_matches('/');
+        ensure!(
+            url.starts_with("https://")
+                || ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"]
+                    .iter()
+                    .any(|s| url.starts_with(s)),
+            "Usa HTTPS o un modelo local"
+        );
+        let req=match self.family{
+            "Gemini"=>client.post(format!("{url}/{}:generateContent",c.model.trim_start_matches("models/")))
+              .header("x-goog-api-key",&c.api_key)
+              .json(&json!({"system_instruction":{"parts":[{"text":system}]},"contents":[{"role":"user","parts":[{"text":input}]}],"generationConfig":{"responseMimeType":"application/json"}})),
+            "Ollama"=>client.post(format!("{url}/api/generate"))
+              .json(&json!({"model":c.model,"system":system,"prompt":input,"format":"json","stream":false})),
+            name=>{
+                let mut request=client.post(format!("{url}/chat/completions")).bearer_auth(&c.api_key);
+                if name=="MiMo"{request=request.header("api-key",&c.api_key);}
+                request.json(&json!({"model":c.model,"messages":[{"role":"system","content":system},{"role":"user","content":input}]}))
+            }
+        };
+        let mut res = req.send().await.map_err(|e| {
+            if e.is_timeout() {
+                anyhow!("Tiempo de espera agotado")
+            } else {
+                anyhow!("No hubo conexión con {}", self.family)
+            }
+        })?;
+        ensure!(
+            res.status().is_success(),
+            "{} · HTTP {}",
+            self.family,
+            res.status()
+        );
+        let mut buf = Vec::new();
+        while let Some(chunk) = res
+            .chunk()
+            .await
+            .map_err(|_| anyhow!("Respuesta interrumpida"))?
+        {
+            ensure!(
+                buf.len() + chunk.len() <= 2 * 1024 * 1024,
+                "Respuesta demasiado grande"
+            );
+            buf.extend_from_slice(&chunk);
+        }
+        let v: Value = serde_json::from_slice(&buf)?;
+        let text = match self.family {
+            "Gemini" => v["candidates"][0]["content"]["parts"]
+                .as_array()
+                .context("Gemini no devolvió texto")?
+                .iter()
+                .filter(|s| s["thought"] != true)
+                .filter_map(|p| p["text"].as_str())
+                .collect::<String>(),
+            "Ollama" => v["response"].as_str().unwrap_or_default().to_string(),
+            _ => v["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        };
+        ensure!(!text.trim().is_empty(), "Sin respuesta de {}", self.family);
+        Ok(text)
+    }
+    async fn plan(&self, client: &Client, system: &str, input: &str) -> Result<Plan> {
+        agent::parse(&self.ask(client, system, input).await?)
+    }
+}
+impl Router {
+    pub fn new(conf: &Config) -> Result<Self> {
+        let defaults = Config::default();
+        let mut models = Vec::new();
+        for (family, c, default) in [
+            ("Gemini", conf.get_gemini(), defaults.get_gemini()),
+            ("DeepSeek", conf.get_deepseek(), defaults.get_deepseek()),
+            ("MiMo", conf.get_mimo(), defaults.get_mimo()),
+            ("OpenAI", conf.get_openai(), defaults.get_openai()),
+            ("Ollama", conf.get_local(), defaults.get_local()),
+        ] {
+            if let (Some(mut cfg), Some(d)) = (c, default) {
+                if !cfg.enabled
+                    || (family != "Ollama"
+                        && (cfg.api_key.trim().is_empty()
+                            || cfg.api_key.contains("YOUR_")
+                            || cfg.api_key.starts_with("env:")))
+                {
+                    continue;
+                }
+                if cfg.endpoint.trim().is_empty() {
+                    cfg.endpoint = d.endpoint;
+                }
+                if cfg.model.trim().is_empty() {
+                    cfg.model = d.model;
+                }
+                models.push(Model { family, cfg });
+            }
+        }
+        let client = Client::builder()
+            .timeout(Duration::from_secs(110))
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self { client, models })
+    }
+    pub fn names(&self) -> Vec<String> {
+        self.models.iter().map(Model::label).collect()
+    }
+    pub async fn diagnose(&self) -> Result<String> {
+        let model = self
+            .models
+            .first()
+            .context("Configura un proveedor en ~/.config/dem/config.toml")?;
+        model
+            .ask(
+                &self.client,
+                "Responde con un objeto JSON.",
+                "Devuelve {\"ok\":true}",
+            )
+            .await?;
+        Ok(format!("{} respondió", model.label()))
+    }
+    pub async fn plan(&self, mode: &str, system: &str, input: &str) -> Result<(String, Plan)> {
+        if self.models.is_empty() {
+            bail!("Sin modelo configurado. Usa :api set en Termux o activa Ollama en config.toml. Los comandos locales siguen disponibles.")
+        }
+        if mode == "ensemble" && self.models.len() > 1 {
+            let mut set = JoinSet::new();
+            for (i, m) in self.models.iter().cloned().enumerate() {
+                let (sys, q, client) = (system.to_owned(), input.to_owned(), self.client.clone());
+                set.spawn(async move { (i, m.plan(&client, &sys, &q).await) });
+            }
+            let mut valid = vec![];
+            while let Some(result) = set.join_next().await {
+                if let Ok((i, Ok(p))) = result {
+                    valid.push((i, p));
+                }
+            }
+            valid.sort_by_key(|x| x.0);
+            ensure!(
+                !valid.is_empty(),
+                "Los proveedores no devolvieron un plan válido"
+            );
+            let judge = &self.models[valid[0].0];
+            if valid.len() > 1 {
+                let choices = valid
+                    .iter()
+                    .map(|(_, p)| clip(&serde_json::to_string(p).unwrap_or_default(), 4000))
+                    .collect::<Vec<_>>();
+                let prompt=json!({"tarea":input,"alternativas":choices,"objetivo":"Devuelve un único plan completo y coherente. No ejecutes propuestas rivales."}).to_string();
+                if let Ok(p) = judge.plan(&self.client, system, &prompt).await {
+                    return Ok((format!("Consenso · {} modelos", valid.len()), p));
+                }
+            }
+            return Ok((judge.label(), valid.remove(0).1));
+        }
+        let mut errors = Vec::new();
+        for m in &self.models {
+            match m.plan(&self.client, system, input).await {
+                Ok(p) => return Ok((m.label(), p)),
+                Err(e) => errors.push(format!("{} · {e}", m.family)),
+            }
+            if mode == "single" {
+                break;
+            }
+        }
+        bail!("{}", errors.join("\n"))
+    }
+}
+pub fn focus(profile: &str) -> &'static str {
+    match profile{
+        "cybersecurity"|"secops"=>"Limítate a prácticas defensivas de configuración, permisos y copias de seguridad locales.",
+        "gamedev"|"game"=>"Prioriza juegos originales, controles táctiles y rendimiento medible en móvil.",
+        "image_gen"|"image"=>"Ayuda con diseño visual, SVG y descripciones de imágenes.",
+        "self_healing"|"healing"=>"Diagnostica fallos del proyecto y propone parches mínimos con pruebas.",
+        _=>"Prioriza el desarrollo local en Termux, la exactitud y el consumo bajo de recursos.",
+    }
+}

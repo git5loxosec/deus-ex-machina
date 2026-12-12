@@ -1,0 +1,418 @@
+mod agent;
+mod api_manager;
+mod archive;
+mod catalog;
+mod commands;
+mod component;
+mod config;
+mod continuity;
+mod defense;
+mod dialogue;
+mod intent;
+mod journal;
+mod lab;
+mod live;
+mod memory;
+mod mission;
+mod objective;
+mod portrait;
+mod presence;
+mod projects;
+mod router;
+mod safety;
+mod snapshot;
+mod source;
+mod universe;
+mod upgrade;
+mod web_server;
+
+use anyhow::{bail, ensure, Result};
+use clap::Parser;
+use config::Config;
+use memory::{clean, Run};
+use presence::{Presence, Request};
+use std::{
+    io::{self, Write},
+    sync::Arc,
+};
+
+#[derive(Parser)]
+#[command(author, display_name = "DEM", version = concat!("v", env!("CARGO_PKG_VERSION")), about = "DEM · Presencia local para Termux y Linux")]
+struct Args {
+    /// Realiza una petición sin iniciar el servidor.
+    #[arg(short = 'q', long = "query")]
+    query: Option<String>,
+    #[arg(long, default_value = "principal")]
+    project: String,
+    #[arg(short = 'p', long)]
+    profile: Option<String>,
+    #[arg(short = 'm', long)]
+    mode: Option<String>,
+    #[arg(short = 'w', long)]
+    port: Option<u16>,
+    /// Sirve Studio sin abrir el intérprete.
+    #[arg(long, conflicts_with = "query")]
+    serve: bool,
+    /// Abre el enlace de sesión en el navegador de Android.
+    #[arg(long, conflicts_with = "query")]
+    open: bool,
+    /// Usa la interfaz original integrada en el binario.
+    #[arg(long)]
+    safe_ui: bool,
+    /// Restaura la interfaz integrada y sale.
+    #[arg(long)]
+    reset_ui: bool,
+    /// Solo terminal.
+    #[arg(long,conflicts_with_all=["serve","open"])]
+    no_web: bool,
+}
+const HELP:&str=":projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
+:respaldo-memoria  ·  :restaurar-memoria ID
+:contexto  ·  :recordar tema  ·  :remember texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
+:retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
+:files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
+:comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
+:run orden  ·  :objetivos  ·  :rutinas  ·  :hacer nombre
+:rutina nombre | tarea  ·  :responder id texto
+:pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
+:mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
+:modulo JSON  ·  :mover nombre before selector  ·  :html nombre código  ·  :editar archivo antes => después  ·  :quitar nombre
+:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
+fn print_run(r: &Run) {
+    println!("\n[{}] {}   {} ms", r.status, clean(&r.goal), r.elapsed_ms);
+    for condition in &r.criteria {
+        println!("  · {}", clean(condition));
+    }
+    for step in &r.steps {
+        println!(
+            "  {} · {} · {}\n{}",
+            step.tool,
+            clean(&step.label),
+            step.state,
+            clean(&step.output)
+        );
+    }
+    println!("{}", clean(&r.reply));
+    if r.status == "pending" {
+        if r.lab.is_none()
+            && r.rounds > 0
+            && r.steps
+                .last()
+                .is_some_and(|s| matches!(s.tool.as_str(), "patch_file" | "write_file"))
+        {
+            println!("En DEM Core puedes usar :auto {} para probar en una copia. Añade compartir para enviar diagnósticos y permitir dos correcciones automáticas con ejecución de Cargo.",r.ticket);
+        }
+        println!(
+            "Revisa el plan. Confirma con :approve {} o descarta con :reject {}",
+            r.ticket, r.ticket
+        );
+    }
+}
+async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bool) -> Result<()> {
+    let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+    let arg = arg.trim();
+    match cmd {
+        ":defensa" => {
+            println!("{}", defense::status(&app.store.root)?.summary());
+            return Ok(());
+        }
+        ":proteger" => {
+            app.protect("Pausa solicitada en la terminal.")?;
+            println!("{}", defense::PAUSED);
+            return Ok(());
+        }
+        ":reanudar-modelos" => {
+            ensure!(
+                arg == "CONFIRMAR",
+                "Usa :reanudar-modelos CONFIRMAR en la terminal local."
+            );
+            defense::resume_models(&app.store.root)?;
+            println!("Acceso a los modelos restablecido.");
+            return Ok(());
+        }
+        ":recuperar" => {
+            ensure!(arg == "CONFIRMAR", "{}", defense::RECOVERY);
+            defense::recover(&app.store.root)?;
+            println!("Activada la base integrada. Se conservaron los proyectos. Usa exit y vuelve a iniciar dem --open para obtener un enlace nuevo.");
+            return Ok(());
+        }
+        _ => {}
+    }
+    defense::inspect(&app.store.root)?.allow()?;
+    let line = match cmd {
+        ":improve" if !arg.is_empty() => {
+            *id = source::open(&app.store)?.id;
+            arg
+        }
+        ":studio" if !arg.is_empty() => {
+            *id = projects::STUDIO.into();
+            arg
+        }
+        _ => line,
+    };
+    let route = crate::intent::classify(id, line);
+    if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
+        *id = projects::STUDIO.into();
+        println!("Destino · DEM Studio");
+    }
+    if route.destination(id) == "dem-core" && *id != "dem-core" {
+        *id = source::open(&app.store)?.id;
+        println!("Destino · DEM Core");
+    }
+    let m = app.mem(id)?;
+    match cmd {
+        ":help" => println!("{HELP}"),
+        ":source" => {
+            let meta = source::open(&app.store)?;
+            *id = meta.id;
+            if let Some(notice) = source::draft_notice(&app.store) {
+                println!("{notice}");
+            }
+            println!("Copia de trabajo · {}. Para compilar e instalar manualmente usa bash install.sh --build en esa carpeta.",app.store.dir(id)?.display());
+        }
+        ":shell" => {
+            ensure!(
+                interactive,
+                "La consola interactiva requiere el intérprete local."
+            );
+            let _guard = m.writable()?;
+            println!("Bash interactivo de Termux. Con exit regresas a DEM.");
+            let _ = std::process::Command::new("bash")
+                .arg("-i")
+                .current_dir(m.cwd()?)
+                .status()?;
+        }
+        ":projects" => {
+            for p in app.store.list()? {
+                println!("{}  {}", p.id, clean(&p.name));
+            }
+        }
+        ":use" | ":studio" if cmd == ":use" || arg.is_empty() => {
+            let target = if cmd == ":studio" {
+                projects::STUDIO
+            } else {
+                arg
+            };
+            app.store.meta(target)?;
+            *id = target.into();
+            println!("Proyecto · {id}");
+        }
+        ":new" => {
+            *id = app.store.create(arg)?.id;
+            println!("Proyecto creado · {id}");
+        }
+        ":respaldo-memoria" => {
+            let (key, file) = archive::backup(&m, id)?;
+            println!("Respaldo local {key} · {}\nContiene conversaciones y notas en texto legible. Guarda una copia privada en otro dispositivo.",file.display());
+        }
+        ":restaurar-memoria" => {
+            let count = archive::restore(&m, id, arg.trim())?;
+            println!("Registros de memoria recuperados · {count}");
+        }
+        ":remember" => {
+            let _guard = m.writable()?;
+            m.pin(arg)?;
+            println!("Nota fijada.");
+        }
+        ":memory" => {
+            for p in m.pins()? {
+                println!("#{} {}", p.id, clean(&p.text));
+            }
+        }
+        ":find" => {
+            for (_, s) in m.search(arg)? {
+                println!("{}", clean(&s));
+            }
+        }
+        ":forget" => {
+            let _guard = m.writable()?;
+            m.forget(arg.parse()?)?;
+            println!("Nota eliminada.");
+        }
+        ":clear" => {
+            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar las notas, el historial y el directorio guardado.");
+            let _g = m.writable()?;
+            m.clear()?;
+            println!("Memoria vaciada.");
+        }
+        ":history" => {
+            let _ = m.lock();
+            for r in m.history(12, None)? {
+                println!("› {}", clean(&r.prompt));
+                print_run(&r);
+            }
+        }
+        ":pending" => {
+            let _ = m.lock();
+            if let Some(r) = m.last()?.filter(|r| r.status == "pending") {
+                print_run(&r)
+            } else {
+                println!("Sin propuestas pendientes.")
+            }
+        }
+        ":stop" => app.stop(id)?,
+        ":api" | ":check-api" => {
+            if arg == "set" || arg.starts_with("set ") {
+                ensure!(
+                    interactive,
+                    "Configura la clave en el intérprete interactivo de DEM."
+                );
+                let key = if arg == "set" {
+                    rpassword::prompt_password("Clave de Gemini (entrada oculta) · ")?
+                } else {
+                    arg.trim_start_matches("set ").to_string()
+                };
+                let router = api_manager::activate(&key).await?;
+                *app.router.write().unwrap() = router;
+                println!("Gemini verificado. Configuración actualizada.");
+            } else {
+                let router = app.router.read().unwrap().clone();
+                println!("{}", router.diagnose().await?);
+            }
+        }
+        ":activate" => {
+            ensure!(
+                id == projects::STUDIO,
+                "Entra con :studio para activar una versión."
+            );
+            let _guard = m.writable()?;
+            let v = arg.trim_start_matches('v').parse()?;
+            app.store.activate(Some(v))?;
+            app.live.notify();
+            println!("Studio activo · revisión {v}. Para volver usa :reset-ui.");
+        }
+        ":studio-base" | ":core-base" => {
+            let studio = cmd == ":studio-base";
+            ensure!(arg=="CONFIRMAR","Usa {cmd} CONFIRMAR para sustituir los archivos integrados y guardar una nueva versión.");
+            let target = if studio {
+                projects::STUDIO.into()
+            } else {
+                source::open(&app.store)?.id
+            };
+            let state = app.mem(&target)?;
+            let _guard = state.writable()?;
+            let v = source::write_base(&state.dir, studio)?;
+            println!("Base actualizada en {target} · v{v}");
+        }
+        ":reset-ui" => {
+            app.store.activate(None)?;
+            app.live.change(id, "", None, &[live::Op::Reset])?;
+            println!("Interfaz original restaurada.");
+        }
+        _ => {
+            let req = match cmd {
+                ":auto" => {
+                    let (ticket, opt) = arg.split_once(' ').unwrap_or((arg, ""));
+                    ensure!(
+                        matches!(opt, "" | "compartir"),
+                        "Usa :auto código [compartir]"
+                    );
+                    Request::Trial {
+                        activate: false,
+                        ticket: ticket.into(),
+                        share: opt == "compartir",
+                    }
+                }
+                ":approve" | ":reject" => Request::Decision {
+                    ticket: arg.into(),
+                    yes: cmd == ":approve",
+                    share: false,
+                },
+                _ => Request::Query(line.into()),
+            };
+            let mut task = app.start(id, req)?;
+            let run = tokio::select! {
+                res=&mut task=>res??,
+                _=tokio::signal::ctrl_c()=>{let _=app.stop(id);task.await??}
+            };
+            print_run(&run);
+            if run.status == "failed" {
+                bail!("Tarea incompleta")
+            }
+        }
+    }
+    Ok(())
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    unsafe {
+        libc::umask(0o077);
+    }
+    let args = Args::parse();
+    let mut conf = Config::load()?;
+    if let Some(profile) = args.profile {
+        conf.agent.active_profile = profile;
+    }
+    if let Some(mode) = args.mode {
+        conf.agent.mode = mode;
+    }
+    let app = Presence::new(&conf)?;
+    let mut id = args.project;
+    app.store.meta(&id)?;
+    if args.reset_ui {
+        app.store.activate(None)?;
+        app.live.change(&id, "", None, &[live::Op::Reset])?;
+        return Ok(());
+    }
+    if let Some(line) = args.query {
+        return query(&app, &mut id, line.trim(), false).await;
+    }
+    println!(
+        "DEM v{}  ·  {}  ·  {}",
+        env!("CARGO_PKG_VERSION"),
+        conf.agent.active_profile,
+        app.store.dir(&id)?.display()
+    );
+    if !args.no_web {
+        let link = web_server::start(
+            app.clone(),
+            args.port.unwrap_or(conf.agent.web_port),
+            args.safe_ui,
+            &id,
+        )
+        .await?;
+        println!("Studio local · enlace privado de esta sesión\n{link}");
+        if !args.serve {
+            println!(
+                "Usa este enlace nuevo. Para verificar la versión, abre Ajustes o escribe :status."
+            );
+        }
+        if args.open {
+            if let Err(e) = std::process::Command::new("termux-open-url")
+                .arg(&link)
+                .status()
+            {
+                eprintln!("Abre el enlace manualmente. {e}");
+            }
+        }
+    }
+    if args.serve {
+        tokio::signal::ctrl_c().await?;
+        return Ok(());
+    }
+    if defense::status(&app.store.root)?.paused() {
+        println!("{}", defense::PAUSED);
+    }
+    println!(":help muestra los comandos. Usa exit para salir.");
+    loop {
+        print!("\nDEM · {id} › ");
+        io::stdout().flush()?;
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line)? == 0 {
+            break;
+        }
+        let line = line.trim();
+        match line {
+            "exit" | "quit" => break,
+            "" => continue,
+            _ => {}
+        }
+        if let Err(e) = query(&app, &mut id, line, true).await {
+            eprintln!("{}", clean(&format!("{e:#}")));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

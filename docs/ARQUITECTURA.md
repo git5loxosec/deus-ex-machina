@@ -1,0 +1,94 @@
+# Arquitectura de DEM
+
+[Inicio](../README.md) · [Guía de uso](GUIA.md) · [Pruebas](../VERIFICACION.md)
+
+El ejecutable Rust contiene la interfaz base y sirve Studio en el equipo local. La terminal y la web comparten la misma lógica de tareas. El navegador dibuja las escenas, conserva el estado de los controles y obtiene medidas de lo que se ve. Las llamadas a modelos se hacen desde el núcleo.
+
+## Recorrido de una petición
+
+```mermaid
+flowchart TD
+  T["Terminal de DEM"] --> P["Motor de tareas"]
+  W["Studio web"] --> S["Servidor local"]
+  S --> P
+  P --> C["Contexto y destino"]
+  C --> R{"Acción reconocida"}
+  R -->|Sí| L["Operación local"]
+  R -->|Falta el destino| Q["Pregunta pendiente"]
+  R -->|Plan abierto| M["Modelo configurado"]
+  M --> V["Validación del plan"]
+  V --> A["Revisión y pruebas"]
+  L --> E["Resultado observable"]
+  A --> E
+  Q --> D["Memoria del proyecto"]
+  E --> D
+  D --> C
+```
+
+El diagrama resume las rutas principales. Una operación local también puede requerir aprobación. Si el usuario solo pide una explicación, el plan debe respetar esa intención.
+
+## Dónde está cada responsabilidad
+
+| Capa | Código de entrada | Qué conviene revisar |
+| --- | --- | --- |
+| Sesión | [main.rs](../src/main.rs), [web_server.rs](../src/web_server.rs) | CLI, apertura de pestaña, solicitudes, aprobaciones y acceso local |
+| Tareas | [presence.rs](../src/presence.rs), [mission.rs](../src/mission.rs) | Turno activo, objetivo, correcciones, evidencia, interrupción y resultado |
+| Lenguaje | [intent.rs](../src/intent.rs), [dialogue.rs](../src/dialogue.rs), [continuity.rs](../src/continuity.rs) | Peticiones directas, seguimiento de cambios, aclaraciones y destino |
+| Modelos | [config.rs](../src/config.rs), [router.rs](../src/router.rs), [agent.rs](../src/agent.rs) | Proveedor, modo, respuesta estructurada y herramientas |
+| Edición | [projects.rs](../src/projects.rs), [component.rs](../src/component.rs), [commands.rs](../src/commands.rs) | Versiones, módulos y órdenes propias |
+| Interfaz activa | [live.rs](../src/live.rs), [runtime.js](../studio/runtime.js), [live.js](../studio/live.js) | Estado declarado, montaje, cambios en caliente y comprobaciones |
+| Retratos | [portrait.rs](../src/portrait.rs), [portrait.js](../studio/portrait.js) | Interpretación, semilla, paleta, dibujo y descarga |
+| Memoria | [memory.rs](../src/memory.rs), [journal.rs](../src/journal.rs), [snapshot.rs](../src/snapshot.rs), [archive.rs](../src/archive.rs) | SQLite, índice, instantánea de lectura y copias |
+| Ensayos | [lab.rs](../src/lab.rs), [lab.js](../studio/lab.js), [objective.rs](../src/objective.rs) | Propuesta, copia temporal y criterios de aceptación |
+| Actualización | [source.rs](../src/source.rs), [upgrade.rs](../src/upgrade.rs) | Recursos integrados, borradores antiguos, candidato y respaldo |
+| Protección local | [defense.rs](../src/defense.rs), [safety.rs](../src/safety.rs) | Estado del entorno, pausas, controles y recuperación |
+
+## Seguir tres casos por el código
+
+### Una respuesta que llega después de reiniciar
+
+1. En Principal, la pregunta sobre la paleta deja un turno pendiente que espera uno o dos colores.
+2. La próxima ejecución vuelve a abrir la memoria del proyecto. Al recibir «Cian y violeta», el intérprete busca una pregunta compatible.
+3. El nuevo turno queda enlazado al anterior. La interfaz aplica los colores y verifica elementos concretos de la pestaña.
+4. Si falta la confirmación, el usuario puede distinguir un ajuste guardado de uno comprobado en pantalla.
+
+Reprodúcelo con [continuity.py](../tests/continuity.py). Prueba también en otro proyecto para comprobar que no hereda la pregunta.
+
+### Un retrato y dos afirmaciones
+
+El intérprete distingue una petición sobre la forma de DEM de una instrucción para escribir código o cambiar el fondo. Un retrato registra su semilla y paleta en el turno. El navegador reconstruye el lienzo de 1080 × 1080 cuando se necesita y ofrece el PNG. El color dorado de una variante pertenece a esa variante. Las imágenes previas mantienen sus parámetros.
+
+La resolución de respuestas cortas consulta como máximo cinco turnos recientes para este caso. Puede saltar intentos fallidos de la misma afirmación. Tras cambiar de tema, una aceptación sola puede requerir aclaración. Esta ruta produce una representación simbólica y tiene un vocabulario acotado.
+
+[portrait.py](../tests/portrait.py) comprueba que los archivos originales siguen intactos, que no se consultó un modelo para los retratos y que una propuesta posterior con destino ambiguo queda pendiente hasta la respuesta.
+
+### Un botón que hace algo
+
+Para el contador Pulso, el motor identifica el destino, la etiqueta y el umbral. Prepara el módulo y un ensayo que compara el comportamiento antes, durante y después del toque señalado. La propuesta puede revisarse antes de activarse. Al cambiar de versión, el código del módulo debe liberar los recursos asociados a su montaje.
+
+Los [ensayos de componentes](../tests/components.py) y [objetivos](../tests/objective.py) comprueban la posición del control, la continuidad del valor tras una recarga y el momento del aviso. Los mecanismos de verificación dependen del tipo de tarea. Una función arbitraria requiere pruebas adecuadas a la función.
+
+## Separación de los datos
+
+| Lugar predeterminado | Contenido |
+| --- | --- |
+| `~/.config/dem/config.toml` | Proveedores y preferencias. La raíz puede cambiar con `XDG_CONFIG_HOME`. |
+| `~/dem-workspace/projects/<id>` | Código del proyecto. `DEM_WORKSPACE` modifica la raíz del espacio de trabajo. |
+| `.presence/memory.db` en el proyecto | Turnos, estado e índices de la conversación |
+| `.versions` en el proyecto | Revisiones de los archivos |
+| `projects/dem-studio` | Fuentes de la interfaz editable |
+| `projects/dem-core` | Copia editable del ejecutable y de su interfaz integrada |
+
+Los archivos del proyecto, las notas, el historial de versiones y los permisos de una acción tienen ciclos de vida distintos. La memoria recupera antecedentes sin conceder permisos. La copia de conversaciones incluye solo parte de los datos. Consulta [qué se respalda](GUIA.md#copia-manual-de-conversaciones).
+
+## De la propuesta al ejecutable
+
+**Studio.** Los cambios directos de estilo pueden verse en la pestaña. Para una modificación de código, el laboratorio prepara una copia, prueba tamaños e interacciones y mantiene el borrador separado. La activación puede actualizar módulos y estilos o recargar la interfaz cuando cambia su estructura.
+
+**Core.** La copia en `dem-core` tiene su propio historial. Guardar una fuente no altera el proceso en marcha. Compila el candidato después de probarlo, revisa el destino y conserva la copia del binario anterior. La nueva versión entra en uso al reiniciar.
+
+**Distribución.** `Cargo.toml` define la versión del programa. El archivo `src/source.rs` indica qué fuentes se integran en el ejecutable. `packaging/archivos.txt` define qué archivos entran en la distribución de GitHub. Cambiar la primera lista requiere recompilar. Al añadir documentación suele bastar con actualizar la segunda.
+
+## Alcance
+
+La interfaz está diseñada para pantallas pequeñas y se adapta a escritorio. Abrir `127.0.0.1` en otro dispositivo apunta al propio dispositivo. La memoria disponible para un plan es una selección del historial. La precisión de las instrucciones abiertas depende del proveedor, del contexto y de las comprobaciones disponibles. El estado de DEM se conserva mientras se mantengan sus archivos.

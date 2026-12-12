@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="color-scheme" content="dark">
+<title>Deus Ex Machina</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="studio.css">
+<script src="release.js" defer></script>
+<script src="history.js" defer></script>
+<script src="studio.js" defer></script>
+<script src="portrait.js" defer></script>
+<script src="lab.js" defer></script>
+<script src="universe.js" defer></script>
+<script src="missions.js" defer></script>
+<script src="palette.js" defer></script>
+<script src="vision.js" defer></script>
+<script src="plan.js" defer></script>
+<script src="runtime.js" defer></script>
+<script src="live.js" defer></script>
+</head>
+<body>
+<header>
+  <button id="brand" aria-label="Mostrar inicio de Presencia"><svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="currentColor" stroke-width="3.4"><path d="M5 26 16 5l11 21M1 26h30M12 26l4-8 4 8"/></svg>DEM</button>
+  <button id="switch"><i data-i="folder"></i><strong id="projectName">Principal</strong><i data-i="down"></i></button>
+  <div class="right"><span id="connection"><b class="led"></b>Local</span><button id="liveToggle" hidden aria-label="Actualizar Studio" title="Actualizar Studio"><i data-i="live"></i><span>Actualizar</span></button><button aria-label="Ajustes" id="settings"><i data-i="sliders"></i></button></div>
+</header>
+<main>
+  <section id="presence" class="page">
+    <div class="scroll" id="stream">
+      <div id="welcome">
+        <div id="field"><canvas id="orb" aria-hidden="true"></canvas></div>
+        <div class="kicker"><span></span>Deus Ex Machina - Autonomous Cognitive Presence<span></span></div>
+        <h1>¿Qué vamos a crear?</h1>
+        <button id="modelStatus">Terminal local</button>
+        <button class="accent" id="resumeChat" hidden>Volver al chat</button>
+        <div class="starters">
+          <button id="startBuild"><i data-i="spark"></i>Crear una web</button>
+          <button id="startFiles"><i data-i="code"></i>Ver archivos</button>
+          <button id="startStudio"><i data-i="studio"></i>Editar Studio</button>
+        </div>
+      </div>
+      <div class="column" id="timeline" hidden>
+        <button id="older" class="light" hidden>Ver anteriores</button>
+        <div id="history"></div>
+      </div>
+    </div>
+    <div class="column dock">
+      <div class="widgets" data-zone="presence"></div><div id="extensions"></div><div id="shortcutBar" hidden></div><div class="composer">
+        <div id="attachment" hidden><i data-i="pick"></i><span></span><button aria-label="Quitar selección" id="unpick"><i data-i="x"></i></button></div>
+        <textarea rows="1" maxlength="16000" id="prompt" aria-label="Tarea para DEM" placeholder="Escribe una tarea para DEM…"></textarea>
+        <div class="row">
+          <button id="plus" aria-label="Acciones rápidas"><i data-i="plus"></i></button>
+          <label class="mode"><select id="mode" aria-label="Estrategia de modelo"><option value="fallback">Automático</option><option value="single">Un modelo</option><option value="ensemble">Consenso</option><option value="agent">Agente</option></select><i data-i="down"></i></label>
+          <button class="primary" id="send" aria-label="Enviar tarea"><i data-i="up"></i></button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="page column" id="terminal" hidden>
+    <div class="bar"><h2>Terminal</h2><small>Bash · sin root</small></div>
+    <div class="widgets" data-zone="terminal"></div><div id="console" class="scroll"></div>
+    <div id="cwd"></div>
+    <div class="chips"><button data-cmd="pwd">pwd</button><button data-cmd="ls -la">ls -la</button><button data-cmd="date">date</button><button data-cmd="cd @">cd @</button></div>
+    <form id="shellForm" class="line"><span>$</span><input id="command" aria-label="Comando de Bash" placeholder="Escribe un comando" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" aria-label="Revisar comando"><i data-i="arrow"></i></button></form>
+  </section>
+  <section class="page" id="code" hidden>
+    <div class="bar"><h2>Código</h2><button id="codeTools" class="accent" hidden>Probar</button><select id="version" aria-label="Versión"></select><button id="restore" class="accent" hidden>Restaurar</button><button id="newFile" aria-label="Nuevo archivo"><i data-i="plus"></i></button></div>
+    <div id="fileList"></div>
+    <div class="empty" id="codeEmpty"><i data-i="code"></i><h3>Tu primer archivo</h3><p>Crea un archivo o pide a DEM que escriba el código en Presencia.</p><button class="secondary" id="createIndex">Crear index.html</button></div>
+    <div class="editor" id="editor" hidden>
+      <div class="row"><strong id="filename"></strong><button id="askFile" aria-label="Pedir cambios a DEM"><i data-i="spark"></i></button><button id="saveFile" class="primary">Guardar</button></div>
+      <div class="widgets" data-zone="code"></div><div id="editSplit">
+      <div id="buffer"><pre id="numbers" aria-hidden="true"></pre><textarea aria-label="Contenido del archivo" id="source" wrap="off" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea></div>
+      <section id="labPane" aria-label="Ensayo de la interfaz" hidden>
+        <div class="labTools">
+          <select id="labSize" aria-label="Tamaño de prueba"><option value="360">Móvil · 360</option><option value="320">Compacto · 320</option><option value="768">Tablet · 768</option><option value="1366">PC · 1366</option></select>
+          <button id="labTest" title="Probar en cuatro tamaños">Probar los 4</button>
+          <button id="labZoom" hidden>1:1</button>
+          <button id="labExpand" aria-label="Ampliar ensayo" aria-pressed="false"><i data-i="external"></i></button>
+          <button id="labClose" aria-label="Cerrar ensayo"><i data-i="x"></i></button>
+        </div>
+        <div id="labCanvas" role="button" tabindex="0" aria-label="Ampliar la vista de ensayo"></div>
+        <output id="labStatus" aria-live="polite"></output>
+      </section>
+      </div>
+      <div class="row meta"><span id="position"></span><button class="accent" id="watchCode" hidden aria-pressed="false"><i data-i="eye"></i>Ensayo</button><span id="fileState"></span></div>
+    </div>
+  </section>
+  <section class="page" id="preview" hidden>
+    <div class="bar"><h2>Vista</h2><button id="inspect" class="secondary" aria-pressed="false"><i data-i="pick"></i>Seleccionar</button><button aria-label="Recargar vista previa" id="reload"><i data-i="refresh"></i></button><a id="pop" aria-label="Abrir en otra pestaña" target="_blank" rel="noopener noreferrer"><i data-i="external"></i></a></div>
+    <div class="empty" id="previewEmpty"><i data-i="eye"></i><h3>Sin vista previa</h3><p>La página aparecerá aquí cuando el proyecto tenga un index.html.</p><button class="secondary" id="toBuilder">Crear una página</button></div>
+    <div class="widgets" data-zone="preview"></div><div id="studioGuide" hidden>Borrador aislado de Studio · <button id="previewActivate" class="accent">Revisar y activar</button></div>
+    <iframe title="Proyecto aislado" id="frame" sandbox="allow-scripts allow-forms allow-modals" hidden></iframe>
+    <div class="row" id="picked" hidden><span></span><button id="askPicked" class="primary">Editar con DEM</button></div>
+  </section>
+  <section class="page column" id="memory" hidden>
+    <div class="bar"><h2>Memoria</h2><button id="missionsOpen" class="secondary"><i data-i="voice"></i>Misiones</button><button id="erase" aria-label="Vaciar memoria"><i data-i="trash"></i></button></div>
+    <div class="scroll">
+      <div class="widgets" data-zone="memory"></div><p>Este historial pertenece al proyecto actual. Las notas fijadas acompañan cada consulta al modelo.</p>
+      <details id="journal">
+        <summary>Continuidad del proyecto</summary>
+        <div id="journalFilters" role="group" aria-label="Filtrar historial">
+          <button data-section="recent" aria-pressed="true">Recientes</button>
+          <button data-section="open">Pendientes</button>
+          <button data-section="decisions">Decisiones</button>
+          <button data-section="changes">Cambios</button>
+          <button data-section="all">Todo</button>
+        </div>
+        <div id="journalRows" aria-live="polite"></div>
+      </details>
+      <h3>Notas fijadas <small id="pinCount"></small></h3>
+      <form class="line" id="pinForm"><input id="pin" placeholder="Preferencia o decisión…" aria-label="Nota" maxlength="320" required><button class="primary" aria-label="Fijar nota"><i data-i="plus"></i></button></form>
+      <div id="pins"></div>
+      <h3>Buscar en el historial</h3>
+      <form class="line" id="findForm"><input type="search" id="term" placeholder="Palabra o tema" aria-label="Buscar en memoria" required><button aria-label="Buscar"><i data-i="search"></i></button></form>
+      <div id="matches"></div>
+    </div>
+  </section>
+</main>
+<nav id="nav" aria-label="Principal">
+  <button data-page="presence" class="active"><i data-i="voice"></i>Presencia</button>
+  <button data-page="terminal"><i data-i="terminal"></i>Terminal</button>
+  <button data-page="code"><i data-i="code"></i>Código</button>
+  <button data-page="preview"><i data-i="eye"></i>Vista</button>
+  <button data-page="memory"><i data-i="memory"></i>Memoria</button>
+</nav>
+<div id="taskBadge" hidden><button id="seeTask"></button></div>
+<div id="livePicking" hidden><span>Selecciona un elemento</span><button id="cancelPick">Cancelar</button></div>
+<dialog id="livePanel" aria-labelledby="liveHeading">
+  <div class="liveTop"><div><div id="liveBadge">Conectando…</div><h2 id="liveHeading">Código y versiones</h2></div>
+    <button id="liveClose" aria-label="Cerrar panel"><i data-i="x"></i></button>
+  </div>
+  <div id="liveBody"></div><div id="liveNotice" role="status"></div>
+</dialog>
+<dialog id="sheet"><div class="row"><h2 id="sheetTitle"></h2><button id="close" aria-label="Cerrar"><i data-i="x"></i></button></div><div id="sheetBody"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="pair" hidden>
+  <div><div class="kicker">DEM · Studio</div><h1>Conecta con Termux</h1><p>Abre el enlace privado que muestra <code>dem --open</code> o pégalo aquí. Se renueva al reiniciar DEM.</p><form id="connect"><input type="password" id="key" aria-label="Enlace privado" autocomplete="off" placeholder="Enlace de esta sesión"><button class="primary">Conectar</button></form><p id="reason"></p></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#090d18">
+<title>DEM v2.0.0 · Cuaderno de pruebas</title>
+<style>
+*{box-sizing:border-box}body{--line:#2a354b;--cyan:#58e9ef;--muted:#abb9d1;--panel:#111827;background:radial-gradient(ellipse 540px 380px at 85% 0,#251e4c,transparent),#090d18;color:#f2f6ff;font:16px/1.5 system-ui,sans-serif;margin:0}main{max-width:900px;padding:22px clamp(14px,3vw,34px) 70px;margin:auto}h1,h2,p{margin:0}h1{font-size:clamp(25px,5.3vw,38px);letter-spacing:-.044em;line-height:1.12;margin:14px 0 9px}h2{font-size:20px;line-height:1.25;margin:26px 0 4px;letter-spacing:-.02em}
+p,small,.muted{color:var(--muted);font-size:14px}button,input,select,textarea,.btn{min-width:0;font:inherit;color:inherit;border:1px solid #34425d;border-radius:11px;min-height:44px;padding:8px 11px;background:#121c30}button,select,.btn,summary{cursor:pointer}button,.btn{font-weight:600;font-size:14px;touch-action:manipulation}button:hover,.btn:hover{border-color:var(--cyan)}:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{min-width:0}.label,.id{font:700 13px ui-monospace,monospace;color:var(--cyan);letter-spacing:.04em}.label{letter-spacing:.09em}.spacer{flex:1}.meter{margin:22px 0 15px}.track{height:7px;border-radius:5px;overflow:hidden;display:flex;background:#30384e;margin:10px 0}.track>*{transition:width .25s}#passed{background:#68e3b2}#failed{background:#ff8b9a}#blocked{background:#efbe67}#counts{font-size:14px}.panel,details.case{background:var(--panel);border:1px solid var(--line);border-radius:15px;margin:11px 0;overflow:hidden}
+summary{list-style:none;padding:15px;font-weight:620;line-height:1.35}summary::-webkit-details-marker{display:none}summary:after{content:'＋';margin-left:auto;color:var(--muted);justify-self:end}details[open]>summary:after{content:'−'}details[open]{border-color:#465977}.panel>summary,summary.card{display:grid;grid-template-columns:1fr 22px;gap:7px;align-items:center}summary.card{grid-template-columns:37px 1fr 22px;overflow-wrap:anywhere}.state{grid-column:2;font-weight:500;font-size:13px;color:var(--muted)}.card:after{grid-column:3;grid-row:1/3}
+[data-state="ok"] .state{color:#75eac0}[data-state="error"] .state{color:#ff97a5}[data-state="block"] .state{color:#ffc975}.content{padding:0 15px 16px}.content p{margin:7px 0 12px}.content li{margin:10px 0}.content ol{padding-left:19px}code,pre{font:14px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#dfeaff}pre{margin:0}.command{padding:8px 12px 13px;border:1px solid #283549;background:#080e1b;border-radius:12px;margin:10px 0}.command .row{justify-content:space-between}.copy{font-size:13px;color:var(--cyan);background:none;border:0;padding:4px;min-height:42px}
+.expect{border-left:3px solid #aa91ff;background:#1c2037;padding:12px 14px;margin:16px 0;border-radius:0 10px 10px 0;font-size:15px}.expect b{display:block;font-size:13px;color:#c8b6ff;margin-bottom:4px}.marks{display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}.marks button[aria-pressed=true],.primary{background:#71ebee;color:#001820;border-color:transparent}.marks [value=error][aria-pressed=true]{background:#ff9cab}.marks [value=block][aria-pressed=true]{background:#ffd284}.marks [value=ok][aria-pressed=true]{background:#79efc6}
+textarea{display:block;width:100%;margin:6px 0 12px;resize:vertical}#filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:22px 0 10px}#filters>*{width:100%;max-width:100%}#filters input,#group{grid-column:1/-1}#filters select{font-size:14px;padding:7px}#results{margin-top:8px;overflow-wrap:anywhere}.notice{display:block;font-size:13px;color:#b3c3da;min-height:20px;margin-top:8px}.tools{margin-top:14px}.autoResult{border-top:1px solid var(--line);padding:8px 0;font-size:14px}.autoResult.fail{color:#ff9bab}.file{position:absolute;width:1px;height:1px;clip-path:inset(100%);padding:0}.file:focus-visible+label{outline:2px solid var(--cyan)}small{display:block;margin-bottom:12px}
+@media(min-width:640px){#filters{grid-template-columns:1fr 1.6fr 1fr}#group{grid-column:auto}#filters input{grid-column:1/-1}.marks{grid-template-columns:repeat(4,1fr)}summary.card{grid-template-columns:46px 1fr auto 24px}.state,.card:after{grid-column:auto;grid-row:1}.state{grid-column:3}.card:after{grid-column:4}.content{padding:0 22px 22px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body><main>
+<header class="row"><svg width="32" height="30" viewBox="0 0 32 30" aria-hidden="true"><path d="M3 26 16 3 29 26H3ZM10 26 16 15 22 26" fill="none" stroke="#58e9ef" stroke-width="2.6"/></svg><b class="label">DEM / v2.0.0</b><span class="spacer"></span><span class="muted">Sin conexión</span></header>
+<h1>Cuaderno de pruebas</h1><p>Empieza con 20 casos esenciales. Abre cada tarjeta, copia las instrucciones y compara el resultado en DEM.</p>
+<noscript>Abre GUIA.txt para ver las pruebas sin JavaScript.</noscript>
+<section class="meter"><div class="row"><b id="total"></b><span class="spacer"></span><span class="muted" id="percent"></span></div><div class="track"><div id="passed"></div><div id="failed"></div><div id="blocked"></div></div><div id="counts" class="muted"></div></section>
+<details class="panel"><summary>Cómo probar en Termux</summary><div class="content">
+<p>En A01 y A02 identificarás tu versión y crearás una copia para los ensayos. Usa datos ficticios. El laboratorio tiene su propia carpeta y sus propios ajustes. Los comandos conservan los permisos de Termux.</p>
+<p>Envía los mensajes de <b>Presencia</b> uno a uno. Escribe las órdenes de <b>DEM ›</b> dentro del intérprete y las de <b>Bash $</b> tras salir con <code>exit</code>. Espera cada respuesta. Para retomar el laboratorio en la misma terminal ejecuta <code>dem_prueba_v2</code>.</p>
+<p>Un rechazo esperado cuenta como éxito cuando protege los datos. Marca «Bloqueada» si falta un dispositivo o un proveedor. Los casos J y algunos de K pueden consumir cuota o descargar dependencias. Evita incluir claves y enlaces privados en las notas.</p>
+<p>La ruta completa añade los casos avanzados en orden. Si ya completaste la selección esencial, repite los pasos previos del grupo para reproducir el estado necesario.</p>
+</div></details>
+<details class="panel" id="automaticas"><summary>51 pruebas automáticas</summary><div class="content"><p>Desde Bash, con DEM v2.0.0 instalado. Se crean carpetas temporales sin usar tu configuración de proveedores. Instala Python si hace falta y elige una de las dos formas de ejecución.</p><div id="commands"></div><p>Importa el archivo DEM-resultados-…json generado en Descargas para ver los resultados aquí. El recuento automático es independiente del manual.</p>
+<input id="auto" class="file" type="file" accept=".json,application/json"><label class="btn" style="display:inline-block" for="auto">Abrir informe JSON</label><div id="results" aria-live="polite"></div></div></details>
+<div id="filters">
+<select id="route" aria-label="Recorrido"><option value="fast">20 esenciales</option><option value="all">87 completas</option></select>
+<select id="group" aria-label="Grupo"><option value="">Todos los grupos</option></select>
+<select id="state" aria-label="Estado"><option value="">Todo estado</option><option value="todo">Pendientes</option><option value="ok">Pasaron</option><option value="error">Fallaron</option><option value="block">Bloqueadas</option></select>
+<input type="search" id="search" placeholder="Buscar por tema, frase o ID" aria-label="Buscar pruebas">
+</div>
+<div class="row tools"><button type="button" class="primary" id="export">Exportar informe</button><button id="clear">Quitar filtros</button></div>
+<span class="notice" role="status" id="status">Guarda una copia del informe antes de cambiar de navegador.</span>
+<div id="cards"></div>
+</main>
+<script id="datos" type="application/json">DATAHERE</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
+const {groups,tests}=JSON.parse($('datos').textContent);
+const labels={'@':'Presencia','!':'DEM ›','$':'Bash $','=':'Editor o campo'},states={ok:'Pasó',error:'Falló',block:'Bloqueada',todo:'Pendiente'};
+const key='dem-200-manual-01';let model={},automatic=null;
+try{model=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+const record=c=>model[c.id]||(model[c.id]={mark:'todo',note:''});
+function save(){
+  try{localStorage.setItem(key,JSON.stringify(model));$('status').textContent='Guardado en este navegador. Exporta para conservar una copia.'}
+  catch{$('status').textContent='El navegador no conserva el progreso. Exporta el informe antes de cerrar.'}
+}
+function command(label,text){
+  const wrap=el('div',undefined,'command'),row=el('div',undefined,'row'),copy=el('button','Copiar','copy'),code=el('pre',text);
+  row.append(el('span',label,'label'),copy);wrap.append(row,code);
+  copy.onclick=async()=>{
+    let success=false;
+    try{await navigator.clipboard.writeText(text);success=true}catch{
+      const r=document.createRange();r.selectNodeContents(code);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+      try{success=document.execCommand('copy')}catch{}
+      if(success)sel.removeAllRanges()
+    }
+    copy.textContent=success?'Copiado':'Mantén pulsado el texto';setTimeout(()=>copy.textContent='Copiar',2400);
+  };return wrap
+}
+$('commands').append(command('Python en Termux','pkg install python'),command('Con el ZIP','python /sdcard/Download/DEM-v2.0.0-Pruebas.zip --salida /sdcard/Download'),command('Desde la carpeta extraída','python __main__.py --salida /sdcard/Download'));
+function pool(){return tests.filter(c=>$('route').value==='all'||c.r)}
+function count(){
+ const list=pool(),n=list.length,values={todo:0,ok:0,error:0,block:0};
+ for(const c of list)values[record(c).mark]++;
+ const {todo,ok,error,block}=values;
+ $('total').textContent=(n-todo)+' de '+n+' revisadas';$('percent').textContent=Math.round((n-todo)*100/n)+' %';
+ $('counts').textContent=ok+' pasaron · '+error+' fallaron · '+block+' bloqueadas';
+ for(const [i,v] of [['passed',ok],['failed',error],['blocked',block]])$(i).style.width=(v*100/n)+'%';
+}
+function card(c){
+ const d=el('details',undefined,'case'),s=el('summary',undefined,'card'),state=el('span','','state'),area=el('div',undefined,'content'),marks=el('div',undefined,'marks'),rec=record(c);
+ d.id=c.id;s.append(el('span',c.id,'id'),el('span',c.n),state);d.append(s,area);
+ for(const step of c.pasos)area.append(labels[step[0]]?command(labels[step[0]],step.slice(1)):el('p',step));
+ const outcome=el('div',undefined,'expect');outcome.append(el('b','Resultado esperado'),document.createTextNode(c.ok));
+ const notes=el('textarea');notes.rows=2;notes.maxLength=1800;notes.placeholder='Qué ocurrió, dispositivo y versión';notes.value=rec.note;notes.oninput=()=>{rec.note=notes.value;save()};
+ const title=el('label','Notas del ensayo','muted');notes.id='n-'+c.id;title.htmlFor=notes.id;
+ function sync(){d.dataset.state=rec.mark;state.textContent=states[rec.mark];for(const b of marks.children)b.setAttribute('aria-pressed',String(b.value===rec.mark))}
+ for(const [id,label] of Object.entries(states)){
+  const b=el('button',label);b.value=id;b.onclick=()=>{rec.mark=id;save();sync();count();if($('state').value&&$('state').value!==id)render()};marks.append(b)
+ }
+ area.append(outcome,title,notes,marks);sync();return d
+}
+function norm(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
+function render(){
+ count();const body=$('cards');body.replaceChildren();const query=norm($('search').value.trim());
+ for(const g of groups){
+  if($('group').value&&g.k!==$('group').value)continue;
+  const items=pool().filter(c=>c.g===g.k&&(!$('state').value||record(c).mark===$('state').value)&&norm([g.n,c.id,c.n,c.ok,...c.pasos].join(' ')).includes(query));
+  if(!items.length)continue;
+  body.append(el('h2',g.n),el('small',g.nota));for(const c of items)body.append(card(c))
+ }
+ if(!body.children.length)body.append(el('p','No hay coincidencias en este recorrido. Prueba con las 87 pruebas o quita los filtros.'));
+}
+for(const g of groups)$('group').append(new Option(g.k+' · '+g.n,g.k));
+$('group').onchange=()=>{if($('group').value)$('route').value='all';render()};
+$('route').onchange=()=>{$('group').value='';render()};$('state').onchange=$('search').oninput=render;
+$('clear').onclick=()=>{$('group').value=$('state').value=$('search').value='';render()};
+$('auto').onchange=async()=>{
+ const f=$('auto').files[0],out=$('results');if(!f)return;out.replaceChildren();automatic=null;
+ try{
+   if(f.size>1200000)throw Error();
+   const obj=JSON.parse(await f.text());const entries=obj.resultados;
+   if(obj.tipo!=='dem-local-v1'||obj.version!=='DEM v2.0.0'||!Array.isArray(entries)||entries.length!==51||!entries.every((r,i)=>r.id==='L'+String(i+1).padStart(2,'0')&&['ok','fallo'].includes(r.estado)&&typeof r.titulo==='string'&&typeof r.detalle==='string'&&Number.isInteger(r.ms)))throw Error();
+   automatic=entries.map(r=>[r.id,r.estado,r.titulo,r.ms+' ms',r.detalle].join(' · '));
+   out.append(el('h2',entries.filter(r=>r.estado==='ok').length+' de 51 superadas'));
+   automatic.forEach((text,i)=>out.append(el('div',text,'autoResult'+(entries[i].estado==='ok'?'':' fail'))));
+ }catch{out.textContent='Elige el JSON original generado por el kit v2.0.0.'}
+};
+$('export').onclick=()=>{
+ const lines=['DEM v2.0.0 · Informe de aceptación',new Date().toLocaleString(),'','Pruebas manuales · 87'];
+ for(const c of tests){const r=record(c);lines.push(c.id+' · '+states[r.mark]+' · '+c.n);if(r.note)lines.push('    '+r.note)}
+ if(automatic)lines.push('','Automáticas · 51',...automatic);
+ const a=el('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));a.download='DEM-informe-'+Date.now()+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+};
+render();
+</script></body></html>

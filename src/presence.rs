@@ -1,0 +1,926 @@
+use crate::{
+    agent::{self, Action, Plan, Proposal},
+    config::{workspace, Config},
+    memory::{clean, clip, sensitive, Memory, Run},
+    projects::{self, Store},
+    router::{focus, Router},
+};
+use anyhow::{bail, ensure, Context, Result};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, RwLock},
+    time::Instant,
+};
+use tokio::{sync::Notify, task::JoinHandle};
+
+pub struct Presence {
+    pub live: crate::live::Live,
+    pub lab: crate::lab::Lab,
+    pub store: Store,
+    pub router: RwLock<Router>,
+    pub mode: RwLock<String>,
+    pub profile: String,
+    start: Instant,
+    tasks: Mutex<HashMap<String, Arc<Notify>>>,
+}
+pub enum Request {
+    Query(String),
+    Trial {
+        activate: bool,
+        ticket: String,
+        share: bool,
+    },
+    Decision {
+        ticket: String,
+        yes: bool,
+        share: bool,
+    },
+}
+pub struct Job {
+    _guard: crate::memory::WriteGuard,
+    memory: Memory,
+    run: Run,
+    proposal: Option<Proposal>,
+    share: bool,
+}
+pub fn valid_mode(s: &str) -> bool {
+    matches!(s, "single" | "fallback" | "agent" | "ensemble")
+}
+pub fn rss() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status.lines().find_map(|l| {
+        l.strip_prefix("VmRSS:")?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    })
+}
+impl Presence {
+    pub fn new(c: &Config) -> Result<Arc<Self>> {
+        ensure!(valid_mode(&c.agent.mode), "Modo inválido");
+        let store = Store::new(workspace().join("projects"))?;
+        let instance = Arc::new(Self {
+            live: crate::live::Live::new(&store),
+            lab: crate::lab::Lab::default(),
+            store,
+            router: RwLock::new(Router::new(c)?),
+            mode: RwLock::new(c.agent.mode.clone()),
+            profile: c.agent.active_profile.clone(),
+            start: Instant::now(),
+            tasks: Mutex::default(),
+        });
+        let weak = Arc::downgrade(&instance);
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                let mut stamp = String::new();
+                let mut prior = String::new();
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                    let Some(app) = weak.upgrade() else { break };
+                    let current = app.live.stamp();
+                    let state = if current == stamp {
+                        crate::defense::status(&app.store.root)
+                    } else {
+                        stamp = current;
+                        crate::defense::inspect(&app.store.root)
+                    };
+                    if let Ok(s) = state {
+                        if s.paused() || (!prior.is_empty() && s.generation != prior) {
+                            app.stop_managed();
+                        }
+                        prior = s.generation;
+                    } else {
+                        app.stop_managed();
+                    }
+                }
+            });
+        }
+        Ok(instance)
+    }
+    fn stop_managed(&self) {
+        for task in self.tasks.lock().unwrap().values() {
+            task.notify_one()
+        }
+        self.live.notify()
+    }
+    pub fn protect(&self, reason: &'static str) -> Result<()> {
+        let result = crate::defense::pause(&self.store.root, reason);
+        self.stop_managed();
+        result
+    }
+    pub fn info(&self) -> Value {
+        json!({"studio_legacy":crate::source::legacy_studio(&self.store.root.join(projects::STUDIO)),"version":env!("CARGO_PKG_VERSION"),"uptime":self.start.elapsed().as_secs(),"rss_kb":rss(),"tasks":self.tasks.lock().unwrap().len(),"profile":self.profile,"mode":*self.mode.read().unwrap(),"providers":self.router.read().unwrap().names()})
+    }
+    pub fn mem(&self, id: &str) -> Result<Memory> {
+        self.store.meta(id)?;
+        Memory::open(self.store.dir(id)?)
+    }
+    pub fn stop(&self, id: &str) -> Result<()> {
+        let tasks = self.tasks.lock().unwrap();
+        tasks
+            .get(id)
+            .context("No hay tareas activas en este proceso")?
+            .notify_one();
+        Ok(())
+    }
+    pub fn start(self: &Arc<Self>, id: &str, input: Request) -> Result<JoinHandle<Result<Run>>> {
+        self.start_client(id, input, "")
+    }
+    pub fn start_client(
+        self: &Arc<Self>,
+        id: &str,
+        input: Request,
+        client: &str,
+    ) -> Result<JoinHandle<Result<Run>>> {
+        let defense = crate::defense::inspect(&self.store.root)?;
+        defense.allow()?;
+        let memory = self.mem(id)?;
+        let guard = memory.lock()?;
+        let (mut run, proposal, share) = match input {
+            Request::Query(raw) => {
+                ensure!(
+                    !memory.last()?.is_some_and(|r| r.status == "pending"),
+                    "Revisa primero el plan pendiente."
+                );
+                let q = raw
+                    .trim()
+                    .strip_prefix(":agent ")
+                    .unwrap_or(raw.trim())
+                    .trim();
+                ensure!(
+                    !q.is_empty() && q.len() <= 24000,
+                    "La petición debe tener entre 1 y 24 000 bytes"
+                );
+                ensure!(
+                    !q.starts_with(":api") && !sensitive(q),
+                    "Usa :api en Termux para configurar la clave. Evita incluir secretos."
+                );
+                let response = q
+                    .strip_prefix(":responder ")
+                    .map(|v| {
+                        v.trim()
+                            .split_once(char::is_whitespace)
+                            .context("Usa :responder ID tu respuesta")
+                    })
+                    .transpose()?;
+                let previous = if let Some((key, answer)) = response {
+                    let prior = memory.resume(Some(key))?;
+                    ensure!(
+                        prior.status == "waiting" && !answer.trim().is_empty(),
+                        "El objetivo no está esperando esta respuesta."
+                    );
+                    Some(prior)
+                } else if q == ":continue" || q.starts_with(":continue ") {
+                    Some(memory.resume(q.split_whitespace().nth(1))?)
+                } else {
+                    None
+                };
+                let q = match (&previous, response) {
+                    (Some(prior), Some((_, answer))) => format!(
+                        "{}\nAclaración del usuario · {}",
+                        prior.prompt,
+                        clean(answer.trim())
+                    ),
+                    (Some(prior), None) => prior.prompt.clone(),
+                    _ => clean(q),
+                };
+                ensure!(
+                    q.len() <= 24000,
+                    "Acorta la respuesta para retomar el objetivo."
+                );
+                let cwd = memory.cwd()?.display().to_string();
+                let mut run = Run::new(&q, &self.mode.read().unwrap(), &cwd)?;
+                run.generation = defense.generation.clone();
+                run.origin = previous.as_ref().and_then(|prev| prev.origin.clone());
+                run.resume_id = previous.map(|prev| prev.id);
+                (run, None, false)
+            }
+            Request::Trial {
+                ticket,
+                share,
+                activate,
+            } => {
+                let (mut run, data) = memory.pending(&ticket)?;
+                let proposal: Proposal = serde_json::from_str(&data)?;
+                crate::lab::eligible(id, &run, &proposal, client)?;
+                ensure!(
+                    !activate || (!share && id == projects::STUDIO),
+                    "La activación directa solo admite el cambio de Studio que revisaste."
+                );
+                ensure!(
+                    activate || run.accompany.is_empty(),
+                    "Este cambio combina código y apariencia. Usa Probar y activar."
+                );
+                if activate {
+                    self.store.matches_active(&memory.dir)?;
+                }
+                run.lab = Some(crate::lab::Progress {
+                    activate,
+                    share,
+                    ..Default::default()
+                });
+                run.status = "verifying".into();
+                run.ticket.clear();
+                (run, Some(proposal), false)
+            }
+            Request::Decision { ticket, yes, share } => {
+                let (mut run, data) = memory.pending(&ticket)?;
+                if !yes {
+                    run.finish(
+                        "rejected",
+                        "Propuesta descartada. No se ejecutaron los pasos pendientes.",
+                    );
+                    memory.save(&mut run, None)?;
+                    return Ok(tokio::spawn(async move { Ok(run) }));
+                }
+                let proposal: Proposal = serde_json::from_str(&data)?;
+                ensure!(run.accompany.is_empty(),"Este cambio combina código y apariencia. Usa Probar y activar para revisar el conjunto.");
+                run.status = "running".into();
+                run.ticket.clear();
+                for step in run.steps.iter_mut().skip(run.pending_at) {
+                    step.state = "running".into();
+                }
+                (run, Some(proposal), share)
+            }
+        };
+        defense.check(&run.generation)?;
+        if !client.is_empty() {
+            ensure!(projects::valid_id(client), "Pestaña no válida");
+            run.client = client.to_string();
+        }
+        let stop = Arc::new(Notify::new());
+        {
+            let mut tasks = self.tasks.lock().unwrap();
+            ensure!(
+                tasks.len() < 3,
+                "Hay tres tareas activas. Espera a que termine una."
+            );
+            ensure!(!tasks.contains_key(id), "Proyecto ocupado");
+            memory.save(&mut run, None)?;
+            tasks.insert(id.into(), stop.clone());
+        }
+        let job = Job {
+            _guard: guard,
+            memory,
+            run,
+            proposal,
+            share,
+        };
+        let app = self.clone();
+        let key = id.to_string();
+        Ok(tokio::spawn(async move {
+            let result = app.work(&key, job, stop).await;
+            app.tasks.lock().unwrap().remove(&key);
+            result
+        }))
+    }
+    async fn work(&self, id: &str, mut job: Job, stop: Arc<Notify>) -> Result<Run> {
+        let start = Instant::now();
+        let m = &job.memory;
+        let r = &mut job.run;
+        let mut result = self.advance(id, m, r, job.proposal, job.share, &stop).await;
+        if !crate::defense::status(&self.store.root).is_ok_and(|s| s.check(&r.generation).is_ok()) {
+            result = Err(anyhow::anyhow!("Tarea detenida"));
+        }
+        r.elapsed_ms += start.elapsed().as_millis() as u64;
+        let data = match result {
+            Ok(Some(proposal)) => Some(serde_json::to_string(&proposal)?),
+            Ok(None) => {
+                if r.evidence.is_empty() && r.version.is_some() {
+                    r.evidence = if id == projects::STUDIO {
+                        "Borrador guardado"
+                    } else {
+                        "Archivos guardados"
+                    }
+                    .into();
+                }
+                let text = r.reply.clone();
+                r.finish(crate::mission::outcome(r), &text);
+                None
+            }
+            Err(e) => {
+                let msg = format!("{e:#}");
+                r.finish(
+                    if msg == "Tarea detenida" {
+                        "stopped"
+                    } else {
+                        "failed"
+                    },
+                    &msg,
+                );
+                None
+            }
+        };
+        m.save(r, data.as_deref())?;
+        Ok(job.run)
+    }
+    async fn advance(
+        &self,
+        id: &str,
+        m: &Memory,
+        r: &mut Run,
+        proposal: Option<Proposal>,
+        share: bool,
+        stop: &Notify,
+    ) -> Result<Option<Proposal>> {
+        crate::defense::status(&self.store.root)?.check(&r.generation)?;
+        let (local, parent) = crate::continuity::resolve(
+            id,
+            &r.prompt,
+            m,
+            Some(&r.id),
+            proposal.is_none() && r.resume_id.is_none(),
+        )?;
+        if let Some(prev) = parent {
+            r.resume_id = Some(prev.id);
+            if matches!(local, crate::intent::Intent::Model) {
+                let surface = prev.need == Some(crate::continuity::Need::Destination);
+                let mut origin = prev.origin.unwrap_or(prev.prompt);
+                if surface {
+                    if let Some(suffix) = crate::continuity::chosen_destination(&r.prompt) {
+                        origin.push(' ');
+                        origin.push_str(suffix);
+                    }
+                }
+                r.origin = Some(origin)
+            }
+        }
+        let scope = r.origin.clone().unwrap_or_else(|| r.prompt.clone());
+        let effective = if r.origin.is_some() {
+            format!("{scope}\nAclaración del usuario · {}", r.prompt)
+        } else {
+            scope.clone()
+        };
+        if proposal.is_none() {
+            r.objective = crate::objective::outline(id, &effective, &local);
+        }
+        if let Some(p) = proposal {
+            if let Some(progress) = &r.lab {
+                if progress.phase.is_empty() {
+                    return crate::lab::run(self, id, m, r, p, stop).await;
+                }
+                ensure!(
+                    progress.phase == "verified"
+                        && matches!(p.batch, agent::Batch::Files(_))
+                        && crate::source::fingerprint(&m.dir)? == progress.base,
+                    "El proyecto cambió después de las pruebas. Vuelve a comprobarlo."
+                );
+                agent::execute(m, r, p).await?;
+                let progress = r.lab.as_mut().unwrap();
+                ensure!(
+                    crate::source::fingerprint(&m.dir)? == progress.build,
+                    "La versión guardada difiere de la comprobada. Revisa el historial."
+                );
+                progress.phase = "saved".into();
+                r.reply = format!(
+                    "Se guardó la versión comprobada v{}. {}",
+                    r.version.unwrap_or_default(),
+                    if id == projects::STUDIO {
+                        "Puedes revisar su activación."
+                    } else {
+                        "Puedes compilar la actualización. El proceso actual sigue activo."
+                    }
+                );
+                return Ok(None);
+            }
+            let core = matches!(p.batch, agent::Batch::Core { .. });
+            let changed_core = id == "dem-core"
+                && matches!(&p.batch, agent::Batch::Files(edits) if edits.iter().any(|e|crate::commands::name(&e.0).is_none()))
+                && r.rounds > 0;
+            let shell = core || matches!(p.batch, agent::Batch::Shell(_));
+            let more = p.more
+                || (r.mode == "agent"
+                    && matches!(p.batch, agent::Batch::Files(_))
+                    && id != projects::STUDIO);
+            // No interrumpir a mitad de una transacción local de archivos.
+            if shell {
+                tokio::select! {
+                    _=stop.notified()=>bail!("Tarea detenida"),
+                    result=agent::execute(m,r,p)=>{
+                        if let Err(e)=result{
+                            if !(core && share && r.rounds>0 && r.steps[r.pending_at].state=="failed"){return Err(e)}
+                            r.reply=e.to_string();
+                        }
+                    },
+                }
+            } else {
+                agent::execute(m, r, p).await?;
+            }
+            if changed_core {
+                return agent::prepare(
+                    m,
+                    r,
+                    Plan {
+                        goal: "Comprobar el cambio del núcleo".into(),
+                        answer: format!("{} ¿Ejecutar la suite de pruebas de esta copia?", r.reply),
+                        actions: vec![Action::CoreCheck {
+                            mode: "test".into(),
+                        }],
+                        more: false,
+                    },
+                );
+            }
+            if r.rounds == 0 || (shell && !share) || (!more && !shell) {
+                return Ok(None);
+            }
+            r.status = "verifying".into();
+            m.save(r, None)?;
+        } else if let crate::intent::Intent::Command(cmd) = local {
+            let plan = crate::commands::plan(&self.store, id, &cmd)?;
+            r.provider = "Editor local".into();
+            return agent::prepare(m, r, plan);
+        } else if r.prompt.trim() == ":comandos" {
+            r.provider = "Local".into();
+            r.goal = "Comandos de DEM".into();
+            r.reply = crate::commands::list(&self.store)?;
+            return Ok(None);
+        } else if let crate::intent::Intent::Local(action) = local {
+            crate::continuity::handle(action, m, &self.live, id, r).await?;
+            return Ok(None);
+        } else if let crate::intent::Intent::Dialogue(turn) = local {
+            crate::dialogue::respond(turn, &self.live, id, r)?;
+            return Ok(None);
+        } else if let crate::intent::Intent::Direct(changes) = local {
+            r.objective.destination = projects::STUDIO.into();
+            r.provider = "Local".into();
+            let palette = changes
+                .iter()
+                .any(|c| matches!(c, crate::live::Op::Palette { .. }));
+            r.goal = if palette {
+                "Colores de la interfaz"
+            } else if changes
+                .iter()
+                .any(|op| matches!(op, crate::live::Op::ChatGlass { .. }))
+            {
+                "Ajustar la capa del chat"
+            } else if changes.iter().any(|op| {
+                matches!(
+                    op,
+                    crate::live::Op::Scene {
+                        wallpaper: Some(_),
+                        ..
+                    }
+                )
+            }) {
+                "Cambiar el fondo de DEM"
+            } else {
+                "Personalizar DEM"
+            }
+            .into();
+            let msg = self.live.apply(id, &r.client, None, &changes).await?;
+            crate::mission::record(r, &changes, &msg);
+            r.reply = if palette {
+                crate::continuity::applied(msg)
+            } else {
+                msg
+            };
+            return Ok(None);
+        } else if matches!(
+            local,
+            crate::intent::Intent::Snippet(_) | crate::intent::Intent::Bundle(..)
+        ) {
+            let (cmd, mut extra) = match local {
+                crate::intent::Intent::Snippet(cmd) => (cmd, vec![]),
+                crate::intent::Intent::Bundle(cmd, ops) => (cmd, ops),
+                _ => unreachable!(),
+            };
+            ensure!(
+                id == projects::STUDIO,
+                "Abre DEM Studio antes de editar la interfaz."
+            );
+            let mut plan = crate::intent::snippet(&m.dir, &cmd)?;
+            let state = self.live.context(id, &r.client)?;
+            extra.extend(crate::mission::css_release(&cmd, &state, &mut r.css_check));
+            r.criteria = crate::mission::describe(&extra);
+            r.criteria
+                .extend(crate::objective::requirements(&r.objective));
+            if !extra.is_empty() {
+                r.look_base = state["revision"].as_u64();
+                plan.answer = format!(
+                    "Al activar este código también cambiará la apariencia. {}.",
+                    r.criteria.join(" · ")
+                );
+            }
+            if cmd.starts_with(":js reloj ") {
+                r.criteria.push("Reloj digital visible".into())
+            }
+            if cmd == ":quitar reloj" {
+                r.criteria.push("Retirar reloj".into())
+            }
+            r.accompany = extra;
+            r.provider = "Editor local".into();
+            return agent::prepare(m, r, plan);
+        } else if let crate::intent::Intent::Photo = local {
+            r.provider = "Local".into();
+            r.reply="Pide «Pon una foto de mi galería como fondo» en el navegador para elegir el archivo.".into();
+            return Ok(None);
+        } else if r.prompt.starts_with(':') {
+            let (cmd, arg) = r.prompt.split_once(' ').unwrap_or((&r.prompt, ""));
+            let arg = arg.trim().to_string();
+            if cmd == ":defensa" {
+                r.provider = "Local".into();
+                r.goal = "Protección de DEM".into();
+                r.reply = crate::defense::status(&self.store.root)?.summary();
+                return Ok(None);
+            }
+            if cmd == ":objetivos" || cmd == ":rutinas" {
+                r.provider = "Local".into();
+                let view = if cmd == ":objetivos" {
+                    m.open_goals()?
+                        .iter()
+                        .map(|g| format!("{} · {} · {}", g.id, g.status, clip(&g.prompt, 150)))
+                        .collect::<Vec<_>>()
+                } else {
+                    m.routines()?
+                        .iter()
+                        .map(|x| format!("{} · {} · {}", x["name"], x["event"], x["task"]))
+                        .collect()
+                };
+                r.reply = if view.is_empty() {
+                    "Sin entradas.".into()
+                } else {
+                    view.join("\n")
+                };
+                return Ok(None);
+            }
+            if cmd == ":rutina" {
+                let (name, task) = arg
+                    .split_once('|')
+                    .context("Usa :rutina Nombre | Pon un fondo de aurora")?;
+                crate::mission::remember(m, name, task.trim(), "manual")?;
+                r.reply = format!("Rutina guardada. Usa :hacer {}", name.trim());
+                return Ok(None);
+            }
+            if cmd == ":hacer" {
+                let ops = crate::mission::routine(m, &arg)?;
+                r.provider = "Rutina local".into();
+                r.goal = format!("Ejecutar · {arg}");
+                let msg = self.live.apply(id, &r.client, None, &ops).await?;
+                crate::mission::record(r, &ops, &msg);
+                r.reply = msg;
+                return Ok(None);
+            }
+            if matches!(cmd, ":mapa" | ":map") {
+                r.provider = "Local".into();
+                r.goal = "Mapa del proyecto".into();
+                let dir = m.dir.clone();
+                let map =
+                    tokio::task::spawn_blocking(move || crate::intent::map(&dir, &arg)).await??;
+                r.reply = serde_json::to_string_pretty(&map)?;
+                return Ok(None);
+            }
+            if cmd == ":ui" {
+                r.provider = "Local".into();
+                r.goal = "Control de Studio".into();
+                r.reply = if arg.is_empty() || arg == "estado" {
+                    self.live.context(id, &r.client)?.to_string()
+                } else {
+                    let changes = crate::live::command(&arg)?;
+                    let msg = self.live.apply(id, &r.client, None, &changes).await?;
+                    crate::mission::record(r, &changes, &msg);
+                    msg
+                };
+                return Ok(None);
+            }
+            let action=match cmd{
+                ":core"=>Action::CoreCheck{mode:arg},
+                ":files"=>Action::ListDir{path:arg},
+                ":read"=>Action::ReadFile{path:arg,start:1,lines:200},
+                ":search"=>Action::Search{text:arg},
+                ":run"=>Action::RunShell{command:arg},
+                ":cd"=>Action::Cd{path:arg},
+                ":status"|":analyze"=>{
+                    let info=self.info();
+                    let (n,ok,rounds)=m.metrics()?;
+                    r.goal="Estado de la presencia".into();
+                    r.reply=format!("DEM v{}\n{} · {} archivos · {} notas\n{} tareas previas · {} completadas · {} rondas de modelo\n{} KiB residentes · {} s en línea\nDirectorio · {}\nProveedores · {}",env!("CARGO_PKG_VERSION"),id,projects::files(&m.dir)?.len(),m.pins()?.len(),n.saturating_sub(1),ok,rounds,info["rss_kb"],info["uptime"],r.cwd,self.router.read().unwrap().names().join(", "));
+                    return Ok(None)
+                },
+                _=>bail!("Comando desconocido. Prueba :status, :files, :read, :search, :run, :cd o :continue."),
+            };
+            r.provider = "Local".into();
+            let p = Plan {
+                goal: "Operación local".into(),
+                actions: vec![action],
+                ..Default::default()
+            };
+            let proposal = agent::prepare(m, r, p)?;
+            if proposal.is_none() {
+                r.reply = "Consulta local completada.".into();
+            }
+            return Ok(proposal);
+        }
+        let meta = self.store.meta(id)?;
+        let ctx = m.context(&effective)?;
+        r.context_chars = ctx.chars().count();
+        let context: Value = serde_json::from_str(&ctx)?;
+        let system = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            crate::objective::GUIDE,
+            crate::intent::GUIDE,
+            agent::PROTOCOL,
+            crate::live::PROMPT,
+            focus(&self.profile)
+        );
+        let router = self.router.read().unwrap().clone();
+        let mut correction = String::new();
+        let mut previous = String::new();
+        let mut seen_reads = std::collections::BTreeSet::new();
+        let mut read_retries = 0;
+
+        let changing = crate::intent::mutation(id, &scope);
+        let checkpoint = if let Some(id) = &r.resume_id {
+            crate::mission::checkpoint(m, &m.get_run(id)?)?
+        } else {
+            Value::Null
+        };
+        let dir = m.dir.clone();
+        let query = effective.clone();
+        let (map, paths) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let map = crate::intent::map(&dir, &query)?;
+            let paths: Vec<_> = projects::files(&dir)?
+                .into_iter()
+                .take(130)
+                .map(|e| e.path)
+                .collect();
+            Ok((map, paths))
+        })
+        .await??;
+        let permit_ui = crate::intent::allows_studio(id, &scope);
+        let need_code = crate::intent::needs_file(&scope);
+        let read_only = crate::dialogue::read_only(&r.prompt)
+            || (scope != r.prompt && crate::dialogue::read_only(&scope));
+        let agent = r.mode == "agent";
+        let mut retries = 0u8;
+        while r.rounds < 8 {
+            crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
+            let observation:Vec<_>=r.steps.iter().enumerate().rev().take(8).filter(|(i,s)|!matches!(s.tool.as_str(),"run_shell"|"core_check")|| (share && *i==r.pending_at)).map(|(_,s)|
+                json!({"tool":s.tool,"label":s.label,"state":s.state,"output":clip(&s.output,6500)})).collect();
+            let ui = self.live.context(id, &r.client)?;
+            let base = ui["revision"].as_u64();
+            let input=json!({"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":id,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
+            r.rounds += 1;
+            r.status = "planning".into();
+            m.save(r, None)?;
+            let result = tokio::select! {
+                _=stop.notified()=>bail!("Tarea detenida"),
+                result=router.plan(&r.mode,&system,&input)=>result,
+            };
+            let (provider, mut plan) = match result {
+                Ok(v) => v,
+                Err(e)
+                    if retries < 2
+                        && (e.to_string().contains("plan JSON")
+                            || e.to_string().contains("Plan vacío")
+                            || e.to_string().contains("Respuesta incompleta")) =>
+                {
+                    retries += 1;
+                    correction=format!("El plan anterior es inválido. {}. Devuelve JSON estricto con actions, sin campos desconocidos ni texto fuera del objeto.",clip(&clean(&e.to_string()),380));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
+            if plan
+                .actions
+                .iter()
+                .any(|a| !crate::defense::user_scope(&r.prompt, a))
+            {
+                crate::defense::reject_scope(&self.store.root, &r.generation)?;
+                bail!("Defensa local · El modelo solicitó una operación de terminal que queda fuera de la tarea. No se concedió acceso.");
+            }
+            r.provider = provider;
+            if let Err(e) = crate::objective::validate(&plan, r)
+                .and_then(|_| crate::component::expand(&mut plan, id))
+            {
+                ensure!(retries < 2, "{e}");
+                correction = e.to_string();
+                retries += 1;
+                continue;
+            }
+            let files = crate::mission::done_file(r);
+            let acted = files
+                || r.steps.iter().any(|s| {
+                    s.state == "done"
+                        && matches!(s.tool.as_str(), "run_shell" | "ui_apply" | "core_check")
+                });
+            let ui = plan
+                .actions
+                .iter()
+                .any(|a| matches!(a, Action::UiApply { .. }));
+            let editing = plan.actions.iter().any(crate::mission::edits);
+            let invalid = if read_only
+                && (editing
+                    || ui
+                    || plan.actions.iter().any(|a| {
+                        matches!(
+                            a,
+                            Action::RunShell { .. } | Action::Cd { .. } | Action::CoreCheck { .. }
+                        )
+                    })) {
+                Some("La petición es de consulta. Responde con información y evita cambios.")
+            } else if ui && !permit_ui {
+                if !acted
+                    && !crate::intent::project_ref(&crate::intent::language(&scope))
+                    && id != projects::STUDIO
+                    && id != "dem-core"
+                {
+                    r.goal = "Elegir destino".into();
+                    r.evidence = "Falta una respuesta".into();
+                    r.need = Some(crate::continuity::Need::Destination);
+                    r.reply="¿Quieres este cambio en el chat de DEM o en tu proyecto? Responde «en este chat» o «en mi proyecto».".into();
+                    return Ok(None);
+                }
+                if retries >= 2 {
+                    bail!("El cambio propuesto afectaba a otra pantalla. No apliqué esa propuesta.")
+                }
+                Some("Revisa el destino del pedido. Para la página del usuario utiliza sus archivos, sin cambiar la interfaz de DEM.")
+            } else if ui && need_code && changing && !files {
+                Some("Se pidió código o una función. Un cambio de apariencia no satisface la petición. Lee las fuentes y propone un parche primero.")
+            } else if editing
+                && agent
+                && r.steps
+                    .iter()
+                    .all(|s| !matches!(s.tool.as_str(), "list_dir" | "read_file" | "search"))
+            {
+                Some("En modo Agente primero inspecciona el proyecto con read_file, list_dir o search antes de editar.")
+            } else {
+                None
+            };
+            if let Some(reason) = invalid {
+                ensure!(retries < 2, "{reason}");
+                correction = reason.into();
+                retries += 1;
+                continue;
+            }
+            if plan.actions.is_empty()
+                && !acted
+                && (changing
+                    || r.resume_id.is_some()
+                    || !r.steps.is_empty()
+                    || plan.answer.trim_start().starts_with('¿'))
+                && plan.answer.trim_end().ends_with('?')
+            {
+                r.evidence = "Falta una respuesta".into();
+                r.need = Some(crate::continuity::Need::Details);
+                r.goal = clip(&clean(&plan.goal), 240);
+                r.reply = clean(&plan.answer);
+                return Ok(None);
+            }
+            if plan.actions.is_empty()
+                && agent
+                && files
+                && id != projects::STUDIO
+                && id != "dem-core"
+            {
+                let pos = r
+                    .steps
+                    .iter()
+                    .rposition(|s| {
+                        matches!(s.tool.as_str(), "patch_file" | "write_file" | "remove_file")
+                    })
+                    .unwrap();
+                let checked =
+                    r.steps.iter().skip(pos + 1).any(|s| {
+                        s.state == "done" && matches!(s.tool.as_str(), "check" | "run_shell")
+                    });
+                if !checked {
+                    if retries < 2 {
+                        correction="Antes de terminar usa check sobre el archivo modificado o propone una prueba reproducible.".into();
+                        retries += 1;
+                        continue;
+                    }
+                    r.evidence = "Resultado parcial".into();
+                    r.reply = "Cambios guardados. Falta una prueba de aceptación.".into();
+                    return Ok(None);
+                }
+                r.evidence = "Prueba del proyecto realizada".into()
+            }
+            if changing
+                && plan.actions.is_empty()
+                && !acted
+                && !plan.answer.trim_end().ends_with('?')
+            {
+                if retries < 2 {
+                    retries += 1;
+                    correction="El cambio solicitado aún no se ejecutó. Devuelve una acción real, inspecciona el archivo si hace falta o formula una pregunta concreta. No afirmes que ya lo cambiaste.".into();
+                    continue;
+                }
+                bail!("El modelo solo respondió con texto. No hay cambios comprobados en el destino solicitado.");
+            }
+            if id == projects::STUDIO
+                && plan.actions.iter().any(|a| match a {
+                    Action::WriteFile { path, .. } | Action::PatchFile { path, .. } => {
+                        !projects::ASSETS.iter().any(|(k, _)| path == *k)
+                            && !crate::component::is_file(path)
+                    }
+                    Action::RemoveFile { path } => !crate::component::is_file(path),
+                    Action::RunShell { .. } => changing,
+                    _ => false,
+                })
+            {
+                ensure!(
+                    retries < 2,
+                    "El modelo intentó editar archivos ajenos a la interfaz activa."
+                );
+                retries += 1;
+                correction="Puedes activar módulos nuevos en modules/nombre.js y los archivos de inicio de Studio. Usa patch_file sobre studio.css, extension.js, index.html, live.js, universe.js, missions.js, lab.js o studio.js. Retira el bloque deseado sin borrar todo un archivo de arranque.".into();
+                continue;
+            }
+            if plan.actions.is_empty() {
+                r.goal = clip(&clean(&plan.goal), 240);
+                r.reply = clean(&plan.answer);
+                return Ok(None);
+            }
+            let signature = projects::hash(&serde_json::to_string(&plan.actions)?);
+            let observing = plan.actions.iter().all(|a| {
+                matches!(
+                    a,
+                    Action::ReadFile { .. }
+                        | Action::ListDir { .. }
+                        | Action::UiInspect { .. }
+                        | Action::Search { .. }
+                        | Action::Check { .. }
+                )
+            });
+            if observing && !seen_reads.insert(signature.clone()) {
+                if read_retries < 2 {
+                    read_retries += 1;
+                    correction=format!("Ya tienes el resultado de esa consulta en resultados_recientes. No leas otra vez lo mismo. Tu destino actual es {id}. Usa esa evidencia para avanzar, elige otra comprobación o pregunta solo por el dato que falta. No declares cambios sin verificarlos.");
+                    continue;
+                }
+                r.evidence = "Resultado parcial".into();
+                r.reply="La lectura se repitió sin aportar información. Detuve el intento. Revisa el último resultado antes de retomar la tarea.".into();
+                return Ok(None);
+            }
+            if !observing {
+                seen_reads.clear()
+            }
+            ensure!(
+                signature != previous,
+                "El modelo repitió la misma acción sin avanzar. Revisa el último paso."
+            );
+            previous = signature;
+            if let [tool @ (Action::UiApply { .. } | Action::UiInspect { .. })] =
+                plan.actions.as_slice()
+            {
+                use crate::memory::Step;
+                ensure!(r.steps.len() < 18, "Límite de acciones");
+                r.goal = clip(&clean(&plan.goal), 240);
+                r.status = "verifying".into();
+                m.save(r, None)?;
+                let (label, output, finalize) = match tool {
+                    Action::UiInspect { target } => (
+                        "ui_inspect",
+                        self.live
+                            .inspect(id, &r.client, target.as_deref())?
+                            .to_string(),
+                        false,
+                    ),
+                    Action::UiApply { changes } => {
+                        let report = match self.live.apply(id, &r.client, base, changes).await {
+                            Ok(report) => report,
+                            Err(e) if retries < 2 => {
+                                retries += 1;
+                                correction=format!("No se aplicó el lote de Studio. {e}. Usa scene para el fondo, decorate para efectos o patch_file en dem-studio.");
+                                continue;
+                            }
+                            Err(e) => return Err(e),
+                        };
+                        crate::mission::record(r, changes, &report);
+                        ("ui_apply", report, !plan.more)
+                    }
+                    _ => unreachable!(),
+                };
+                r.steps.push(Step {
+                    tool: label.into(),
+                    label: "Studio en vivo".into(),
+                    output: clean(&output),
+                    state: "done".into(),
+                });
+                if finalize {
+                    r.reply = output;
+                    return Ok(None);
+                }
+                continue;
+            }
+            match agent::prepare(m, r, plan) {
+                Ok(Some(p)) => return Ok(Some(p)),
+                Ok(None) => {
+                    correction.clear();
+                    r.status = "verifying".into();
+                    m.save(r, None)?;
+                }
+                Err(e) if retries < 2 => {
+                    retries += 1;
+                    correction =
+                        format!("La acción no pudo validarse. {e}. Corrige el plan una sola vez.");
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        bail!("Se alcanzaron ocho rondas. Revisa los resultados antes de continuar.")
+    }
+}

@@ -1,0 +1,172 @@
+"""Controles creados con código mientras DEM se ejecuta. Usa datos temporales."""
+from pathlib import Path
+import json,os,sys,tempfile,subprocess,threading,secrets
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from playwright.sync_api import sync_playwright,expect
+BIN=Path(os.environ.get('DEM_TEST_BIN','target/debug/deus-ex-machina')).resolve()
+def exercise(driver,engine):
+    opts={'executable_path':os.environ['DEM_CHROMIUM']} if engine=='chromium' and os.getenv('DEM_CHROMIUM') else {}
+    with tempfile.TemporaryDirectory() as home:
+        env=dict(os.environ,HOME=home,XDG_CONFIG_HOME=home+'/cfg',DEM_WORKSPACE=home+'/work',NO_PROXY='127.0.0.1')
+        for key in ['GEMINI','MIMO','DEEPSEEK','OPENAI']:env.pop(key+'_API_KEY',None)
+        folder=Path(home)/'work/projects/dem-studio'
+        def start():
+            proc=subprocess.Popen([BIN,'--serve','-w','0'],env=env,stdout=subprocess.PIPE,text=True)
+            for _ in range(3):url=proc.stdout.readline().strip()
+            return proc,url
+        app,url=start()
+        browser=getattr(driver,engine).launch(**opts)
+        page=browser.new_page(viewport={'width':360,'height':800},has_touch=True)
+        q=page.locator
+        page.set_default_timeout(8500)
+        errors=[]
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        def shot(part):
+            if os.getenv('DEM_TEST_SHOTS'):page.screenshot(path=os.environ['DEM_TEST_SHOTS']+'/'+engine+'-'+part+'.png')
+        def say(text):
+            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=15000)
+            q('#prompt').fill(text)
+            q('#send').click()
+            expect(q('#prompt')).to_have_value('')
+        def apply(text,ok=True):
+            say(text)
+            expect(q('#labActivate')).to_be_visible(timeout=15000)
+            q('#labActivate').click()
+            expect(q('.run').last).to_contain_text('activado tras superar' if ok else 'Falló el ensayo',timeout=36000)
+            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=15000)
+        def approve_from_terminal():
+            expect(q('.review')).to_contain_text('Revisión en Termux')
+            assert not q('.review button.primary').count()
+            ticket=q('.review pre').inner_text().split(':approve ')[1].strip()
+            result=subprocess.check_output([BIN,'--project','dem-studio','-q',':approve '+ticket],env=env,text=True)
+            assert 'exit=0' in result,result
+            page.evaluate("sync(true)")
+        def control(name):return q('[data-dem-module="'+name+'"]')
+        server=None
+        try:
+            page.goto(url)
+            expect(q('#liveBadge')).to_contain_text('×')
+            assert q('[data-live],#liveTabs,#photoPick,.palettes').count()==0
+            assert not (folder/'modules/pulso.js').exists()
+            page.evaluate('window.originalDocument = true;window.originalExtension=document.querySelector(`.extensionRoot`)')
+            apply('Crea un botón «Pulso» antes de Enviar que cuente los toques')
+            assert (folder/'modules/pulso.js').exists()
+            assert page.evaluate('document.querySelector("#send").previousElementSibling.dataset.demModule==="pulso"')
+            pulse=control('pulso').locator('button')
+            pulse.click();pulse.click()
+            expect(pulse).to_have_text('Pulso 2')
+            assert page.evaluate("window.originalDocument")
+            shot('pulso')
+            apply('Mueve el botón «Pulso» a la derecha del logo')
+            assert page.evaluate('document.querySelector("#brand").nextElementSibling.dataset.demModule==="pulso" && originalExtension && originalExtension.isConnected')
+            pulse.click();expect(pulse).to_have_text('Pulso 3')
+            apply('Crea un menú «Atajos» en la cabecera con Terminal y Memoria')
+            menu=control('atajos')
+            menu.locator(':scope > button').click()
+            expect(menu.locator('dialog')).to_be_visible()
+            shot('atajos')
+            menu.get_by_text('Memoria',exact=True).click()
+            expect(q('#memory')).to_be_visible()
+            q('[data-page=presence]').click()
+            for width,height in [(320,580),(390,844),(844,390),(768,1024),(1440,900)]:
+                page.set_viewport_size({'width':width,'height':height})
+                assert page.evaluate('document.body.scrollWidth<=innerWidth+2 && !DemRuntime.faults().length && !Missions.health().length'),(width,height)
+            page.set_viewport_size({'width':390,'height':844})
+            page.reload()
+            expect(pulse).to_have_text('Pulso 3')
+            apply('Quita el menú «Atajos»')
+            expect(menu).to_have_count(0)
+            assert not (folder/'modules/atajos.js').exists()
+            print('OK',engine,'crear, pulsar, mover sin recarga, menú, persistencia, tamaños y retirada',flush=True)
+            apply('Crea un botón «Ruta» en la terminal que ejecute «pwd»')
+            q('[data-page=terminal]').click()
+            control('ruta').get_by_text('Ruta',exact=True).click()
+            expect(q('.review')).to_contain_text('pwd')
+            approve_from_terminal()
+            expect(q('.run').last).to_contain_text('exit=0')
+            print('OK',engine,'acción en Terminal conectada a Bash con revisión',flush=True)
+            bad={'name':'prueba','target':'#brand','placement':'after','code':"root.textContent='Error';",'test':"assert(false,'incompatible')"}
+            apply(':modulo '+json.dumps(bad),False)
+            assert not (folder/'modules/prueba.js').exists()
+            expect(control('prueba')).to_have_count(0)
+            expect(pulse).to_have_text('Pulso 3')
+            apply(':editar modules/pulso.js "Pulso" + => "Tacto" +')
+            expect(pulse).to_have_text('Tacto 3')
+            pulse.click();expect(pulse).to_have_text('Tacto 4')
+            assert '"Tacto"' in (folder/'modules/pulso.js').read_text()
+            apply(':quitar pulso');expect(pulse).to_have_count(0)
+            print('OK',engine,'rechazo de prueba fallida, edición de fuente y retirada en vivo',flush=True)
+            say('Crea en tu terminal un comando «directorio» que ejecute «pwd»')
+            expect(q('#projectName')).to_have_text('DEM Core')
+            expect(q('.run').last).to_contain_text('commands/directorio.sh')
+            q('.review button.primary').click()
+            expect(q('.review')).to_have_count(0)
+            apply('Crea un botón «Lugar» en tu interfaz junto al logo que ejecute mi comando «directorio»')
+            control('lugar').get_by_text('Lugar',exact=True).click()
+            expect(q('.review')).to_contain_text('pwd')
+            approve_from_terminal()
+            expect(q('.run').last).to_contain_text('exit=0')
+            print('OK',engine,'crear comando y llamar a su última versión desde un nuevo botón',flush=True)
+            # Segundo arranque, con proveedor simulado. El nombre, el color y el
+            # comportamiento del menú proceden de su respuesta, fuera de la app.
+            app.terminate();app.wait(timeout=6)
+            calls=[]
+            ident='tinte-'+secrets.token_hex(3)
+            shade='#'+secrets.token_hex(3)
+            class Provider(BaseHTTPRequestHandler):
+                def log_message(self,*a):pass
+                def do_POST(self):
+                    body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                    calls.append(json.loads(body['prompt']))
+                    code="""const menu=document.createElement('details');
+menu.innerHTML='<summary>Matiz</summary><button type="button">Pintar</button><button type="button">Borrar</button>';
+root.append(menu);
+const [a,b]=menu.querySelectorAll('button');
+a.onclick=()=>ui.style('send',{'background-color':'TINT'});
+b.onclick=()=>ui.undo();""".replace('TINT',shade)
+                    test="""root.querySelector('summary').click();
+assert(root.querySelector('details').open,'No se abre');
+root.querySelector('button').click();
+assert(events.at(-1).type==='style','No envió el estilo');"""
+                    acts=[dict(tool='read_file',path='index.html')] if len(calls)==1 else [dict(tool='studio_module',name=ident,checks=[dict(part=1,selector='summary',click=True,expect='open',value='true'),dict(part=2,selector='button:first-of-type',click=True,expect='event',value='style'),dict(part=2,selector='button:last-of-type',click=True,expect='event',value='undo')],target='#pinForm',placement='before',code=code,test=test,css=':host {display:block;padding:3px}')]
+                    data=json.dumps(dict(response=json.dumps(dict(goal='Menú de matiz',answer='Propuesta',actions=acts)))).encode()
+                    self.send_response(200);self.send_header('Content-Type','application/json')
+                    self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+            server=ThreadingHTTPServer(('127.0.0.1',0),Provider)
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            cfg=Path(home)/'cfg/dem/config.toml'
+            cfg.parent.mkdir(parents=True,exist_ok=True)
+            cfg.write_text(f'[providers.local]\nenabled=true\nmodel="prueba"\nendpoint="http://127.0.0.1:{server.server_port}"\n')
+            app,url=start()
+            page.goto(url);expect(q('#liveBadge')).to_contain_text('×')
+            expect(control('ruta')).to_have_count(1)
+            page.evaluate('window.beforeMenu=true')
+            apply('Crea en tu interfaz un menú «Matiz» justo antes del formulario de notas para cambiar el fondo de Enviar a '+shade+' y deshacer el cambio')
+            assert len(calls)==2 and all(c['proyecto']['id']=='dem-studio' for c in calls),len(calls)
+            assert '#pinForm' in calls[0]['studio_en_vivo']['pantalla']['selectores']
+            assert shade in (folder/f'modules/{ident}.js').read_text()
+            assert page.evaluate('window.beforeMenu && document.querySelector("#pinForm").previousElementSibling.dataset.demModule')==ident
+            q('[data-page=memory]').click()
+            bg="getComputedStyle(document.getElementById('send')).backgroundColor"
+            q('[data-page=presence]').click()
+            before=page.evaluate(bg)
+            q('[data-page=memory]').click()
+            control(ident).locator('summary').click()
+            control(ident).get_by_text('Pintar',exact=True).click()
+            rgb='rgb('+', '.join(str(int(shade[i:i+2],16)) for i in [1,3,5])+')'
+            q('[data-page=presence]').click()
+            expect(q('#send')).to_have_css('background-color',rgb)
+            q('[data-page=memory]').click()
+            control(ident).get_by_text('Borrar',exact=True).click()
+            q('[data-page=presence]').click()
+            expect(q('#send')).to_have_css('background-color',before)
+            print('OK',engine,'menú programado por proveedor simulado, destino real, estilo y deshacer',flush=True)
+            assert not errors,errors
+        except Exception:
+            print(q('body').inner_text()[-1100:],errors,flush=True);shot('fallo');raise
+        finally:
+            browser.close();app.terminate();app.wait(timeout=6)
+            if server:server.shutdown();server.server_close()
+if __name__=='__main__':
+    with sync_playwright() as driver:
+        for engine in sys.argv[1:] or ['chromium','firefox','webkit']:exercise(driver,engine)

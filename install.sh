@@ -1,32 +1,67 @@
-#!/bin/bash
-
-VERDE='\033[0;32m'
-NC='\033[0m'
-
-echo -e "${VERDE}Configurando Deus Ex Machina v1.0.0...${NC}"
-
-# 1. Configuración del Entorno Virtual
-python3 -m venv venv
-source venv/bin/activate
-
-# 2. Instalación de Dependencias
-if [ -f "requirements.txt" ]; then
-    pip install -r requirements.txt
+#!/usr/bin/env bash
+# Ejecuta desde el directorio extraído con bash install.sh
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+root="$PWD"
+arch="$(uname -m)"
+build=0
+case "${1:-}" in
+    --build) build=1 ;;
+    "") ;;
+    *) printf 'Uso: bash install.sh [--build]\n' >&2; exit 2 ;;
+esac
+dest="${DEM_BIN_DIR:-$HOME/.local/bin}"
+package=""
+jobs=2
+if [[ -e /system/bin/linker64 || "${PREFIX:-}" = */com.termux/files/usr ]]; then
+    jobs=1
+    dest="${DEM_BIN_DIR:-${PREFIX:?Ejecuta en Termux}/bin}"
+    if [[ "$arch" = aarch64 || "$arch" = arm64 ]]; then package=android-arm64; fi
+elif [[ "$(uname -s)" = Linux && "$arch" = x86_64 ]]; then
+    package=linux-x86_64
 fi
-
-VENV_PYTHON="$(pwd)/venv/bin/python3"
-
-# 3. Instalación del Binario
-# Copia el archivo desde la carpeta bin del repositorio al sistema
-sudo cp bin/deus-ex-machina /usr/local/bin/deus-ex-machina
-sudo chmod +x /usr/local/bin/deus-ex-machina
-
-# 4. Parchear el binario para que use el Python del entorno virtual
-sudo sed -i "s|python3 -c|$VENV_PYTHON -c|g" /usr/local/bin/deus-ex-machina
-
-# 5. Configuración del Alias
-sed -i '/alias dem=/d' ~/.bashrc
-echo "alias dem='source /usr/local/bin/deus-ex-machina INTERACTIVE_MODE'" >> ~/.bashrc
-
-echo -e "${VERDE}Instalación completada.${NC}"
-echo "Ejecuta 'source ~/.bashrc' para activar el comando 'dem'."
+if [[ "$build" = 0 && -n "$package" && -f "bin/$package/dem" ]]; then
+    src="$root/bin/$package/dem"
+    cd "$root/bin/$package"
+    sha256sum -c SHA256SUMS
+    cd "$root"
+else
+    command -v cargo >/dev/null || { echo 'Instala Rust y un compilador C. En Termux puedes usar pkg install rust clang.' >&2; exit 1; }
+    jobs="${DEM_JOBS:-$jobs}"
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'DEM_JOBS debe ser un entero positivo.' >&2; exit 1; }
+    build_dir="${CARGO_TARGET_DIR:-$root/target}"
+    echo "Compilando el código local con $jobs proceso(s)…"
+    cargo build --locked --release -j "$jobs" --target-dir "$build_dir"
+    src="$build_dir/release/deus-ex-machina"
+fi
+mkdir -p "$dest"
+tmp="$(mktemp "$dest/.dem-XXXXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+cp -- "$src" "$tmp"
+chmod 755 "$tmp"
+if ! actual=$("$tmp" --version); then
+    echo 'El ejecutable no es compatible. Compila desde el código con bash install.sh --build.' >&2
+    exit 1
+fi
+expected=$(awk -F'"' '/^version = "/ {print "DEM v" $2; exit}' Cargo.toml)
+if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+    printf 'Se esperaba %s y se encontró %s. No se cambió el ejecutable.\n' "$expected" "$actual" >&2
+    exit 1
+fi
+printf '%s\n' "$actual"
+if [[ -f "$dest/dem" && -x "$dest/dem" ]] && cmp -s "$dest/dem" "$tmp"; then
+    echo 'La versión instalada ya coincide con el paquete.'
+else
+    if [[ -f "$dest/dem" ]]; then
+        backup="$dest/dem.bak-$(date +%Y%m%d-%H%M%S)-$$"
+        cp -p "$dest/dem" "$backup"
+        printf 'Ejecutable anterior conservado en %s\n' "$backup"
+    fi
+    mv -f -- "$tmp" "$dest/dem"
+fi
+printf '\nDEM instalado en %s/dem\n' "$dest"
+case ":$PATH:" in
+    *":$dest:"*) echo 'Inicia con dem o con dem --open en Termux.' ;;
+    *) printf 'Inicia con "%s/dem"\n' "$dest" ;;
+esac

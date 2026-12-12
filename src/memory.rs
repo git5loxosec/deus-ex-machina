@@ -1,0 +1,521 @@
+use crate::projects::{random_id, real_dir};
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+// Liberar el bloqueo explícitamente también cuando otro hilo acaba de iniciar
+// un proceso y conserva brevemente el descriptor duplicado hasta exec.
+pub struct WriteGuard(File);
+impl WriteGuard {
+    pub fn acquire(f: File) -> std::io::Result<Self> {
+        fs2::FileExt::try_lock_exclusive(&f)?;
+        Ok(Self(f))
+    }
+}
+impl Drop for WriteGuard {
+    fn drop(&mut self) {
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+pub fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n).collect::<String>())
+    }
+}
+pub fn sensitive(s: &str) -> bool {
+    let v = s.to_ascii_lowercase();
+    let has_value = |prefix: &str| {
+        v.match_indices(prefix).any(|(i, _)| {
+            if i > 0 && v.as_bytes()[i - 1].is_ascii_alphanumeric() {
+                return false;
+            }
+            let value = v[i + prefix.len()..]
+                .trim_start()
+                .trim_start_matches(['\\', '"', '\'']);
+            value.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        })
+    };
+    v.contains(concat!("-----begin ", "private key-----"))
+        || [
+            "apikey=",
+            "api_key=",
+            "api_key =",
+            "api_key\":",
+            "authorization:",
+            "bearer ",
+            "password=",
+            "password =",
+            "password\":",
+            "token=",
+            "token\":",
+            "x-goog-api-key:",
+            "#key=",
+        ]
+        .iter()
+        .any(|x| has_value(x))
+        || s.split(|c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c))
+            .any(|x| {
+                x.len() >= 18
+                    && ["sk-", "AIza", "AQ.", "ghp_", "github_pat_"]
+                        .iter()
+                        .any(|p| x.starts_with(p))
+            })
+}
+pub fn clean(s: &str) -> String {
+    let filtered = s
+        .lines()
+        .map(|l| {
+            if sensitive(l) {
+                "[dato privado omitido]"
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    filtered
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+pub struct Step {
+    pub tool: String,
+    pub label: String,
+    pub state: String,
+    pub output: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct Run {
+    pub id: String,
+    pub client: String,
+    pub generation: String,
+    pub objective: crate::objective::Objective,
+    pub created: u64,
+    pub updated: u64,
+    pub prompt: String,
+    pub goal: String,
+    pub status: String,
+    pub reply: String,
+    pub steps: Vec<Step>,
+    pub version: Option<u32>,
+    pub lab: Option<crate::lab::Progress>,
+    pub package: Option<crate::upgrade::Package>,
+    pub provider: String,
+    pub rounds: u8,
+    pub elapsed_ms: u64,
+    pub context_chars: usize,
+    pub criteria: Vec<String>,
+    pub evidence: String,
+    pub ui_property: Option<String>,
+    pub resume_id: Option<String>,
+    pub need: Option<crate::continuity::Need>,
+    pub decision: Option<String>,
+    pub origin: Option<String>,
+    pub accompany: Vec<crate::live::Op>,
+    pub look_base: Option<u64>,
+    pub css_check: Option<crate::live::Op>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<crate::portrait::Portrait>,
+    pub ui_focus: Option<String>,
+    pub ticket: String,
+    pub pending_at: usize,
+    pub cwd: String,
+    pub mode: String,
+}
+impl Run {
+    pub fn new(prompt: &str, mode: &str, cwd: &str) -> Result<Self> {
+        Ok(Self {
+            id: random_id(10)?,
+            created: now(),
+            updated: now(),
+            prompt: prompt.into(),
+            status: "planning".into(),
+            cwd: cwd.into(),
+            mode: mode.into(),
+            ..Self::default()
+        })
+    }
+    pub fn busy(&self) -> bool {
+        matches!(self.status.as_str(), "planning" | "running" | "verifying")
+    }
+    pub fn finish(&mut self, status: &str, reply: &str) {
+        self.reply = clip(&clean(reply), 16_000);
+        self.status = status.into();
+        self.ticket.clear();
+        for step in &mut self.steps {
+            if matches!(step.state.as_str(), "running" | "pending") {
+                step.state = if status == "failed" {
+                    "failed"
+                } else {
+                    "skipped"
+                }
+                .into();
+            }
+        }
+    }
+    pub fn summary(&self) -> String {
+        let files = self
+            .steps
+            .iter()
+            .filter(|s| s.state == "done" && !matches!(s.tool.as_str(), "run_shell" | "cd"))
+            .map(|s| format!("{} {}", s.tool, s.label))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if self.reply.starts_with("Defensa local ·") {
+            return "Solicitud fuera de alcance bloqueada. Sin acción autorizada.".into();
+        }
+        let prompt = if [":run ", ":comando ", ":modulo ", ":js ", ":editar "]
+            .iter()
+            .any(|p| self.prompt.starts_with(p))
+        {
+            "[terminal local]"
+        } else {
+            &self.prompt
+        };
+        format!(
+            "Usuario: {}\nObjetivo: {}\nDEM [{}]: {}\n{}",
+            clip(prompt, 500),
+            clip(&self.goal, 180),
+            self.status,
+            clip(&self.reply, 750),
+            clip(&files, 350)
+        )
+    }
+}
+
+#[derive(Serialize)]
+pub struct Pin {
+    pub id: i64,
+    pub text: String,
+}
+
+#[derive(Clone)]
+pub struct Memory {
+    pub dir: PathBuf,
+    home: PathBuf,
+}
+impl Memory {
+    pub fn open(dir: PathBuf) -> Result<Self> {
+        Ok(Self::connect(dir)?.0)
+    }
+    pub(crate) fn connect(dir: PathBuf) -> Result<(Self, Connection)> {
+        let home = dir.join(".presence");
+        if !home.try_exists()? {
+            match fs::create_dir(&home) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+                _ => {}
+            }
+        }
+        real_dir(&home)?;
+        let m = Self { dir, home };
+        let db = m.db()?;
+        // Las bases ya migradas omiten el DDL al recuperar el estado de Studio.
+        if crate::journal::ready(&db).unwrap_or(false) {
+            return Ok((m, db));
+        }
+        db.execute_batch("PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS runs(seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, data TEXT NOT NULL, todo TEXT);
+            CREATE VIRTUAL TABLE IF NOT EXISTS recall USING fts5(summary,tokenize='unicode61 remove_diacritics 2');
+            CREATE TABLE IF NOT EXISTS pins(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE);
+            CREATE INDEX IF NOT EXISTS parent_goal ON runs(json_extract(data,'$.resume_id'));
+            CREATE TABLE IF NOT EXISTS routines(name TEXT PRIMARY KEY,data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS changed_runs AFTER INSERT ON runs BEGIN INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value; END;
+            CREATE TRIGGER IF NOT EXISTS revised_runs AFTER UPDATE ON runs BEGIN INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value; END;
+            CREATE TRIGGER IF NOT EXISTS new_pins AFTER INSERT ON pins BEGIN INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value; END;
+            CREATE TRIGGER IF NOT EXISTS lost_pins AFTER DELETE ON pins BEGIN INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value; END;")?;
+        crate::journal::install(&db)?;
+        Ok((m, db))
+    }
+    pub(crate) fn db(&self) -> Result<Connection> {
+        real_dir(&self.home)?;
+        let p = self.home.join("memory.db");
+        for name in ["memory.db", "memory.db-wal", "memory.db-shm"] {
+            if let Ok(md) = self.home.join(name).symlink_metadata() {
+                ensure!(md.is_file(), "Base de datos no válida");
+            }
+        }
+        let db = Connection::open(p)?;
+        db.busy_timeout(std::time::Duration::from_secs(2))?;
+        Ok(db)
+    }
+    // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
+    pub fn lock(&self) -> Result<WriteGuard> {
+        let f = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(self.home.join("writer"))?;
+        let f = WriteGuard::acquire(f).context("El proyecto ya tiene una tarea en marcha")?;
+        if let Some(mut r) = self.last()? {
+            if r.busy() {
+                r.finish("interrupted","La sesión se interrumpió. Comprueba los cambios y usa :continue para replantear la tarea.");
+                self.save(&mut r, None)?;
+            } else if r.status == "pending" && crate::defense::can_expire(&self.dir, &r.generation)
+            {
+                r.finish(
+                    "expired",
+                    "Autorización revocada por la protección local. Revisa de nuevo el objetivo.",
+                );
+                self.save(&mut r, None)?;
+            } else if r.status == "pending" && now().saturating_sub(r.updated) > 1800 {
+                r.finish(
+                    "expired",
+                    "La autorización caducó. Usa :continue para generar un plan nuevo.",
+                );
+                self.save(&mut r, None)?;
+            }
+        }
+        Ok(f)
+    }
+    pub fn writable(&self) -> Result<WriteGuard> {
+        let f = self.lock()?;
+        ensure!(
+            !self.last()?.is_some_and(|r| r.status == "pending"),
+            "Hay una propuesta pendiente. Revísala o descártala primero."
+        );
+        Ok(f)
+    }
+    pub fn save(&self, r: &mut Run, todo: Option<&str>) -> Result<()> {
+        r.updated = now();
+        let mut conn = self.db()?;
+        let t = conn.transaction()?;
+        let seq:i64=t.query_row("INSERT INTO runs(id,data,todo) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,todo=excluded.todo RETURNING seq",params![r.id,serde_json::to_string(r)?,todo],|row|row.get(0))?;
+        if !r.busy() {
+            crate::journal::index(&t, seq, r)?;
+        }
+        t.commit()?;
+        Ok(())
+    }
+    pub fn pending(&self, ticket: &str) -> Result<(Run, String)> {
+        let r = self.last()?.context("No hay propuestas")?;
+        ensure!(
+            !crate::defense::can_expire(&self.dir, &r.generation)
+                && !ticket.is_empty()
+                && r.status == "pending"
+                && r.ticket == ticket,
+            "La propuesta ya no está vigente"
+        );
+        let todo =
+            self.db()?
+                .query_row("SELECT todo FROM runs WHERE id=?", params![r.id], |row| {
+                    row.get(0)
+                })?;
+        Ok((r, todo))
+    }
+    pub fn history(&self, limit: i64, before: Option<&str>) -> Result<Vec<Run>> {
+        let mut runs = Self::latest(&self.db()?, limit.clamp(1, 30), before)?;
+        runs.reverse();
+        Ok(runs)
+    }
+    pub(crate) fn latest(db: &Connection, limit: i64, before: Option<&str>) -> Result<Vec<Run>> {
+        // Secuencia descendente. El límite de la página es una búsqueda por clave.
+        let mut stmt=db.prepare("SELECT data FROM runs WHERE seq < CASE WHEN ?1 IS NULL THEN 9223372036854775807 ELSE (SELECT seq FROM runs WHERE id=?1) END ORDER BY seq DESC LIMIT ?2")?;
+        let mut rows = stmt.query(params![before, limit])?;
+        let mut runs = Vec::new();
+        while let Some(row) = rows.next()? {
+            runs.push(serde_json::from_str(row.get_ref(0)?.as_str()?)?);
+        }
+        Ok(runs)
+    }
+    pub fn last(&self) -> Result<Option<Run>> {
+        Ok(self.history(1, None)?.pop())
+    }
+    pub fn pins(&self) -> Result<Vec<Pin>> {
+        Self::read_pins(&self.db()?)
+    }
+    pub(crate) fn read_pins(c: &Connection) -> Result<Vec<Pin>> {
+        let mut q = c.prepare("SELECT id,text FROM pins ORDER BY id DESC")?;
+        let pins = q
+            .query_map([], |r| {
+                Ok(Pin {
+                    id: r.get(0)?,
+                    text: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(pins)
+    }
+    pub fn pin(&self, text: &str) -> Result<()> {
+        let text = text.trim();
+        ensure!(
+            !text.is_empty() && text.chars().count() <= 320 && !sensitive(text),
+            "Usa 1–320 caracteres sin claves"
+        );
+        ensure!(
+            self.pins()?.len() < 16,
+            "Hay 16 notas. Elimina una antes de agregar otra."
+        );
+        self.db()?
+            .execute("INSERT OR IGNORE INTO pins(text) VALUES(?)", [text])?;
+        Ok(())
+    }
+    pub fn forget(&self, id: i64) -> Result<()> {
+        ensure!(
+            self.db()?.execute("DELETE FROM pins WHERE id=?", [id])? > 0,
+            "Nota inexistente"
+        );
+        Ok(())
+    }
+    pub fn clear(&self) -> Result<()> {
+        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn cursor(&self) -> Result<String> {
+        Self::read_cursor(&self.db()?)
+    }
+    pub(crate) fn read_cursor(db: &Connection) -> Result<String> {
+        Ok(db
+            .query_row("SELECT value FROM prefs WHERE key='cursor'", [], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or_default())
+    }
+    pub fn cwd(&self) -> Result<PathBuf> {
+        self.read_cwd(&self.db()?)
+    }
+    pub(crate) fn read_cwd(&self, db: &Connection) -> Result<PathBuf> {
+        let p: Option<String> = db
+            .query_row("SELECT value FROM prefs WHERE key='cwd'", [], |r| r.get(0))
+            .optional()?;
+        Ok(p.map(PathBuf::from).unwrap_or_else(|| self.dir.clone()))
+    }
+    pub fn cd(&self, path: &Path) -> Result<()> {
+        real_dir(path)?;
+        self.db()?.execute(
+            "INSERT OR REPLACE INTO prefs VALUES('cwd',?),('cursor',hex(randomblob(8)))",
+            [path.to_string_lossy().as_ref()],
+        )?;
+        Ok(())
+    }
+    pub fn metrics(&self) -> Result<(u64, u64, u64)> {
+        let x=self.db()?.query_row("SELECT count(*),coalesce(sum(json_extract(data,'$.status')='done'),0),coalesce(sum(json_extract(data,'$.rounds')),0) FROM runs",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        Ok(x)
+    }
+    pub fn search(&self, text: &str) -> Result<Vec<(i64, String)>> {
+        Self::search_db(&self.db()?, text)
+    }
+    fn search_db(c: &Connection, text: &str) -> Result<Vec<(i64, String)>> {
+        let terms = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| s.chars().count() >= 3)
+            .take(14)
+            .map(|s| format!("\"{}\"*", clip(s, 48)))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        if terms.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut q=c.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 8")?;
+        let result = q
+            .query_map([terms], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(result)
+    }
+    pub fn context(&self, prompt: &str) -> Result<String> {
+        let db = self.db()?;
+        let c = db.unchecked_transaction()?;
+        let mut q = c.prepare(
+            "SELECT rowid,substr(summary,1,901) FROM recall ORDER BY rowid DESC LIMIT 5",
+        )?;
+        let mut rows = q
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.reverse();
+        let mut ranked = vec![];
+        for (id, s) in Self::search_db(&c, prompt)? {
+            if !rows.iter().any(|x| x.0 == id && x.1.chars().count() <= 900) {
+                ranked.push(clip(&s, 800));
+            }
+            if ranked.len() == 6 {
+                break;
+            }
+        }
+        let pins = Self::read_pins(&c)?;
+        let data = serde_json::json!({"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":rows.iter().map(|x|clip(&x.1,900)).collect::<Vec<_>>()});
+        Ok(data.to_string())
+    }
+    pub fn get_run(&self, id: &str) -> Result<Run> {
+        let data: String =
+            self.db()?
+                .query_row("SELECT data FROM runs WHERE id=?", [id], |row| row.get(0))?;
+        Ok(serde_json::from_str(&data)?)
+    }
+    pub fn open_goals(&self) -> Result<Vec<Run>> {
+        self.goals(None)
+    }
+    fn goals(&self, filter: Option<&str>) -> Result<Vec<Run>> {
+        let db = self.db()?;
+        let from = if filter.is_some() {
+            "j.id=?1"
+        } else {
+            "?1 IS NULL"
+        };
+        let mut stmt=db.prepare(&format!("SELECT r.data FROM journal j JOIN runs r ON r.seq=j.seq WHERE {from} AND j.state IN ('interrupted','failed','expired','stopped','waiting','partial') AND NOT EXISTS(SELECT 1 FROM journal child WHERE child.parent=j.id) AND substr(json_extract(r.data,'$.prompt'),1,1)!=':' ORDER BY j.seq DESC LIMIT 12"))?;
+        let mut out = vec![];
+        for row in stmt.query_map([filter], |r| r.get::<_, String>(0))? {
+            out.push(serde_json::from_str(&row?)?)
+        }
+        Ok(out)
+    }
+    pub fn resume(&self, id: Option<&str>) -> Result<Run> {
+        self.goals(id)?
+            .into_iter()
+            .find(|r| id.is_none_or(|s| r.id == s))
+            .context("No hay objetivos interrumpidos pendientes. Usa :objetivos para consultarlos.")
+    }
+    pub fn routines(&self) -> Result<Vec<serde_json::Value>> {
+        let db = self.db()?;
+        let mut stmt = db.prepare("SELECT data FROM routines ORDER BY name")?;
+        let mut all = vec![];
+        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            all.push(serde_json::from_str(&row?)?)
+        }
+        Ok(all)
+    }
+    pub fn save_routine(&self, name: &str, data: &serde_json::Value) -> Result<()> {
+        let all = self.routines()?;
+        ensure!(
+            all.len() < 24 || all.iter().any(|v| v["name"] == name),
+            "Hay 24 rutinas, retira una antes de añadir otra."
+        );
+        self.db()?.execute(
+            "INSERT OR REPLACE INTO routines(name,data) VALUES(?,?)",
+            params![name, data.to_string()],
+        )?;
+        Ok(())
+    }
+    pub fn remove_routine(&self, name: &str) -> Result<()> {
+        ensure!(
+            self.db()?
+                .execute("DELETE FROM routines WHERE name=?", [name])?
+                > 0,
+            "La rutina ya no existe"
+        );
+        Ok(())
+    }
+}

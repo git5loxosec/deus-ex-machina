@@ -1,0 +1,286 @@
+# DEM v2.0.0 · Deus Ex Machina
+
+DEM v2 reúne la terminal de Termux y el entorno web de Studio. La etiqueta de esta entrega es `v2.0.0`. [Instalar o actualizar](#instalación-y-actualización) · [Verificar la versión](../VERIFICACION.md)
+
+El historial conserva la posición de lectura al recibir mensajes. La pregunta, la respuesta y la comprobación permanecen en el mismo hilo. Puedes cerrar DEM con una pregunta pendiente y retomarla en el mismo proyecto.
+
+Escribe en **Presencia** lo que quieras construir. DEM puede crear un módulo de su propia interfaz, moverlo, editarlo y retirarlo. La propuesta incluye el destino, los requisitos y las comprobaciones. El núcleo conserva el historial, el código y las decisiones en tu espacio de trabajo.
+
+**Si al actualizar aparece «Sesión protegida»**, abre el intérprete de DEM en Termux. Escribe `:defensa`. Algunas interfaces personalizadas antiguas carecen de una huella registrada. Para apartarla, escribe `:recuperar CONFIRMAR`, después `exit` y en Bash `dem --open`. Usa el enlace nuevo. Tus proyectos, notas y borradores permanecen en su lugar. Revisa los cambios de Studio antes de volver a activarlos.
+
+## Identidad y autorretrato en el chat
+
+La bienvenida de Presencia muestra **Deus Ex Machina - Autonomous Cognitive Presence**. Para verla con el hilo abierto, toca el logo. La versión está en Ajustes, en el título de la pestaña y en la terminal con `dem --version` o `:status`. DEM retira el rótulo automático antiguo y conserva los subtítulos que hayas personalizado.
+
+Envía los mensajes siguientes por separado en el mismo proyecto.
+
+1. **¿Puedes manifestarte de forma virtual? Muéstrame una imagen de cómo te ves.** En el chat aparece una imagen simbólica creada localmente. Puedes ampliarla y guardar el PNG de 1080 × 1080. También funciona `:retrato` desde la terminal de DEM. Abre Presencia para ver la imagen.
+2. **Eso me gustaría.** La respuesta mantiene el hilo y crea otra interpretación. Puedes reiniciar DEM antes de responder.
+3. **Ahora en dorado.** Se crea una nueva variante. Las anteriores conservan su forma y sus colores.
+
+El navegador dibuja el retrato a partir de una semilla y una paleta guardadas en la conversación. Este recorrido funciona sin proveedor, deja los archivos del proyecto intactos y conserva la apariencia del chat. Para una ilustración arbitraria se necesitaría otra capacidad. Para consultar el retrato anterior, abre el hilo correspondiente.
+
+Si una petición ambigua lleva al modelo a proponer un cambio visual y falta el destino, DEM pregunta dónde lo quieres. Responde **en este chat** o **en mi proyecto**. La aclaración retoma el objetivo pendiente. Una acción que pide modificar tu página sigue dirigida a los archivos de esa página.
+
+## Continuar una conversación en DEM v2
+
+Prueba este recorrido en **Principal** desde el móvil. Cada línea es un mensaje independiente. Funciona con el modelo desconectado.
+
+| Mensaje | Resultado |
+|---|---|
+| Hola dem, puedes cambiar los colores de la UI? | DEM pregunta qué colores quieres. La tarea queda abierta. |
+| Cian y violeta | El logo y Enviar toman el primer color. El botón + y el borde del compositor toman el segundo. |
+| Al revés | DEM intercambia los colores de esa paleta. |
+| Recuerda que el proyecto se llama Aurora | La decisión se registra en el proyecto actual. |
+| ¿Dónde nos quedamos? | DEM reúne las preguntas abiertas, decisiones, cambios recientes y notas. |
+| ¿Qué recuerdas sobre Aurora? | Recupera fragmentos de memoria vinculados al término. |
+
+Puedes cerrar DEM entre los primeros dos mensajes. Al regresar, usa la misma carpeta de trabajo y el mismo proyecto. La pregunta conserva su destino. Si la conversación ya cambió de tema, abre **Memoria → Continuidad del proyecto → Pendientes** y pulsa **Responder** en la pregunta correcta. Usa **Todo** para localizar un turno anterior y **Ver conversación** para leer las respuestas enlazadas. Las notas y las consultas de memoria conservan la pregunta activa.
+
+La paleta admite uno o dos colores habituales, además de valores `#RRGGBB`. Con dos colores distintos se aplican en el orden indicado. La interfaz compartida de DEM conserva la paleta al cambiar de proyecto. El motor comprueba cuatro estilos del navegador que envió la petición. Si un estilo más específico impide el cambio, el resultado puede quedar parcial. Si falta la pestaña, se señala que no hubo confirmación. Usa `:ui deshacer` para volver a la revisión anterior.
+
+## El chat y el proyecto
+
+En **Principal**, escribe cada frase en un turno distinto. Este flujo funciona sin conectar un proveedor.
+
+| Escribe en Presencia | Qué debes ver |
+|---|---|
+| Hola | Un saludo sin tarea pendiente. |
+| ¿Puedes agregar un wallpaper al fondo? | DEM coloca un paisaje de galaxia detrás de la conversación. Si prefieres otro, pide «Pon un fondo de aurora con estrellas». |
+| ¿Y el wallpaper? | DEM comprueba el estado del fondo y la capa del chat en la pestaña actual. No crea otra versión. |
+| Hablo de este chat | DEM consulta el cambio visual reciente o vuelve a interpretar una petición de fondo reconocida que se dirigió al lugar equivocado. |
+| Por favor remueve el efecto glass que cubre el wallpaper | Desaparece el filtro del hilo. Se conservan el fondo, la animación, los controles y las burbujas. |
+| Vuelve a poner el efecto glass del chat | Se recupera el estilo de la conversación. También puedes usar `:ui deshacer` para deshacer el último cambio visual. |
+
+Si ya tienes un fondo y quieres verlo con nitidez, basta con pedir «Quita el glass del chat». El cambio se guarda para las siguientes sesiones. Para cambiar una web escribe «en mi página» o «en mi proyecto». Para dirigirte al propio DEM desde otro proyecto, añade «en este chat». DEM puede pedirte que aclares el destino.
+
+Para aclaraciones sobre el fondo y el cristal, las reglas específicas de la conversación consultan hasta doce turnos recientes. Los saludos y las operaciones visuales locales se resuelven mediante reglas. Las peticiones abiertas dependen del modelo configurado. La comprobación del navegador utiliza el lienzo y los estilos calculados de la conversación. No envía imágenes. Si el navegador no confirma el resultado, DEM distingue entre un cambio guardado y uno comprobado. Una regla personalizada que siga cubriendo el fondo puede producir un resultado parcial.
+
+La actualización conserva los archivos que se hubiesen editado anteriormente en el proyecto, incluidos `index.html` y `style.css`. Comprueba las versiones antes de restaurar un trabajo anterior.
+
+## Probar desde el móvil
+
+Envía cada frase por separado en **Principal** o en **DEM Studio**. Para estos ejemplos puedes dejar el proveedor desconectado. Revisa las diferencias y pulsa **Probar y activar** en cada propuesta de código.
+
+1. **Crea un botón «Pulso» antes de Enviar que cuente los toques y al llegar a diez muestre «Meta alcanzada»**. Abre los detalles de la tarea para revisar el plan y el resultado de las pruebas. Toca el botón nueve veces, recarga la misma pestaña y comprueba que sigue en 9. Al décimo toque debe aparecer el aviso una sola vez. Espera a que se oculte y pulsa otra vez. El contador pasa a 11. El archivo es `modules/pulso.js`.
+2. **Mueve el botón «Pulso» a la derecha del logo**. Vuelve a pulsarlo y comprueba que el contador pasa a 12.
+3. **Crea un menú «Atajos» en la cabecera con Terminal y Memoria**. Abre el menú y entra en ambas vistas.
+4. **Quita el menú «Atajos»**. Comprueba que desaparece y que Pulso sigue funcionando.
+5. **Elimina el botón «Pulso»**. DEM propone retirar su código. El historial permite recuperar el archivo.
+
+Para señalar un elemento existente toca **+ → Señalar en DEM**, toca el elemento y completa la petición. DEM recibe el selector como referencia. En otro proyecto indica «en tu interfaz de DEM» si quieres modificar Studio. Usa «en mi página» para pedir un cambio del proyecto que tienes abierto.
+
+Una función original en lenguaje natural necesita un modelo configurado. Prueba «En tu interfaz crea un menú llamado Matiz justo antes del formulario de notas. Debe permitir pintar de coral el botón Enviar y deshacer el cambio. Programa y prueba las dos acciones». Este es un ejemplo de petición abierta. El resultado depende del modelo. También puedes entregar código con `:modulo` o editar las fuentes directamente.
+
+## Instalación y actualización
+
+Si DEM está abierto, escribe `exit` en su intérprete antes de actualizar. Mantén la configuración y el mismo `DEM_WORKSPACE`. El instalador comprueba la versión del ejecutable y guarda una copia del anterior cuando es diferente.
+
+### Termux para Android ARM64
+
+Guarda `DEM-v2.0.0-Termux.zip` en Descargas. Si Termux necesita acceso, ejecuta `termux-setup-storage` y acepta el permiso. Si falta `unzip`, instálalo con `pkg install unzip`. Pega el bloque completo en Bash.
+
+```bash
+(
+  set -e
+  z=$(find -L /sdcard/Download -maxdepth 2 -type f -iname 'DEM-v2.0.0-Termux*.zip' -print -quit)
+  if [ -z "$z" ]; then
+    echo "Falta DEM-v2.0.0-Termux.zip en Descargas"
+    exit 1
+  fi
+  d=$(mktemp -d "$HOME/dem-v200.XXXXXX")
+  unzip -q "$z" -d "$d"
+  bash "$d/abrir.sh"
+)
+```
+
+El paquete incluye el ejecutable para ARM64 y el código fuente. El atajo `abrir.sh` comprueba los archivos, instala DEM y abre el ejecutable recién instalado. Si la comprobación falla, se detiene. En próximas sesiones usa `dem --open`. Con `dem --version` verás `DEM v2.0.0`.
+
+Si aún ves una versión anterior, sal con `exit` de la sesión anterior y cierra su pestaña. En Bash compara `command -v dem`, `dem --version` y `"$PREFIX/bin/dem" --version`. Si la última orden muestra `DEM v2.0.0`, abre `"$PREFIX/bin/dem" --open` y usa el enlace nuevo. Si prefieres comprobar primero la interfaz integrada, añade `--safe-ui`. Los mensajes antiguos del historial permanecen como estaban.
+
+### Desde el código fuente en Termux
+
+El archivo `DEM-v2.0.0-GitHub.zip` contiene las fuentes de la misma entrega y los archivos de Cargo en la raíz. La primera compilación descarga dependencias. También necesitas Rust y Clang para compilar cambios del núcleo desde Studio.
+
+```bash
+pkg install unzip rust clang
+(
+  set -e
+  d=$(mktemp -d "$HOME/dem-v2-src.XXXXXX")
+  unzip -q /sdcard/Download/DEM-v2.0.0-GitHub.zip -d "$d"
+  cd "$d"
+  bash install.sh
+  dem --version
+  dem --open
+)
+```
+
+### Linux
+
+Extrae el ZIP en una carpeta vacía. Con Rust, Cargo y un compilador C instalados, entra en esa carpeta y ejecuta `bash install.sh`. Inicia `~/.local/bin/dem` y abre el enlace que imprime. `DEM_BIN_DIR` permite elegir el directorio de instalación, `CARGO_TARGET_DIR` el directorio de compilación y `DEM_JOBS` el número de procesos. Si el ejecutable anterior es distinto se conserva una copia antes de sustituirlo. Al reinstalar un ejecutable idéntico se conserva el existente.
+
+La aplicación se sirve en `127.0.0.1`. Abre el enlace privado que aparece al iniciar. En otra máquina, su dirección local corresponde a esa máquina. El enlace da acceso a la sesión y a las aprobaciones. No lo publiques. Se renueva al reiniciar. Con `dem --no-web` se usa solo la terminal y con `dem --serve` se inicia solo el servidor.
+
+Al actualizar, DEM compara las fuentes con las versiones distribuidas. Actualiza las bases intactas al abrir Studio y el núcleo. Conserva las bases personalizadas como borradores. Para los recursos de inicio de una versión anterior se carga la interfaz integrada compatible con v2.0.0. Las notas y los archivos permanecen en el espacio de trabajo. Los módulos de una base personalizada anterior quedan guardados. Revisa y adapta las personalizaciones antes de volver a activarlas en la base nueva.
+
+Si aparece el aviso de borrador antiguo, revisa las personalizaciones y usa **Ajustes → Código y versiones → Actualizar borrador a v2.0.0**. La versión anterior se conserva en el historial. También puedes escribir `:studio-base CONFIRMAR` en el intérprete para sustituir las fuentes integradas de Studio o `:core-base CONFIRMAR` para el núcleo. Compara después con la versión anterior y recupera las personalizaciones que te interesen. Guarda una copia externa de tu trabajo antes de actualizar una base modificada.
+
+## Defensa del espacio de trabajo
+
+DEM responde en dos niveles. El primero deja disponible el trabajo local. El segundo suspende la sesión cuando cambia el código activo fuera del flujo de activación o cuando lo pides tú.
+
+| Suceso | Respuesta de DEM |
+|---|---|
+| El plan del modelo pide Bash, un cambio de directorio o una operación de compilación sin indicios de que lo hayas solicitado | Rechaza el plan y registra el motivo. El filtro usa señales del texto, omite las etiquetas entre comillas y separa las referencias adjuntas. Una autorización de ejecución sigue siendo necesaria. |
+| Tres rechazos de alcance en menos de 120 segundos | Pausa el envío de nuevas tareas al conjunto de modelos configurados. Aplica a todos los proyectos del espacio y persiste entre reinicios. Siguen disponibles las tareas locales compatibles y la memoria. |
+| El paquete activo de Studio cambia fuera de una activación registrada o se pierde su registro | Al detectarlo, DEM suspende el acceso web, invalida autorizaciones y solicita la interrupción de las tareas que gestiona. Los borradores son independientes del paquete activo. |
+| Pulsas **Ajustes → Proteger sesión** o escribes `:proteger` en el intérprete | Activa la misma contención. Los enlaces y las autorizaciones anteriores quedan retirados incluso después de la recuperación. |
+
+### Operar y recuperar desde Termux
+
+Estas instrucciones se escriben en el intérprete de DEM. Con el servidor en segundo plano también puedes abrir otra sesión de Termux y utilizar `dem -q ':defensa'` con el mismo espacio de trabajo.
+
+| Instrucción | Efecto |
+|---|---|
+| `:defensa` | Muestra el estado y los últimos cinco eventos. El registro local guarda hasta 32 motivos y sus marcas de tiempo. |
+| `:proteger` | Suspende la sesión desde la terminal, incluso si la interfaz no responde. |
+| `:recuperar CONFIRMAR` | En contención, aparta el paquete activo bajo `projects/.resguardo-…-live.json` si existe, recupera la interfaz integrada y renueva las autorizaciones. Sal con `exit` e inicia `dem --open`. |
+| `:reanudar-modelos CONFIRMAR` | Tras revisar los rechazos, permite volver a consultar modelos. Si había contención, primero recupera la sesión. |
+
+Cuando una sesión carga código personalizado, las propuestas de Bash, cambio de directorio y Cargo pasan a la terminal local. Comprueba el proyecto con `:use ID`, lee `:pending` y decide con `:approve CÓDIGO` o `:reject CÓDIGO`. Para probar o instalar el núcleo desde la web, borrar proyectos o memoria, publicar y restaurar versiones, sal e inicia `dem --safe-ui --open`. Esa sesión sirve la interfaz integrada sin sustituir tu borrador.
+
+La protección cubre los accesos y tareas que administra DEM. La huella SHA-256 permite detectar diferencias en el paquete local. Este control depende de la integridad del propio registro y de los permisos de la cuenta de Termux. El código que activas es de confianza y puede acceder a los recursos disponibles en Studio. Suspender una tarea conserva los efectos que ya produjo. La supervisión funciona mientras DEM está en ejecución.
+
+## Conectar un modelo
+
+En el intérprete interactivo ejecuta `:api set` para configurar Gemini mediante entrada oculta. `:api` permite comprobar la conexión. Para otros proveedores revisa `~/.config/dem/config.toml` y `config.toml.example`. Configura un modelo disponible en tu proveedor y reinicia DEM. Para un servidor local compatible con el adaptador incluido, ajusta este ejemplo a los modelos instalados.
+
+```toml
+[providers.local]
+enabled = true
+endpoint = "http://127.0.0.1:11434"
+model = "qwen2.5-coder:1.5b"
+```
+
+**Automático** intenta los proveedores configurados en orden. **Un modelo** usa el primero. **Consenso** consulta a varios y pide una síntesis. **Agente** exige inspección previa a la edición y puede pedir comprobaciones adicionales. El sistema valida el plan y puede solicitar una corrección si falta una acción, hay un parche ambiguo o el modelo intenta resolver una función nueva cambiando únicamente la apariencia.
+
+El contexto del modelo puede incluir tu petición, notas, resúmenes, nombres de archivos, fragmentos leídos, selectores de la interfaz, módulos montados y medidas de pantalla. El inventario de selectores omite los valores de las entradas y los mensajes del historial. La memoria del proyecto es una fuente de contexto independiente. La salida de Bash y Cargo se comparte cuando autorizas ese paso. Evita incluir secretos en las instrucciones o en los proyectos.
+
+## Si el modelo repite una lectura
+
+Cuando el modelo propone la misma consulta de nuevo, DEM le señala la evidencia disponible y le pide un paso distinto. Tras dos oportunidades de corrección, si persiste la repetición, el motor indica que el resultado es parcial. Para consultas o explicaciones sobre el fondo o el cristal, el motor rechaza las propuestas de edición que detecta fuera de la petición.
+
+## Cómo se comprueba una petición
+
+1. El motor decide si la petición corresponde a Studio, al núcleo, al proyecto o a una orden local. Separa condiciones y conserva las etiquetas entre comillas. El contador local entiende un umbral de 1 a 100 en cifras y expresiones habituales en español. Si detecta una condición sin resolver, delega la petición completa al planificador.
+2. Con un modelo conectado, el planificador recibe las partes del objetivo y las observaciones recientes. Para un módulo con varias partes debe asociar comprobaciones a cada una. DEM puede pedir una corrección si falta alguna.
+3. En la copia de prueba se ensayan interacciones con datos temporales. El contador se prueba desde cero hasta un toque después del umbral. Las peticiones a la terminal y a la navegación se simulan en esa copia. El laboratorio contrasta los resultados con los criterios del motor antes de ejecutar la prueba que escribió el módulo.
+4. La pestaña de origen confirma la revisión y los módulos cargados. El detalle de la tarea diferencia lo comprobado y lo que todavía requiere validación. Una comprobación que propone el modelo solo acredita lo que mide, por lo que conviene revisar los criterios de las tareas originales.
+
+## Crear funciones en vivo
+
+Una petición nueva puede generar una acción `studio_module` o un parche sobre los archivos del proyecto. El modelo puede usar cualquier selector CSS único del documento disponible durante el montaje. Las posiciones son `before`, `after`, `prepend`, `append` y `replace`. Para elementos que todavía no existen, puede montar en un contenedor estable y observar sus cambios, o editar la función que construye la vista. Las pruebas protegen la presencia y la accesibilidad de los controles esenciales.
+
+### Ejemplo programable sin modelo
+
+Copia esta línea completa en el chat o en el intérprete de DEM. Crea una función que muestra una sucesión numérica y recuerda el estado en el navegador. El módulo se coloca antes del formulario de notas. La prueba genera dos términos y comprueba el resultado.
+
+```text
+:modulo {"name":"serie","target":"#pinForm","placement":"before","css":":host{display:flex;align-items:center;gap:12px}","code":"const b=document.createElement('button'), out=document.createElement('output'); b.type='button';b.textContent='Siguiente';let [a,c]=state.get('par')||[0,1];out.textContent=a;b.onclick=()=>{[a,c]=[c,a+c];state.set('par',[a,c]);out.textContent=a};root.append(b,out);","test":"const b=root.querySelector('button'); b.click(); b.click(); assert(root.querySelector('output').textContent==='1','Resultado distinto');"}
+```
+
+En el navegador usa **Probar y activar** y abre **Memoria**. Para cambiar de destino utiliza `:mover serie after #pinForm`. Retira el archivo con `:quitar serie`. En el intérprete una propuesta se guarda con `:approve CÓDIGO` en el proyecto correcto. Puedes probar el borrador en el navegador antes de activarlo. La orden manual `:activate N` en DEM Studio activa directamente la versión N.
+
+### Interfaz para programar
+
+El cuerpo `code` se escribe dentro de una función síncrona `mount` de un módulo ES. Puede crear DOM y usar JavaScript normal, temporizadores, eventos, gráficos o cálculos. Las operaciones siguientes son auxiliares.
+
+| Recurso | Uso |
+|---|---|
+| `root` y `anchor` | Contenedor del módulo y nodo de referencia. El estilo `:host` se expande al contenedor del módulo. |
+| `state.get(clave)` y `state.set(clave, valor)` | Estado JSON asociado al nombre del módulo y al origen del navegador. Persiste al mover o recargar. Puede perderse al cambiar de puerto, perfil o dispositivo. |
+| `signal` | Permite retirar eventos con `{signal}`. Devuelve una función de limpieza para temporizadores, observadores y cambios fuera de `root`. |
+| `ui` | Incluye `inspect`, `style`, `scene`, `theme`, `apply`, `undo`, `redo` y otras operaciones en `live.js`. |
+| `navigate(vista)` | Abre `presence`, `terminal`, `code`, `preview` o `memory`. |
+| `ask(texto)` | Envía una petición al motor de DEM si no hay otra tarea, revisión o borrador pendiente. |
+| `run(orden)` | Propone una orden real de Bash para revisión en el proyecto activo. |
+| `notify(texto)` y `preview` | Avisos y detección del modo de vista previa. |
+| `checks` | Lista opcional de condiciones de un módulo. Cada entrada contiene `part` (desde 1), `selector`, `click`, `expect` y `value` de texto. Admite `text`, `count`, `checked`, `value`, `open` y `event`. |
+| `test` | Cuerpo de una prueba asíncrona con `root`, `anchor`, `assert` y `events`. En la copia se simulan las llamadas a la aplicación y se registran sus argumentos. |
+
+Los módulos del modelo incluyen una prueba de interacción. La prueba es opcional en `:modulo` manual. El laboratorio usa una copia en cuatro tamaños y comprueba montaje, desbordamientos y controles esenciales. El código de la copia se ejecuta en el navegador. Revisa el código que vas a activar, que tendrá acceso a la interfaz y a sus datos. Revisa las operaciones reservadas a la terminal en «Defensa del espacio de trabajo».
+
+- **Probar y activar** guarda y carga la propuesta revisada si supera los ensayos y la base sigue siendo la misma. DEM espera la confirmación de la pestaña, incluidas la revisión y la lista de módulos. Si aparece **Resultado parcial**, comprueba la vista. Puede haberse activado sin recibir confirmación completa.
+- **Probar en copia** mantiene la propuesta separada. Al autorizar compartir fallos, DEM puede enviar diagnósticos al modelo y probar hasta dos correcciones. Revisa después el resultado antes de publicarlo.
+- **Guardar solo borrador** deja el cambio en el editor para revisarlo después. En **Código → Activar** comprueba las diferencias de toda la versión.
+- **Revertir** recupera el código activo anterior. El historial del editor y el estado activo son independientes. `:ui deshacer` revierte una operación visual. Si el código activo impide abrir la aplicación, utiliza `dem --safe-ui` o `:reset-ui` en el intérprete. Esta última orden recupera la interfaz integrada y restablece su apariencia.
+
+La copia editable `dem-studio` contiene las fuentes de la interfaz, entre ellas `index.html`, `studio.css`, `studio.js`, `release.js`, `portrait.js` y los archivos de `modules/`. Se pueden editar directamente con `:studio` o desde **Código**. `:editar archivo texto único => reemplazo` prepara un parche literal. `:js`, `:css` y `:html` permiten insertar bloques con nombre. Los módulos, la extensión y los estilos se actualizan sin recargar toda la página. Los cambios en la estructura de inicio pueden recargar la vista una vez guardados los borradores.
+
+También puedes pedir «Pon un fondo de galaxia con estrellas fugaces» o «Usa una foto de mi galería como fondo». Para la foto se abre un selector de archivo. La imagen queda en el dispositivo.
+
+
+## Comandos propios en la terminal
+
+Desde Presencia o el intérprete puedes pedir **Crea en tu terminal un comando «directorio» que ejecute «pwd»**. Se abre DEM Core y se propone `commands/directorio.sh`. Al aprobar el archivo se registra la orden. Su código se puede editar sin recompilar ni reiniciar.
+
+Después pide **Crea un botón «Lugar» en tu interfaz junto al logo que ejecute mi comando «directorio»**. Aprueba la activación tras revisar el código. Al tocar Lugar, la función llama a `ask(':ejecutar directorio')`. Se presenta la orden que corresponde a la versión actual del archivo. El directorio de trabajo es el del proyecto activo y puede haberse cambiado con `:cd`. Revisa el texto en el intérprete local de DEM con `:pending` y autoriza allí la ejecución.
+
+| Instrucción | Resultado |
+|---|---|
+| `:comando directorio pwd` | Escribe o sustituye la definición tras revisar el parche. |
+| `:comandos` | Lista las definiciones disponibles. |
+| `:ejecutar directorio` | Lee la versión actual y muestra la orden para aprobar. La propuesta conserva ese texto aunque se cambie la definición después. |
+| `:eliminar-comando directorio` | Propone retirar el script. Los botones que lo invoquen deberán adaptarse o retirarse por separado. |
+| `:run pwd` | Prepara una orden puntual de Bash. |
+| `:cd @` | Vuelve al directorio del proyecto. |
+| `:shell` | Abre Bash interactivo desde el intérprete local. Las órdenes introducidas allí se ejecutan directamente. Usa `exit` para regresar a DEM. |
+
+El intérprete local y el chat reconocen peticiones sencillas. Para scripts de lógica nueva usa un modelo o aporta el contenido del script. Las órdenes supervisadas de Bash usan los permisos del proceso, con un límite de 120 segundos y salida limitada. Pueden cambiar archivos fuera del proyecto. Las versiones de las fuentes de DEM no revierten esos efectos.
+
+## Mejorar el núcleo Rust
+
+Usa `:improve Añade la palabra LABORATORIO al final de la respuesta de :status y prepara una prueba` con un modelo, o `:source` para abrir la copia editable de DEM Core. Los cambios de esta copia pertenecen a su propio historial. El directorio `studio/` de DEM Core contiene las fuentes que se integrarán en el próximo ejecutable. El proyecto `dem-studio` controla la interfaz activa.
+
+1. En Termux instala `rust` y `clang` si vas a compilar. La primera compilación puede descargar dependencias y requiere espacio libre. Revisa el parche y las pruebas. Usa **Probar en copia** para ensayar en un directorio temporal. Si habilitas compartir fallos y corrección automática, autorizas hasta dos correcciones con nuevos ensayos. Cargo puede ejecutar código con los permisos reales de Termux.
+2. Guarda la propuesta validada. Desde DEM Core puedes solicitar `:core check`, `:core test` o `:core build`. Para preparar la instalación usa `:core release`. Tras aprobar se ejecutan pruebas, compilación optimizada y comprobación de versión.
+3. Pulsa **Revisar instalación** al terminar, antes de iniciar otra tarea del núcleo. DEM contrasta las huellas del código y del ejecutable con la propuesta aprobada. Si utilizas una ruta de instalación propia conserva `DEM_BIN_DIR`.
+4. **Instalar para el próximo inicio** conserva una copia `dem.bak-…` junto al ejecutable. Sal de DEM con `exit` y ejecuta `dem --open` desde Bash. El proceso nuevo usa el núcleo actualizado. Si no arranca, restaura la copia o reinstala la distribución.
+
+En una instalación manual, tras probar el código en el directorio de DEM Core puedes usar `DEM_JOBS=1 bash install.sh --build`. El paquete incluye el proyecto Rust y sus pruebas. La aplicación respeta los permisos del sistema, el navegador y el entorno de ejecución.
+
+## Memoria y continuidad
+
+En la instalación predeterminada cada proyecto conserva su historial en `~/dem-workspace/projects/`. Las conversaciones se guardan en SQLite. Al abrir una base antigua, DEM reconstruye el índice del texto existente, un turno a la vez. Los nuevos turnos y su índice se guardan en la misma transacción. No hay un número fijo de turnos a partir del cual se borre el historial. La memoria necesita espacio libre. El borrado manual, una pérdida de datos de Termux o un archivo dañado pueden causar pérdida de información. Los mensajes ya recortados por versiones anteriores conservan ese límite.
+
+El modelo recibe una selección de datos cuando hace falta consultarlo. Puede incluir hasta 16 notas fijadas de 320 caracteres, cinco fragmentos recientes, seis coincidencias históricas, seis decisiones, cuatro tareas pendientes, tres cambios y dos referencias recientes. Al reanudar, recibe el objetivo original, la última pregunta y hasta seis partes del hilo. El buscador consulta el texto guardado de los mensajes y devuelve hasta ocho coincidencias por consulta. La vista **Todo** se recorre por páginas de diez. Las órdenes locales y los turnos con salidas de terminal no se añaden al índice de conversación.
+
+En una petición abierta, la calidad de la interpretación sigue dependiendo del modelo. Los mensajes admiten hasta 24.000 bytes. Las respuestas finales se limitan a 16.000 caracteres y las salidas de herramientas tienen límites propios. No guardes contraseñas ni credenciales en el chat. Un recuerdo aporta contexto y no aprueba operaciones.
+
+| Intérprete | Uso |
+|---|---|
+| `:projects`, `:new nombre`, `:use id` | Crear o cambiar de proyecto. |
+| `:contexto`, `:recordar tema` | Resumir el proyecto o recuperar referencias por tema sin llamar al proveedor. |
+| `:respaldo-memoria`, `:restaurar-memoria ID` | Crear una copia local o leerla desde el intérprete en un espacio vacío. |
+| `:remember texto`, `:memory`, `:find tema`, `:forget N` | Fijar, consultar, buscar o retirar notas. |
+| `:mapa tema`, `:files`, `:read ruta`, `:search texto` | Explorar el proyecto sin enviar órdenes a Bash. |
+| `:objetivos`, `:responder ID texto`, `:continue ID` | Recuperar o aclarar una tarea interrumpida. |
+| `:history`, `:pending`, `:approve CÓDIGO`, `:reject CÓDIGO` | Consultar pasos y resolver una propuesta en su proyecto. |
+| `:stop` | Detener una tarea de este proceso. |
+| `:status` | Ver el estado de la sesión. |
+
+En la web abre **Memoria → Misiones** para consultar objetivos o rutinas. Los disparadores automáticos de las rutinas se limitan a operaciones visuales locales reversibles. El código nuevo y la ejecución de Bash conservan la revisión del usuario. Si Android termina el proceso, DEM conserva el trabajo escrito y marca las tareas interrumpidas. Revisa lo que ocurrió antes de reanudar.
+
+### Copia manual de conversaciones
+
+1. En el intérprete de DEM, selecciona el proyecto y ejecuta `:respaldo-memoria`. Aparecen un identificador y una ruta. Copia ese archivo a un lugar privado fuera del dispositivo si quieres conservarlo ante una avería. El archivo contiene texto legible y no está cifrado.
+2. Para recuperar en otro espacio sin alterar el actual, abre una carpeta de trabajo nueva con `DEM_WORKSPACE="$HOME/dem-recuperado" dem --no-web` desde Bash. Selecciona un proyecto vacío del mismo identificador. Para el proyecto inicial el identificador es `principal`.
+3. Coloca el archivo con su nombre original en la carpeta `.presence` del proyecto de destino. En el ejemplo sería `$HOME/dem-recuperado/projects/principal/.presence/`. En el intérprete, ejecuta `:restaurar-memoria ID` con los 16 caracteres que imprimió DEM. Comprueba `:contexto` y `:recordar tema`.
+
+La copia incluye texto del chat, notas, decisiones y relaciones entre preguntas y respuestas. Excluye archivos del proyecto, diseño global, rutinas, salidas de terminal y autorizaciones. La restauración comprueba el identificador del proyecto, el recuento y la suma SHA-256. Si falla, se revierte la operación. Solo restaura copias propias de confianza. Al vaciar la memoria se conservan las copias manuales hasta que las elimines por separado.
+
+## Límites y pruebas
+
+Studio acepta hasta 96 módulos y un paquete activo de hasta 10 MiB. Los nombres admiten minúsculas latinas, dígitos y guiones. Las herramientas de texto admiten 1 MiB por archivo, hasta 12.000 archivos visibles y 32 MiB por versión. Se conservan hasta 30 versiones. El historial de tareas es independiente. La planificación habitual tiene un límite de ocho rondas y 18 acciones.
+
+Consulta [VERIFICACION.md](../VERIFICACION.md) para reproducir las pruebas. Para compilar desde fuentes usa `cargo build --locked`. El script `scripts/build-android.sh` permite preparar Android ARM64 en una máquina Linux con el destino Rust y el NDK correspondientes.

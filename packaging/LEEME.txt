@@ -1,0 +1,41 @@
+DEM v2.0.0 para Termux en Android ARM64
+
+Guarda DEM-v2.0.0-Termux.zip en Descargas. Sal de la instancia anterior con exit.
+Si Termux no puede leer Descargas, ejecuta termux-setup-storage y
+acepta el permiso de Android. Si falta unzip, ejecuta pkg install unzip.
+Después pega el bloque completo en Bash, dentro de Termux.
+
+(
+  set -e
+  z=$(find -L /sdcard/Download -maxdepth 2 -type f -iname 'DEM-v2.0.0-Termux*.zip' -print -quit)
+  if [ -z "$z" ]; then
+    echo "Falta DEM-v2.0.0-Termux.zip en Descargas"
+    exit 1
+  fi
+  d=$(mktemp -d "$HOME/dem-v200.XXXXXX")
+  unzip -q "$z" -d "$d"
+  bash "$d/abrir.sh"
+)
+
+Si ya extrajiste el ZIP en una carpeta dentro de tu directorio privado
+de Termux, entra en esa carpeta y ejecuta bash abrir.sh.
+
+El acceso directo comprueba las sumas y usa el instalador incluido.
+Conserva el ejecutable anterior cuando es distinto y verifica que la nueva
+versión sea v2.0.0 antes de abrirla. Para instalar sin abrir usa bash install.sh.
+El paquete incluye las fuentes y el ejecutable ARM64. Conserva el mismo
+DEM_WORKSPACE para seguir usando los proyectos locales.
+
+Si Android ya extrajo el paquete en Descargas, también puedes ejecutar
+bash "/sdcard/Download/DEM-v2.0.0-Termux/abrir.sh"
+cuando ese sea el nombre de la carpeta que contiene abrir.sh.
+
+Cierra la pestaña antigua y usa el enlace nuevo. En Bash, dem --version debe
+responder DEM v2.0.0. Si ves una versión anterior, consulta command -v dem
+y comprueba "$PREFIX/bin/dem" --version. Para abrir esa copia directamente
+usa "$PREFIX/bin/dem" --open.
+
+La bienvenida muestra Deus Ex Machina - Autonomous Cognitive Presence.
+Prueba «Muéstrame un autorretrato», «Eso me gustaría» y «Ahora en dorado»
+en mensajes separados. Puedes ampliar o guardar cada PNG desde el chat.
+El ZIP de pruebas opcional se llama DEM-v2.0.0-Pruebas.zip.

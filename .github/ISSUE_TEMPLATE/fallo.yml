@@ -1,0 +1,52 @@
+name: Informar de un fallo
+description: Describe una secuencia que podamos repetir con datos ficticios.
+title: "[Fallo] "
+body:
+  - type: markdown
+    attributes:
+      value: Omite claves, enlaces de sesión, archivos de configuración y conversaciones privadas. Para un asunto sensible utiliza SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Versión devuelta por dem --version
+      placeholder: DEM v2.0.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Sistema, navegador y tamaño de pantalla
+      placeholder: Android, Termux, Firefox, 384 × 686
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - Conversación y continuidad
+        - Studio y pantalla
+        - Terminal y proyectos
+        - Memoria
+        - Modelos
+        - Instalación y actualización
+        - Otra
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos o mensajes de ejemplo en orden
+      description: Indica si reiniciaste, cambiaste de proyecto o usaste un modelo. Incluye el ID del caso de prueba si existe.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Qué ocurrió y con qué frecuencia
+    validations:
+      required: true

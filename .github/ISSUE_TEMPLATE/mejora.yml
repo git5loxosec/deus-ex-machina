@@ -1,0 +1,24 @@
+name: Proponer una mejora
+description: Explica una necesidad y una forma concreta de comprobar el cambio.
+title: "[Mejora] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Qué quieres conseguir
+      description: Escribe un ejemplo breve sin información privada.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Qué debería cambiar y dónde
+      description: Indica si corresponde al chat, a un proyecto, al terminal o al núcleo.
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: Cómo comprobarías que funciona desde el móvil
+    validations:
+      required: true
