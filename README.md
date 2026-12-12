@@ -1,124 +1,59 @@
-<p align="center">
-  <img src="docs/media/retrato-dem.png" width="248" height="248" alt="Autorretrato de DEM generado en Studio. Su emblema aparece entre filamentos cian y violeta.">
-</p>
+# Deus Ex Machina
 
-<h1 align="center">Deus Ex Machina</h1>
-<p align="center"><strong>Autonomous Cognitive Presence</strong><br>DEM v2.0.0 · Rust · Termux · Linux · Studio web</p>
-<p align="center">
-  <a href="#inicio-rápido">Instalar</a> ·
-  <a href="docs/GUIA.md">Manual</a> ·
-  <a href="docs/ARQUITECTURA.md">Arquitectura</a> ·
-  <a href="VERIFICACION.md">Pruebas</a> ·
-  <a href="CHANGELOG.md">Cambios</a>
-</p>
+**Autonomous Cognitive Presence**
 
-**DEM reúne una conversación persistente, una terminal y un entorno de programación en el navegador.** Puedes empezar desde el teléfono, pedir un cambio en lenguaje natural, revisar el código que lo resuelve y probarlo sin salir del proyecto. El núcleo se ejecuta en tu equipo.
+[![Visitas al repositorio](https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg)](https://hits.dwyl.com/git5loxosec/deus-ex-machina)
 
-## Qué significa presencia
+**[Descargar v2.0.0 para Termux](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
 
-Una presencia necesita recordar qué estabas construyendo y distinguir dónde estás trabajando. Si preguntas por el color del chat y respondes «cian y violeta» después de reiniciar, importa tanto la respuesta como la pregunta que dejaste pendiente. DEM guarda esa relación por proyecto.
+DEM es un entorno local para trabajar con código y proyectos desde Android con Termux o desde Linux. Un núcleo Rust coordina la terminal, el historial de trabajo y Studio, una interfaz web diseñada primero para pantallas móviles y adaptable a tabletas y escritorio.
 
-También puede trabajar sobre la interfaz que estás usando. El autorretrato de esta página salió del botón **Guardar PNG** de Studio. Puedes pedirle otra interpretación en la conversación. Para añadir una función nueva, DEM prepara código que puedes probar, activar y retirar.
+El proyecto llama **presencia** a la capacidad de mantener un objetivo entre sesiones: recordar qué tarea quedó pendiente, sobre qué proyecto o interfaz debe actuar y cómo comprobar si el cambio se aplicó. DEM conserva ese estado localmente para que puedas retomar el trabajo al volver a abrirlo.
 
-| Espacio | Qué controlas | Ejemplo |
-| --- | --- | --- |
-| **Presencia** | Conversación, decisiones, tareas, paleta y fondo | «Quita el efecto glass que cubre el wallpaper» |
-| **Terminal** | Directorio de trabajo, comandos y resultados | Crear un comando propio y conectarlo a un botón |
-| **Código y Vista** | Archivos del proyecto, cambios propuestos, historial y previsualización | Abrir una página y revisar una edición |
-| **DEM Studio** | Fuentes de la interfaz y módulos activos | Añadir un contador antes de Enviar |
-| **DEM Core** | Copia editable del motor Rust y pruebas | Probar una mejora y preparar el ejecutable del próximo inicio |
-| **Memoria** | Notas, conversaciones, búsquedas, decisiones y rutinas | «¿Dónde nos quedamos?» |
+## Qué puedes hacer
 
-## Inicio rápido
-
-### Android ARM64 con Termux
-
-Para instalar desde la publicación de la versión, guarda **DEM-v2.0.0-Termux.zip** en Descargas. Si hay una sesión anterior, sal con `exit` y cierra su pestaña. Si Termux necesita permiso para leer Descargas, ejecuta `termux-setup-storage`. Instala `unzip` con `pkg install unzip` si hace falta.
-
-```bash
-(
-  set -e
-  archivo=/sdcard/Download/DEM-v2.0.0-Termux.zip
-  test -f "$archivo" || { echo "Falta el ZIP de Termux en Descargas"; exit 1; }
-  carpeta=$(mktemp -d "$HOME/dem-v200.XXXXXX")
-  unzip -q "$archivo" -d "$carpeta"
-  bash "$carpeta/abrir.sh"
-)
-```
-
-Si Android ya lo extrajo, entra en la carpeta donde está `abrir.sh` y ejecuta `bash abrir.sh`. El instalador comprueba la versión y conserva el ejecutable anterior cuando cambia. Para volver a entrar, usa `dem --open`. El enlace local que abre la aplicación es privado y cambia entre sesiones.
-
-### Compilar desde el repositorio
-
-Desde la raíz, donde están `Cargo.toml` y `Cargo.lock`, instala Rust y un compilador C. En Termux puedes usar `pkg install rust clang`. La primera compilación descarga dependencias.
-
-```bash
-bash install.sh --build
-```
-
-En Termux, ejecuta `dem --version` y `dem --open`. En Linux, la instalación predeterminada se abre con `"$HOME/.local/bin/dem" --open`. Encontrarás la versión en Ajustes y la frase **Deus Ex Machina - Autonomous Cognitive Presence** en la bienvenida. Si el navegador sigue mostrando otra versión, consulta la [guía de actualización](docs/GUIA.md#instalación-y-actualización).
-
-## Primera conversación
-
-Abre **Principal → Presencia**. Envía cada mensaje por separado. Estas secuencias funcionan sin conectar un proveedor.
-
-| Escribe | Comprueba |
+| Función | Qué ofrece |
 | --- | --- |
-| ¿Puedes manifestarte de forma virtual? Muéstrame una imagen de cómo te ves. | Aparece un autorretrato simbólico que puedes ampliar y guardar. |
-| Eso me gustaría | Obtienes una variante en el mismo hilo. |
-| Ahora en dorado | Cambia la paleta del siguiente retrato. |
-| Pon un fondo de galaxia con estrellas fugaces | La escena aparece detrás de la conversación. |
-| Quita el glass del chat | El fondo queda despejado. Se conservan los mensajes. |
-| ¿Puedes cambiar los colores de la UI? | DEM te pregunta por los colores. Puedes cerrar la sesión aquí. |
-| Cian y violeta | Al volver al mismo proyecto se aplica la paleta pendiente. |
+| **Terminal y proyectos** | Inspeccionar archivos, revisar propuestas de código y ejecutar comandos con los permisos del proceso. |
+| **Studio web** | Crear o modificar componentes, estilos y módulos de la interfaz. Probar los cambios y volver a una revisión anterior si hace falta. |
+| **Memoria local** | Consultar conversaciones, notas, decisiones y tareas pendientes por proyecto. |
+| **Laboratorio** | Probar cambios en copias de trabajo, incluido el núcleo Rust, antes de activar una versión candidata. |
+| **Protección y recuperación** | Interrumpir tareas gestionadas, suspender accesos de Studio y recuperar la interfaz integrada. |
 
-### Construir una función en vivo
+## Instalar
 
-> Crea un botón «Pulso» antes de Enviar que cuente los toques y al llegar a diez muestre «Meta alcanzada».
+### Android ARM64 · Termux
 
-Abre la propuesta, revisa `modules/pulso.js` y pulsa **Probar y activar**. Toca el botón nueve veces, recarga esa pestaña y vuelve a pulsarlo. El aviso debe aparecer una sola vez, en el décimo toque. Luego prueba «Mueve el botón Pulso a la derecha del logo» y «Elimina el botón Pulso». El [manual de módulos](docs/GUIA.md#crear-funciones-en-vivo) incluye un ejemplo programable.
+1. Descarga [`DEM-v2.0.0-Termux.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip) y **extrae** el ZIP. El paquete incluye el ejecutable precompilado.
+2. Si Termux no puede abrir Descargas, ejecuta `termux-setup-storage` y concede el acceso cuando Android lo solicite.
+3. En Termux, entra en la carpeta extraída que contiene `abrir.sh` y ejecuta:
+
+   ```bash
+   bash abrir.sh
+   ```
+
+Sal de cualquier instancia anterior antes de actualizar y conserva tu espacio de trabajo. Para comprobar la versión o abrir Studio de nuevo, usa `dem --version` y `dem --open`.
+
+### Linux · Compilar desde el código fuente
+
+Con Rust y un compilador C instalados:
+
+```bash
+git clone https://github.com/git5loxosec/deus-ex-machina.git
+cd deus-ex-machina
+bash install.sh --build
+"$HOME/.local/bin/dem" --open
+```
 
 ## Cómo funciona
 
-1. **Interpretación.** DEM busca la pregunta a la que respondes y distingue el chat, los archivos del proyecto, Studio y el núcleo. Si el destino es ambiguo puede pedir una aclaración.
-2. **Planificación.** Resuelve localmente las acciones conocidas. Para una petición abierta puede consultar un modelo con una selección de contexto y las herramientas disponibles.
-3. **Ejecución.** Un ajuste visual directo puede aplicarse al momento. Las propuestas de código y los comandos que requieren aprobación se presentan para revisión.
-4. **Verificación.** Contrasta el resultado con archivos, pruebas o mediciones de la pestaña. Puede informar un resultado parcial si no recibe confirmación visual.
-5. **Continuidad.** Guarda el turno, su relación con otros mensajes y las decisiones del proyecto. El historial consultable y el contexto limitado enviado al modelo cumplen funciones distintas.
+La terminal y Studio comparten el mismo motor. Cuando recibe una petición, DEM identifica el objetivo y el entorno al que pertenece: la interfaz activa, un proyecto o su propio núcleo. Puede resolver operaciones conocidas sin un proveedor externo; para tareas abiertas puede consultar un modelo configurado. Después contrasta el resultado con el estado de los archivos, las pruebas o la interfaz, según la tarea. La evidencia disponible determina si el resultado se confirma o queda parcial.
 
-Lee la [arquitectura](docs/ARQUITECTURA.md) para seguir una petición por el código y conocer los límites de cada parte.
+El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir contexto del proyecto; que el núcleo se ejecute en tu equipo no significa que todas las consultas sean locales. Consulta [privacidad y recuperación](SECURITY.md) antes de conectar un proveedor. No compartas claves, bases de datos del espacio de trabajo ni el enlace privado de una sesión de Studio.
 
-## Modelos y privacidad
+## Documentación y desarrollo
 
-Puedes trabajar con funciones locales o configurar Gemini, OpenAI, DeepSeek, MiMo y un servidor local compatible con el adaptador. La disponibilidad de cada modelo depende de tu proveedor. Los modos disponibles son **Automático**, **Un modelo**, **Consenso** y **Agente**.
-
-Desde el intérprete de DEM, `:api set` abre la entrada oculta de Gemini. Para los demás proveedores consulta [Conectar un modelo](docs/GUIA.md#conectar-un-modelo). Las claves se leen del entorno o de la configuración local. El ejemplo distribuido tiene los campos vacíos.
-
-> [!IMPORTANT]
-> Si usas un proveedor remoto, puede recibir partes de tus instrucciones, notas, archivos y resultados. Revisa lo que compartes. Las extensiones y las compilaciones ejecutan código real. El laboratorio separa versiones de trabajo y comparte los permisos del proceso. Consulta [Privacidad y recuperación](SECURITY.md).
-
-## Verificar la instalación
-
-```bash
-cargo test --locked
-cargo build --locked
-python3 -B qa/__main__.py --dem ./target/debug/deus-ex-machina
-```
-
-| Comprobación | Cobertura |
-| --- | --- |
-| Núcleo Rust | 51 pruebas de interpretación, memoria, archivos, componentes y recuperación |
-| Ejecutable | 51 casos locales con carpetas temporales y sin credenciales |
-| Navegador | 13 suites para Chromium, Firefox y WebKit, con tamaños de móvil, tableta y escritorio |
-| Cuaderno de aceptación | 87 casos manuales, con un recorrido breve de 20 |
-
-Genera el cuaderno con `python3 -B qa/cuaderno.py` y abre `dist/cuaderno/PRUEBAS.html`. Puedes importar el informe JSON producido por las pruebas locales. Consulta [cómo reproducir los ensayos](VERIFICACION.md) para distinguir las pruebas ejecutadas de las pendientes en dispositivos físicos y proveedores reales.
-
-## Participar y distribuir
-
-- [Manual de usuario](docs/GUIA.md) con terminal, módulos, rutinas, copias y actualización.
-- [Guía de contribución](CONTRIBUTING.md) con el entorno de desarrollo y los criterios de revisión.
-- [Preparación de la publicación](docs/PUBLICAR.md) con la descripción de GitHub y los paquetes de la versión.
-- [Historial de cambios](CHANGELOG.md) y [avisos de dependencias](THIRD_PARTY_NOTICES.txt).
-
-Este paquete no incorpora una licencia nueva para el código de DEM. Al integrarlo, conserva la licencia y los avisos válidos de tu repositorio.
+- [Manual de usuario](docs/GUIA.md): instalación, modelos, Studio y actualización.
+- [Arquitectura](docs/ARQUITECTURA.md): motor de tareas, memoria y ciclo de activación de módulos.
+- [Verificación](VERIFICACION.md): pruebas del núcleo, del navegador y de instalación. El ejecutable ARM64 está compilado; la validación en Android físico sigue pendiente.
+- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia MIT](LICENSE).
