@@ -16,7 +16,7 @@ body:
     id: device
     attributes:
       label: Sistema, navegador y tamaño de pantalla
-      placeholder: Android, Termux, Firefox, 384 × 686
+      placeholder: Android, Termux, Firefox, 390 × 844
     validations:
       required: true
   - type: dropdown

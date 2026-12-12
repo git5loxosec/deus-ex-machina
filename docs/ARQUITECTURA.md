@@ -48,15 +48,15 @@ El diagrama resume las rutas principales. Una operación local también puede re
 ### Una respuesta que llega después de reiniciar
 
 1. En Principal, la pregunta sobre la paleta deja un turno pendiente que espera uno o dos colores.
-2. La próxima ejecución vuelve a abrir la memoria del proyecto. Al recibir «Cian y violeta», el intérprete busca una pregunta compatible.
+2. La próxima ejecución vuelve a abrir la memoria del proyecto. Al recibir los valores de la paleta, el intérprete busca una pregunta pendiente compatible.
 3. El nuevo turno queda enlazado al anterior. La interfaz aplica los colores y verifica elementos concretos de la pestaña.
 4. Si falta la confirmación, el usuario puede distinguir un ajuste guardado de uno comprobado en pantalla.
 
 Reprodúcelo con [continuity.py](../tests/continuity.py). Prueba también en otro proyecto para comprobar que no hereda la pregunta.
 
-### Un retrato y dos afirmaciones
+### Variantes de un retrato
 
-El intérprete distingue una petición sobre la forma de DEM de una instrucción para escribir código o cambiar el fondo. Un retrato registra su semilla y paleta en el turno. El navegador reconstruye el lienzo de 1080 × 1080 cuando se necesita y ofrece el PNG. El color dorado de una variante pertenece a esa variante. Las imágenes previas mantienen sus parámetros.
+El intérprete distingue una petición sobre la forma de DEM de una instrucción para escribir código o cambiar el fondo. Un retrato registra su semilla y paleta en el turno. El navegador reconstruye el lienzo de 1080 × 1080 cuando se necesita y ofrece el PNG. Un cambio de paleta solo se aplica a la variante nueva. Las imágenes previas mantienen sus parámetros.
 
 La resolución de respuestas cortas consulta como máximo cinco turnos recientes para este caso. Puede saltar intentos fallidos de la misma afirmación. Tras cambiar de tema, una aceptación sola puede requerir aclaración. Esta ruta produce una representación simbólica y tiene un vocabulario acotado.
 
@@ -64,7 +64,7 @@ La resolución de respuestas cortas consulta como máximo cinco turnos recientes
 
 ### Un botón que hace algo
 
-Para el contador Pulso, el motor identifica el destino, la etiqueta y el umbral. Prepara el módulo y un ensayo que compara el comportamiento antes, durante y después del toque señalado. La propuesta puede revisarse antes de activarse. Al cambiar de versión, el código del módulo debe liberar los recursos asociados a su montaje.
+Cuando un contador debe mostrar un aviso al alcanzar un valor, el motor identifica el destino, la etiqueta y el umbral. Prepara un módulo y un ensayo que comprueba el estado antes, al alcanzar el umbral y después. La propuesta puede revisarse antes de activarse. Al cambiar de versión, el código del módulo debe liberar los recursos asociados a su montaje.
 
 Los [ensayos de componentes](../tests/components.py) y [objetivos](../tests/objective.py) comprueban la posición del control, la continuidad del valor tras una recarga y el momento del aviso. Los mecanismos de verificación dependen del tipo de tarea. Una función arbitraria requiere pruebas adecuadas a la función.
 

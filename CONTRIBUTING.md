@@ -4,7 +4,7 @@
 
 ## Empezar con una prueba
 
-Describe un resultado que alguien pueda observar. Para «Cian y violeta», por ejemplo, especifica dónde se hizo la pregunta, si reiniciaste el servidor, qué dos controles deben cambiar y qué archivos deben permanecer iguales. Usa mensajes de ejemplo sin información personal.
+Describe un resultado que alguien pueda observar. Si el cambio es visual, indica qué vista y controles deben cambiar, cómo comprobar el resultado y qué archivos deben quedar intactos. Usa un proyecto de demostración y datos ficticios.
 
 ## Preparar el entorno
 

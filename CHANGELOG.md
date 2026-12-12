@@ -4,7 +4,7 @@
 
 ### Conversación y destino
 
-- Las peticiones de un autorretrato de DEM producen una imagen en la conversación. Las respuestas «Eso me gustaría» y «Ahora en dorado» pueden retomar ese contexto, incluso después de reiniciar.
+- Los autorretratos se muestran en la conversación. Las respuestas de seguimiento pueden generar variantes e interpretar cambios de paleta, incluso después de reiniciar.
 - Cuando una propuesta visual no tiene un destino claro, DEM puede preguntar si corresponde al chat o al proyecto. La respuesta se enlaza al objetivo pendiente.
 - Una aceptación aislada después de cambiar de tema puede pedir precisión. Se evita atribuirla automáticamente al retrato anterior.
 

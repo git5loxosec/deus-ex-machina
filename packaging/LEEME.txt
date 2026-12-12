@@ -36,6 +36,6 @@ y comprueba "$PREFIX/bin/dem" --version. Para abrir esa copia directamente
 usa "$PREFIX/bin/dem" --open.
 
 La bienvenida muestra Deus Ex Machina - Autonomous Cognitive Presence.
-Prueba «Muéstrame un autorretrato», «Eso me gustaría» y «Ahora en dorado»
-en mensajes separados. Puedes ampliar o guardar cada PNG desde el chat.
+Para comprobar los autorretratos, usa :retrato o solicita un retrato en
+Presencia. Desde el chat puedes ampliar la imagen y guardarla como PNG.
 El ZIP de pruebas opcional se llama DEM-v2.0.0-Pruebas.zip.

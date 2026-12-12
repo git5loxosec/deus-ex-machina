@@ -12,11 +12,7 @@ Escribe en **Presencia** lo que quieras construir. DEM puede crear un módulo de
 
 La bienvenida de Presencia muestra **Deus Ex Machina - Autonomous Cognitive Presence**. Para verla con el hilo abierto, toca el logo. La versión está en Ajustes, en el título de la pestaña y en la terminal con `dem --version` o `:status`. DEM retira el rótulo automático antiguo y conserva los subtítulos que hayas personalizado.
 
-Envía los mensajes siguientes por separado en el mismo proyecto.
-
-1. **¿Puedes manifestarte de forma virtual? Muéstrame una imagen de cómo te ves.** En el chat aparece una imagen simbólica creada localmente. Puedes ampliarla y guardar el PNG de 1080 × 1080. También funciona `:retrato` desde la terminal de DEM. Abre Presencia para ver la imagen.
-2. **Eso me gustaría.** La respuesta mantiene el hilo y crea otra interpretación. Puedes reiniciar DEM antes de responder.
-3. **Ahora en dorado.** Se crea una nueva variante. Las anteriores conservan su forma y sus colores.
+En **Presencia**, solicita un autorretrato de DEM o escribe `:retrato` en su terminal. Puedes ampliar el resultado y guardar un PNG de 1080 × 1080 desde el chat. Para probar la continuidad, usa un proyecto de demostración, reinicia DEM y pide una variante del último retrato con otra paleta. Las versiones anteriores conservan sus parámetros.
 
 El navegador dibuja el retrato a partir de una semilla y una paleta guardadas en la conversación. Este recorrido funciona sin proveedor, deja los archivos del proyecto intactos y conserva la apariencia del chat. Para una ilustración arbitraria se necesitaría otra capacidad. Para consultar el retrato anterior, abre el hilo correspondiente.
 
@@ -24,49 +20,25 @@ Si una petición ambigua lleva al modelo a proponer un cambio visual y falta el 
 
 ## Continuar una conversación en DEM v2
 
-Prueba este recorrido en **Principal** desde el móvil. Cada línea es un mensaje independiente. Funciona con el modelo desconectado.
+En un proyecto vacío de demostración, inicia un cambio de paleta en **Presencia** sin indicar los colores. Cuando DEM los pida, cierra la aplicación. Vuelve a abrir la misma carpeta de trabajo y el mismo proyecto. Responde con dos colores de prueba, como verde y gris: el primero se aplica al logo y a **Enviar**, y el segundo al botón **+** y al borde del compositor. Esta operación puede funcionar con el modelo desconectado.
 
-| Mensaje | Resultado |
-|---|---|
-| Hola dem, puedes cambiar los colores de la UI? | DEM pregunta qué colores quieres. La tarea queda abierta. |
-| Cian y violeta | El logo y Enviar toman el primer color. El botón + y el borde del compositor toman el segundo. |
-| Al revés | DEM intercambia los colores de esa paleta. |
-| Recuerda que el proyecto se llama Aurora | La decisión se registra en el proyecto actual. |
-| ¿Dónde nos quedamos? | DEM reúne las preguntas abiertas, decisiones, cambios recientes y notas. |
-| ¿Qué recuerdas sobre Aurora? | Recupera fragmentos de memoria vinculados al término. |
-
-Puedes cerrar DEM entre los primeros dos mensajes. Al regresar, usa la misma carpeta de trabajo y el mismo proyecto. La pregunta conserva su destino. Si la conversación ya cambió de tema, abre **Memoria → Continuidad del proyecto → Pendientes** y pulsa **Responder** en la pregunta correcta. Usa **Todo** para localizar un turno anterior y **Ver conversación** para leer las respuestas enlazadas. Las notas y las consultas de memoria conservan la pregunta activa.
+Si cambiaste de tema antes de responder, abre **Memoria → Continuidad del proyecto → Pendientes** y pulsa **Responder** en la pregunta correcta. Usa **Todo** para localizar un turno anterior y **Ver conversación** para leer las respuestas enlazadas. Las notas y las consultas de memoria conservan la pregunta activa. Puedes añadir una nota ficticia de inventario para comprobar que la búsqueda recupera información del proyecto abierto.
 
 La paleta admite uno o dos colores habituales, además de valores `#RRGGBB`. Con dos colores distintos se aplican en el orden indicado. La interfaz compartida de DEM conserva la paleta al cambiar de proyecto. El motor comprueba cuatro estilos del navegador que envió la petición. Si un estilo más específico impide el cambio, el resultado puede quedar parcial. Si falta la pestaña, se señala que no hubo confirmación. Usa `:ui deshacer` para volver a la revisión anterior.
 
 ## El chat y el proyecto
 
-En **Principal**, escribe cada frase en un turno distinto. Este flujo funciona sin conectar un proveedor.
+Studio y los archivos de un proyecto son destinos distintos. Cuando pidas un cambio visual, indica si debe afectar **la interfaz de DEM** o **la página del proyecto**. Si falta un destino claro, responde la pregunta de aclaración antes de revisar el cambio.
 
-| Escribe en Presencia | Qué debes ver |
-|---|---|
-| Hola | Un saludo sin tarea pendiente. |
-| ¿Puedes agregar un wallpaper al fondo? | DEM coloca un paisaje de galaxia detrás de la conversación. Si prefieres otro, pide «Pon un fondo de aurora con estrellas». |
-| ¿Y el wallpaper? | DEM comprueba el estado del fondo y la capa del chat en la pestaña actual. No crea otra versión. |
-| Hablo de este chat | DEM consulta el cambio visual reciente o vuelve a interpretar una petición de fondo reconocida que se dirigió al lugar equivocado. |
-| Por favor remueve el efecto glass que cubre el wallpaper | Desaparece el filtro del hilo. Se conservan el fondo, la animación, los controles y las burbujas. |
-| Vuelve a poner el efecto glass del chat | Se recupera el estilo de la conversación. También puedes usar `:ui deshacer` para deshacer el último cambio visual. |
+Para comprobar la diferencia, abre un proyecto vacío y pide un fondo para Studio. Revisa la vista activa y confirma que los archivos del proyecto no cambiaron. Puedes ajustar el fondo, sus animaciones y el filtro de conversación por separado. Una consulta de estado debe revisar el cambio existente; no hace falta aplicar otra modificación. Usa `:ui deshacer` para volver al ajuste anterior.
 
-Si ya tienes un fondo y quieres verlo con nitidez, basta con pedir «Quita el glass del chat». El cambio se guarda para las siguientes sesiones. Para cambiar una web escribe «en mi página» o «en mi proyecto». Para dirigirte al propio DEM desde otro proyecto, añade «en este chat». DEM puede pedirte que aclares el destino.
+Las reglas de fondo y filtro consultan hasta doce turnos recientes. El navegador comprueba el lienzo y los estilos calculados sin enviar imágenes. Si una regla personalizada tapa el fondo o si la pestaña no confirma el resultado, DEM puede informar que el ajuste se guardó pero no pudo verificarse en pantalla.
 
-Para aclaraciones sobre el fondo y el cristal, las reglas específicas de la conversación consultan hasta doce turnos recientes. Los saludos y las operaciones visuales locales se resuelven mediante reglas. Las peticiones abiertas dependen del modelo configurado. La comprobación del navegador utiliza el lienzo y los estilos calculados de la conversación. No envía imágenes. Si el navegador no confirma el resultado, DEM distingue entre un cambio guardado y uno comprobado. Una regla personalizada que siga cubriendo el fondo puede producir un resultado parcial.
-
-La actualización conserva los archivos que se hubiesen editado anteriormente en el proyecto, incluidos `index.html` y `style.css`. Comprueba las versiones antes de restaurar un trabajo anterior.
+La actualización conserva los archivos existentes del proyecto. Consulta el historial antes de revertir ediciones anteriores.
 
 ## Probar desde el móvil
 
-Envía cada frase por separado en **Principal** o en **DEM Studio**. Para estos ejemplos puedes dejar el proveedor desconectado. Revisa las diferencias y pulsa **Probar y activar** en cada propuesta de código.
-
-1. **Crea un botón «Pulso» antes de Enviar que cuente los toques y al llegar a diez muestre «Meta alcanzada»**. Abre los detalles de la tarea para revisar el plan y el resultado de las pruebas. Toca el botón nueve veces, recarga la misma pestaña y comprueba que sigue en 9. Al décimo toque debe aparecer el aviso una sola vez. Espera a que se oculte y pulsa otra vez. El contador pasa a 11. El archivo es `modules/pulso.js`.
-2. **Mueve el botón «Pulso» a la derecha del logo**. Vuelve a pulsarlo y comprueba que el contador pasa a 12.
-3. **Crea un menú «Atajos» en la cabecera con Terminal y Memoria**. Abre el menú y entra en ambas vistas.
-4. **Quita el menú «Atajos»**. Comprueba que desaparece y que Pulso sigue funcionando.
-5. **Elimina el botón «Pulso»**. DEM propone retirar su código. El historial permite recuperar el archivo.
+Haz la comprobación en un proyecto de demostración. Con la terminal y la memoria disponibles, puedes usar un menú temporal que abra ambas vistas. Revisa sus diferencias y pulsa **Probar y activar**. Abre cada vista desde el menú, regresa al chat y retira el módulo de prueba. Comprueba en la interfaz activa que el menú desapareció. El historial permite recuperar el archivo si lo necesitas.
 
 Para señalar un elemento existente toca **+ → Señalar en DEM**, toca el elemento y completa la petición. DEM recibe el selector como referencia. En otro proyecto indica «en tu interfaz de DEM» si quieres modificar Studio. Usa «en mi página» para pedir un cambio del proyecto que tienes abierto.
 
@@ -217,7 +189,7 @@ Los módulos del modelo incluyen una prueba de interacción. La prueba es opcion
 
 La copia editable `dem-studio` contiene las fuentes de la interfaz, entre ellas `index.html`, `studio.css`, `studio.js`, `release.js`, `portrait.js` y los archivos de `modules/`. Se pueden editar directamente con `:studio` o desde **Código**. `:editar archivo texto único => reemplazo` prepara un parche literal. `:js`, `:css` y `:html` permiten insertar bloques con nombre. Los módulos, la extensión y los estilos se actualizan sin recargar toda la página. Los cambios en la estructura de inicio pueden recargar la vista una vez guardados los borradores.
 
-También puedes pedir «Pon un fondo de galaxia con estrellas fugaces» o «Usa una foto de mi galería como fondo». Para la foto se abre un selector de archivo. La imagen queda en el dispositivo.
+Puedes elegir un fondo integrado o cargar una imagen de prueba desde el selector de archivos. En ese caso, la imagen queda en el dispositivo.
 
 
 ## Comandos propios en la terminal
