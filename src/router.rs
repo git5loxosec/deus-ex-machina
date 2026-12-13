@@ -48,16 +48,24 @@ impl Model {
         };
         let mut res = req.send().await.map_err(|e| {
             if e.is_timeout() {
-                anyhow!("Tiempo de espera agotado")
+                anyhow!("Tiempo de espera agotado. Revisa el objetivo antes de retomar. :tareas y :files siguen disponibles.")
             } else {
-                anyhow!("No hubo conexión con {}", self.family)
+                anyhow!("No hubo conexión con {}. Puedes usar :tareas, :files o :bateria y retomar después.", self.family)
             }
         })?;
         ensure!(
             res.status().is_success(),
-            "{} · HTTP {}",
+            "{} · HTTP {} · {}",
             self.family,
-            res.status()
+            res.status(),
+            match res.status().as_u16() {
+                401 | 403 => "Autorización rechazada. Revisa :api en Termux.",
+                429 => "Límite de solicitudes o cuota alcanzado. Revisa tu plan antes de retomar.",
+                408 | 504 => "El proveedor agotó el tiempo de espera.",
+                500..=599 =>
+                    "Proveedor temporalmente indisponible. Puedes seguir con la agenda local.",
+                _ => "El proveedor rechazó la petición.",
+            }
         );
         let mut buf = Vec::new();
         while let Some(chunk) = res
@@ -157,15 +165,19 @@ impl Router {
                 set.spawn(async move { (i, m.plan(&client, &sys, &q).await) });
             }
             let mut valid = vec![];
+            let mut errors = vec![];
             while let Some(result) = set.join_next().await {
-                if let Ok((i, Ok(p))) = result {
-                    valid.push((i, p));
+                match result {
+                    Ok((i, Ok(p))) => valid.push((i, p)),
+                    Ok((i, Err(e))) => errors.push(format!("{} · {e}", self.models[i].family)),
+                    Err(_) => errors.push("Consulta interrumpida".into()),
                 }
             }
             valid.sort_by_key(|x| x.0);
             ensure!(
                 !valid.is_empty(),
-                "Los proveedores no devolvieron un plan válido"
+                "Los proveedores no devolvieron un plan válido. {}",
+                errors.join("\n")
             );
             let judge = &self.models[valid[0].0];
             if valid.len() > 1 {

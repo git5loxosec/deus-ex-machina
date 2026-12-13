@@ -6,6 +6,21 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/pre_android.sha256",
+    "src/android.rs",
+    "studio/android.js",
+    "tests/android.py",
+    "src/before_agenda.sha256",
+    "src/agenda.rs",
+    "studio/agenda.js",
+    "tests/agenda.py",
+    "docs/DOT.md",
+    "src/dot.sha256",
+    "src/plus.sha256",
+    "src/resolution.rs",
+    "src/review.rs",
+    "studio/progress.js",
+    "tests/reasoning.py",
     "Cargo.toml",
     "Cargo.lock",
     "config.toml.example",
@@ -104,12 +119,18 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
         .get("package")?
         .get("version")?
         .as_str()?;
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/agenda.rs").is_file() {
+        return Some("El borrador de DEM Core es anterior a la agenda. Se conservó tu código. Revisa los cambios antes de compilar.");
+    }
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_android.sha256").is_file() {
+        return Some("Tu copia de DEM Core conserva cambios propios. Compara las fuentes de v2.0.0 antes de recompilar.");
+    }
     (version!=env!("CARGO_PKG_VERSION")).then_some("El código editable de DEM Core tiene otra versión. Se conservó tu borrador. Revisa Cargo.toml y el historial antes de compilar.")
 }
 pub fn open(store: &Store) -> Result<ProjectMeta> {
     if store.root.join("dem-core").try_exists()? {
         let dir = store.dir("dem-core")?;
-        if !dir.join("src/prerelease.sha256").exists() {
+        if !dir.join("src/pre_android.sha256").exists() {
             upgrade(&dir, false)?;
         }
         return store.meta("dem-core");
@@ -134,20 +155,68 @@ fn previous_file(path: &str, text: &str) -> bool {
         .is_some_and(|(sum, _)| sum == projects::hash(text))
 }
 
+const PLUS: &str = include_str!("plus.sha256");
+
+fn previous_agenda(text: &str) -> bool {
+    text != include_str!("../studio/agenda.js")
+        && PLUS
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, p)| *p == "studio/agenda.js")
+            .is_some_and(|(digest, _)| projects::hash(text) == digest)
+}
+
 pub fn legacy_studio(dir: &std::path::Path) -> bool {
-    !dir.join("portrait.js").is_file() || !dir.join("release.js").is_file()
+    !dir.join("android.js").is_file()
+        || !dir.join("progress.js").is_file()
+        || !dir.join("agenda.js").is_file()
+        || !dir.join("portrait.js").is_file()
+        || !dir.join("release.js").is_file()
+        || projects::read_text(dir, "agenda.js").is_ok_and(|s| previous_agenda(&s))
 }
 
 // Reconocer el paquete completo antes de servir un recurso. Si solo se añadieron
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
-    if data
-        .get("release.js")
-        .is_some_and(|js| previous_file("studio/release.js", js))
+    let plus = data.contains_key("progress.js")
+        && data.get("agenda.js").is_some_and(|s| previous_agenda(s));
+    let release = !plus && data.contains_key("progress.js") && !data.contains_key("android.js");
+    if release || plus || (!data.contains_key("progress.js") && data.contains_key("portrait.js")) {
+        let manifest = if release {
+            include_str!("pre_android.sha256")
+        } else if plus {
+            PLUS
+        } else if data.contains_key("agenda.js") {
+            include_str!("dot.sha256")
+        } else {
+            include_str!("before_agenda.sha256")
+        };
+        let unchanged = manifest
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .filter_map(|(digest, p)| p.strip_prefix("studio/").map(|k| (digest, k)))
+            .filter(|(_, k)| projects::ASSETS.iter().any(|(name, _)| name == k))
+            .all(|(digest, k)| data.get(k).is_some_and(|s| projects::hash(s) == digest));
+        if unchanged {
+            for &(k, text) in &projects::ASSETS {
+                data.insert(k.into(), text.into());
+            }
+        } else if !plus {
+            return false;
+        }
+    } else if !data.contains_key("portrait.js")
+        && data
+            .get("release.js")
+            .is_some_and(|js| previous_file("studio/release.js", js))
     {
         if !projects::ASSETS
             .iter()
-            .filter(|(k, _)| *k != "portrait.js")
+            .filter(|(k, _)| {
+                !matches!(
+                    *k,
+                    "portrait.js" | "agenda.js" | "progress.js" | "android.js"
+                )
+            })
             .all(|(k, _)| {
                 data.get(*k)
                     .is_some_and(|text| previous_file(&format!("studio/{k}"), text))
@@ -165,7 +234,25 @@ pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool
 }
 
 pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
-    let legacy = if !studio && dir.join("src/legacy200.sha256").is_file() {
+    let release = (studio
+        && dir.join("progress.js").is_file()
+        && projects::read_text(dir, "agenda.js").is_ok_and(|s| !previous_agenda(&s)))
+        || (!studio && dir.join("src/plus.sha256").is_file());
+    let legacy = if release {
+        include_str!("pre_android.sha256")
+    } else if (studio && dir.join("progress.js").is_file())
+        || (!studio && dir.join("src/dot.sha256").is_file())
+    {
+        PLUS
+    } else if (studio && dir.join("agenda.js").is_file())
+        || (!studio && dir.join("src/before_agenda.sha256").is_file())
+    {
+        include_str!("dot.sha256")
+    } else if (studio && dir.join("portrait.js").is_file())
+        || (!studio && dir.join("src/prerelease.sha256").is_file())
+    {
+        include_str!("before_agenda.sha256")
+    } else if !studio && dir.join("src/legacy200.sha256").is_file() {
         include_str!("prerelease.sha256")
     } else if dir
         .join(if studio {
@@ -248,6 +335,10 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     } else {
         include_str!("legacy.sha256")
     };
+    let guard = crate::memory::Memory::open(dir.to_path_buf())?;
+    let Ok(_guard) = guard.writable() else {
+        return Ok(());
+    };
     let expected: Vec<_> = legacy
         .lines()
         .filter_map(|l| l.split_once(' '))
@@ -279,10 +370,6 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     {
         return Ok(());
     }
-    let guard = crate::memory::Memory::open(dir.to_path_buf())?;
-    let Ok(_guard) = guard.writable() else {
-        return Ok(());
-    };
     write_base(dir, studio)?;
     Ok(())
 }

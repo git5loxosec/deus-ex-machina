@@ -15,6 +15,7 @@ use std::{
 use tokio::{sync::Notify, task::JoinHandle};
 
 pub struct Presence {
+    pub android: crate::android::Device,
     pub live: crate::live::Live,
     pub lab: crate::lab::Lab,
     pub store: Store,
@@ -62,6 +63,7 @@ impl Presence {
         ensure!(valid_mode(&c.agent.mode), "Modo inválido");
         let store = Store::new(workspace().join("projects"))?;
         let instance = Arc::new(Self {
+            android: Default::default(),
             live: crate::live::Live::new(&store),
             lab: crate::lab::Lab::default(),
             store,
@@ -125,10 +127,14 @@ impl Presence {
             .notify_one();
         Ok(())
     }
-    pub fn start(self: &Arc<Self>, id: &str, input: Request) -> Result<JoinHandle<Result<Run>>> {
-        self.start_client(id, input, "")
+    pub async fn start(
+        self: &Arc<Self>,
+        id: &str,
+        input: Request,
+    ) -> Result<JoinHandle<Result<Run>>> {
+        self.start_client(id, input, "").await
     }
-    pub fn start_client(
+    pub async fn start_client(
         self: &Arc<Self>,
         id: &str,
         input: Request,
@@ -157,6 +163,8 @@ impl Presence {
                     !q.starts_with(":api") && !sensitive(q),
                     "Usa :api en Termux para configurar la clave. Evita incluir secretos."
                 );
+                let selected = crate::agenda::select(&memory, q)?;
+                let q = selected.as_ref().map_or(q, |(_, v)| v.as_str());
                 let response = q
                     .strip_prefix(":responder ")
                     .map(|v| {
@@ -194,6 +202,9 @@ impl Presence {
                 let mut run = Run::new(&q, &self.mode.read().unwrap(), &cwd)?;
                 run.generation = defense.generation.clone();
                 run.origin = previous.as_ref().and_then(|prev| prev.origin.clone());
+                run.task_id = selected
+                    .map(|(id, _)| id)
+                    .or_else(|| previous.as_ref().and_then(|prev| prev.task_id));
                 run.resume_id = previous.map(|prev| prev.id);
                 (run, None, false)
             }
@@ -233,6 +244,7 @@ impl Presence {
                         "Propuesta descartada. No se ejecutaron los pasos pendientes.",
                     );
                     memory.save(&mut run, None)?;
+                    self.android.wake.notify_one();
                     return Ok(tokio::spawn(async move { Ok(run) }));
                 }
                 let proposal: Proposal = serde_json::from_str(&data)?;
@@ -245,7 +257,14 @@ impl Presence {
                 (run, Some(proposal), share)
             }
         };
-        defense.check(&run.generation)?;
+        if let Some(task) = run.task_id {
+            self.android.check(&memory, task).await?;
+            ensure!(
+                proposal.is_none() || crate::memory::now().saturating_sub(run.updated) <= 1800,
+                "La autorización caducó. Revisa la propuesta."
+            );
+        }
+        crate::defense::status(&self.store.root)?.check(&run.generation)?;
         if !client.is_empty() {
             ensure!(projects::valid_id(client), "Pestaña no válida");
             run.client = client.to_string();
@@ -296,6 +315,13 @@ impl Presence {
                     }
                     .into();
                 }
+                if r.rounds > 0 && !r.revisions.is_empty() {
+                    let stale = crate::review::stale(m, r);
+                    if !stale.is_empty() {
+                        r.evidence = "Resultado parcial".into();
+                        r.reply=format!("El contenido ya no coincide con la versión aprobada en {}. Revisa la versión actual antes de continuar.",stale.join(", "));
+                    }
+                }
                 let text = r.reply.clone();
                 r.finish(crate::mission::outcome(r), &text);
                 None
@@ -313,7 +339,13 @@ impl Presence {
                 None
             }
         };
+        if data.is_some() {
+            self.android.advise(r);
+        }
         m.save(r, data.as_deref())?;
+        if r.task_id.is_some() || r.agenda_change.is_some() {
+            self.android.wake.notify_one();
+        }
         Ok(job.run)
     }
     async fn advance(
@@ -326,14 +358,28 @@ impl Presence {
         stop: &Notify,
     ) -> Result<Option<Proposal>> {
         crate::defense::status(&self.store.root)?.check(&r.generation)?;
+        if proposal.is_none() {
+            if let Some(task) = r.task_id {
+                if let Some(result) = crate::agenda::local_step(m, r, task)? {
+                    return Ok(result);
+                }
+            } else if crate::agenda::recognized(&r.prompt) {
+                crate::agenda::respond(self, m, r, stop).await?;
+                return Ok(None);
+            }
+        }
         let (local, parent) = crate::continuity::resolve(
             id,
             &r.prompt,
             m,
             Some(&r.id),
-            proposal.is_none() && r.resume_id.is_none(),
+            proposal.is_none() && r.resume_id.is_none() && r.task_id.is_none(),
         )?;
         if let Some(prev) = parent {
+            if let Some(task) = prev.task_id {
+                self.android.check(m, task).await?;
+            }
+            r.task_id = prev.task_id;
             r.resume_id = Some(prev.id);
             if matches!(local, crate::intent::Intent::Model) {
                 let surface = prev.need == Some(crate::continuity::Need::Destination);
@@ -436,6 +482,43 @@ impl Presence {
             r.goal = "Comandos de DEM".into();
             r.reply = crate::commands::list(&self.store)?;
             return Ok(None);
+        } else if let crate::intent::Intent::Local(crate::continuity::Local::Create(
+            path,
+            content,
+        )) = local
+        {
+            r.provider = "Local".into();
+            ensure!(
+                projects::before(&m.dir, &path)?.is_none(),
+                "El archivo ya existe. Conservé su contenido. Para editarlo, indica el cambio."
+            );
+            return agent::prepare(
+                m,
+                r,
+                Plan {
+                    goal: format!("Crear {path}"),
+                    actions: vec![Action::WriteFile { path, content }],
+                    ..Default::default()
+                },
+            );
+        } else if let crate::intent::Intent::Local(crate::continuity::Local::Status) = local {
+            r.provider = "Local".into();
+            r.goal = "Estado de la presencia".into();
+            let providers = self.router.read().unwrap().names();
+            r.reply = format!(
+                "DEM v{} · {}\nModo · {}\nProveedores · {}\n{} archivos · {} notas",
+                env!("CARGO_PKG_VERSION"),
+                id,
+                r.mode,
+                if providers.is_empty() {
+                    "solo funciones locales".into()
+                } else {
+                    providers.join(", ")
+                },
+                projects::files(&m.dir)?.len(),
+                m.pins()?.len()
+            );
+            return Ok(None);
         } else if let crate::intent::Intent::Local(action) = local {
             crate::continuity::handle(action, m, &self.live, id, r).await?;
             return Ok(None);
@@ -471,7 +554,7 @@ impl Presence {
             .into();
             let msg = self.live.apply(id, &r.client, None, &changes).await?;
             crate::mission::record(r, &changes, &msg);
-            r.reply = if palette {
+            r.reply = if palette && changes.len() == 1 {
                 crate::continuity::applied(msg)
             } else {
                 msg
@@ -613,11 +696,12 @@ impl Presence {
             return Ok(proposal);
         }
         let meta = self.store.meta(id)?;
-        let ctx = m.context(&effective)?;
+        let ctx = m.task_context(&effective, r.task_id)?;
         r.context_chars = ctx.chars().count();
         let context: Value = serde_json::from_str(&ctx)?;
         let system = format!(
-            "{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            crate::review::GUIDE,
             crate::objective::GUIDE,
             crate::intent::GUIDE,
             agent::PROTOCOL,
@@ -627,10 +711,10 @@ impl Presence {
         let router = self.router.read().unwrap().clone();
         let mut correction = String::new();
         let mut previous = String::new();
-        let mut seen_reads = std::collections::BTreeSet::new();
+        let mut seen_reads = crate::review::Reads::default();
         let mut read_retries = 0;
 
-        let changing = crate::intent::mutation(id, &scope);
+        let changing = crate::intent::mutation(id, &scope) && !crate::resolution::read_only(&scope);
         let checkpoint = if let Some(id) = &r.resume_id {
             crate::mission::checkpoint(m, &m.get_run(id)?)?
         } else {
@@ -638,29 +722,23 @@ impl Presence {
         };
         let dir = m.dir.clone();
         let query = effective.clone();
-        let (map, paths) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let map = crate::intent::map(&dir, &query)?;
-            let paths: Vec<_> = projects::files(&dir)?
-                .into_iter()
-                .take(130)
-                .map(|e| e.path)
-                .collect();
-            Ok((map, paths))
-        })
-        .await??;
+        let (map, paths) =
+            tokio::task::spawn_blocking(move || crate::intent::inventory(&dir, &query)).await??;
         let permit_ui = crate::intent::allows_studio(id, &scope);
         let need_code = crate::intent::needs_file(&scope);
-        let read_only = crate::dialogue::read_only(&r.prompt)
+        let read_only = crate::resolution::read_only(&r.prompt)
+            || crate::resolution::read_only(&scope)
+            || crate::dialogue::read_only(&r.prompt)
             || (scope != r.prompt && crate::dialogue::read_only(&scope));
         let agent = r.mode == "agent";
         let mut retries = 0u8;
         while r.rounds < 8 {
             crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
-            let observation:Vec<_>=r.steps.iter().enumerate().rev().take(8).filter(|(i,s)|!matches!(s.tool.as_str(),"run_shell"|"core_check")|| (share && *i==r.pending_at)).map(|(_,s)|
-                json!({"tool":s.tool,"label":s.label,"state":s.state,"output":clip(&s.output,6500)})).collect();
+            let observation = crate::review::observations(r, share);
+            let missing = crate::review::pending(r);
             let ui = self.live.context(id, &r.client)?;
             let base = ui["revision"].as_u64();
-            let input=json!({"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":id,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
+            let input=json!({"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":id,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"solo_lectura":read_only,"pruebas_pendientes":missing,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
             r.rounds += 1;
             r.status = "planning".into();
             m.save(r, None)?;
@@ -775,25 +853,15 @@ impl Presence {
                 && id != projects::STUDIO
                 && id != "dem-core"
             {
-                let pos = r
-                    .steps
-                    .iter()
-                    .rposition(|s| {
-                        matches!(s.tool.as_str(), "patch_file" | "write_file" | "remove_file")
-                    })
-                    .unwrap();
-                let checked =
-                    r.steps.iter().skip(pos + 1).any(|s| {
-                        s.state == "done" && matches!(s.tool.as_str(), "check" | "run_shell")
-                    });
-                if !checked {
-                    if retries < 2 {
-                        correction="Antes de terminar usa check sobre el archivo modificado o propone una prueba reproducible.".into();
+                let outstanding = crate::review::checklist(r);
+                if !outstanding.is_empty() {
+                    if retries < 2 && r.rounds < 8 {
+                        correction=format!("Antes de terminar usa check con texto esperado para cada ruta pendiente · {outstanding}. Comprueba la última edición de cada archivo.");
                         retries += 1;
                         continue;
                     }
                     r.evidence = "Resultado parcial".into();
-                    r.reply = "Cambios guardados. Falta una prueba de aceptación.".into();
+                    r.reply=format!("Los archivos se guardaron. Falta comprobar el contenido esperado en {outstanding}.");
                     return Ok(None);
                 }
                 r.evidence = "Prueba del proyecto realizada".into()
@@ -834,18 +902,8 @@ impl Presence {
                 r.reply = clean(&plan.answer);
                 return Ok(None);
             }
-            let signature = projects::hash(&serde_json::to_string(&plan.actions)?);
-            let observing = plan.actions.iter().all(|a| {
-                matches!(
-                    a,
-                    Action::ReadFile { .. }
-                        | Action::ListDir { .. }
-                        | Action::UiInspect { .. }
-                        | Action::Search { .. }
-                        | Action::Check { .. }
-                )
-            });
-            if observing && !seen_reads.insert(signature.clone()) {
+            let fresh = seen_reads.filter(&mut plan.actions);
+            if plan.actions.is_empty() {
                 if read_retries < 2 {
                     read_retries += 1;
                     correction=format!("Ya tienes el resultado de esa consulta en resultados_recientes. No leas otra vez lo mismo. Tu destino actual es {id}. Usa esa evidencia para avanzar, elige otra comprobación o pregunta solo por el dato que falta. No declares cambios sin verificarlos.");
@@ -855,14 +913,11 @@ impl Presence {
                 r.reply="La lectura se repitió sin aportar información. Detuve el intento. Revisa el último resultado antes de retomar la tarea.".into();
                 return Ok(None);
             }
-            if !observing {
-                seen_reads.clear()
-            }
+            let signature = projects::hash(&serde_json::to_string(&plan.actions)?);
             ensure!(
                 signature != previous,
                 "El modelo repitió la misma acción sin avanzar. Revisa el último paso."
             );
-            previous = signature;
             if let [tool @ (Action::UiApply { .. } | Action::UiInspect { .. })] =
                 plan.actions.as_slice()
             {
@@ -900,6 +955,9 @@ impl Presence {
                     output: clean(&output),
                     state: "done".into(),
                 });
+                previous = signature;
+                seen_reads.record(fresh);
+                correction.clear();
                 if finalize {
                     r.reply = output;
                     return Ok(None);
@@ -909,6 +967,8 @@ impl Presence {
             match agent::prepare(m, r, plan) {
                 Ok(Some(p)) => return Ok(Some(p)),
                 Ok(None) => {
+                    previous = signature;
+                    seen_reads.record(fresh);
                     correction.clear();
                     r.status = "verifying".into();
                     m.save(r, None)?;
@@ -921,6 +981,16 @@ impl Presence {
                 Err(e) => return Err(e),
             }
         }
-        bail!("Se alcanzaron ocho rondas. Revisa los resultados antes de continuar.")
+        if !r.steps.is_empty() {
+            r.evidence = "Resultado parcial".into();
+            let missing = crate::review::checklist(r);
+            r.reply = if missing.is_empty() {
+                "Llegué al límite de rondas sin confirmar todo el objetivo. Conservé los resultados para retomar.".into()
+            } else {
+                format!("Guardé los cambios. Falta comprobar el contenido de {missing}.")
+            };
+            return Ok(None);
+        }
+        bail!("Se alcanzaron ocho rondas sin una acción válida.")
     }
 }

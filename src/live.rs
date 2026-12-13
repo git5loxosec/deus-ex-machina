@@ -598,6 +598,10 @@ fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct SceneProof {
+    #[serde(default)]
+    motion_visible: Option<bool>,
+    #[serde(default)]
+    measured_dim: Option<u8>,
     wallpaper: String,
     effect: String,
     visible: bool,
@@ -660,13 +664,17 @@ fn matches_scene(proof: &SceneProof, look: &Look) -> bool {
     proof.wallpaper == kind
         && proof.effect == look.scene.effect
         && proof.visible == (kind != "none")
+        && (!proof.visible || proof.measured_dim.is_none_or(|v| v == look.scene.dim))
+        && proof
+            .motion_visible
+            .is_none_or(|shown| shown == (look.scene.effect != "none" && look.scene.intensity > 0))
 }
 fn verify_scene(s: &Screen, look: &Look, rev: u64, chat: bool) -> String {
     let Some(p) = s.scene_proof.as_ref().filter(|_| s.painted == rev) else {
         return "No aplicado · falta comprobar el fondo en la pestaña.".into();
     };
     if !matches_scene(p, look) {
-        return "No coincide el fondo visible con la escena solicitada.".into();
+        return "No coincide el fondo visible con la escena solicitada. Revisa la imagen, el brillo y la capa de efectos.".into();
     }
     let name = scene_name(&look.scene.wallpaper);
     if chat && (s.page != "presence" || !p.timeline) {
@@ -1093,6 +1101,36 @@ impl Live {
                             return format!("{msg}. No coincide la revisión del fondo.");
                         }
                         let extra = verify_scene(&s, &rec.look, rev, chat);
+                        if changes.iter().any(|op| {
+                            matches!(
+                                op,
+                                Op::Scene {
+                                    intensity: Some(_),
+                                    effect: None,
+                                    wallpaper: None,
+                                    ..
+                                }
+                            )
+                        }) && rec.look.scene.effect == "none"
+                        {
+                            receipts.push(
+                                "Guardado, fuera de vista · no hay ningún efecto activo.".into(),
+                            );
+                        }
+                        if changes.iter().any(|op| {
+                            matches!(
+                                op,
+                                Op::Scene {
+                                    dim: Some(_),
+                                    wallpaper: None,
+                                    ..
+                                }
+                            )
+                        }) && rec.look.scene.wallpaper == "none"
+                        {
+                            receipts
+                                .push("Guardado, fuera de vista · no hay un fondo activo.".into());
+                        }
                         if !extra.is_empty() {
                             if receipts == ["Apariencia aplicada al documento"] {
                                 receipts.clear()

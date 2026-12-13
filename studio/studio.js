@@ -125,18 +125,21 @@ function clearEditor(){
   currentFile=currentVersion=revision=saved='';dirty=false;loadedFiles=[];versions=[];show('editor',false);show('codeEmpty');$('source').value='';$('fileList').replaceChildren();
 }
 function canDiscard(){return !dirty||confirm('¿Descartar los cambios sin guardar de '+currentFile+'?')}
-async function switchTo(target){
+async function switchTo(target,submitted=false,restore=true){
   if(!canDiscard())return;
-  closeSheet();clearTimeout(pollId);generation++;
+  window.DemAndroid?.release();
+  window.DemProgress?.leave(id,submitted);
+  closeSheet();cancelState();generation++;
   id=target;keep('dem.project',id);
   runs=[];pins=[];DemHistory.reset();signature='';taskCursor='';active=false;pending=false;
   $('history').replaceChildren();$('console').replaceChildren();$('matches').replaceChildren();
   resetJournal();$('term').value=$('pin').value=$('prompt').value=$('command').value='';
-  clearEditor();resetSelection();await go('presence');
+  clearEditor();resetSelection();window.DemProgress?.enter(id,restore);await go('presence');
   await sync(true);
   window.DEM?.reconnect();window.Missions?.entered();
 }
 async function projects(){
+  if(window.Agenda)return Agenda.openProjects();
   const data=await api('/api/projects');
   const input=form('Nombre','Nuevo proyecto','Crear',async name=>{const x=await api('/api/projects',{name});await switchTo(x.project.id)});
   sheet('Proyectos',input,...data.projects.map(p=>item(p.id===id?'check':p.id==='dem-studio'?'studio':'folder',p.name,p.id==='dem-studio'?'Interfaz editable de DEM':p.description||p.id,()=>switchTo(p.id))));
@@ -170,6 +173,8 @@ function help(){
   sheet('Atajos y permisos',
     el('p','Alt + 1…5 cambia de vista. Ctrl o ⌘ + S guarda el archivo. Ctrl o ⌘ + Enter envía el mensaje. En pantallas táctiles, Enter añade una línea.'),
     el('p','Pide el comportamiento y la ubicación. Prueba «Crea un botón “Pulso” antes de Enviar que cuente los toques».'),
+    el('pre',':android    Dispositivo y archivos\n:bateria    Estado de carga\n:carga tarea    Esperar al cargador\n:dictar    Borrador de voz'),
+    el('pre',':agenda    Todos los proyectos\n:tareas    Plan activo\n:plan Objetivo | Paso 1 | Paso 2\n:paso    Ejecutar el siguiente paso\n:verifica 2    Comprobar el entregable'),
     el('pre',':misiones   Abrir objetivos y rutinas\n:objetivos  Listar tareas pendientes\n:rutinas    Ver automatizaciones\n:hacer Luz  Ejecutar la rutina Luz'),
     el('pre',':defensa    Estado de protección\n:proteger    Suspender sesión\n:mapa tema    Explorar archivos y símbolos\n:comandos    Ver comandos de DEM\n:ejecutar nombre\n:modulo JSON    Crear una función\n:mover nombre before #send\n:css borde #brand { color: gold }\n:quitar borde'),
     el('pre',':status   Estado y consumo\n:files    Listar archivos\n:search   Buscar en código\n:read     Leer un archivo\n:cd @     Volver al proyecto\n:continue Retomar un objetivo pendiente'),
@@ -195,12 +200,13 @@ function projectOptions(){
     const published=proj.status==='published';
     if(published)parts.push(el('p',location.origin+'/p/'+id+'/'));
     parts.push(btn(published?'Dejar de publicar':'Publicar en este dispositivo',()=>confirmAction('Publicación local',published?'La dirección local dejará de estar disponible.':'Todos los archivos visibles del proyecto estarán disponibles sin clave en el servidor de este dispositivo.',async()=>{await api(P('/publish'),{});await sync(true)}),'secondary'));
-    if(id!=='principal')parts.push(btn('Eliminar proyecto',()=>confirmAction('Eliminar '+proj.name,'Se perderán sus archivos, versiones y memoria.',async()=>{await api(P(''),undefined,'DELETE');dirty=false;await switchTo('principal')},'Eliminar'),'danger'));
+    if(id!=='principal')parts.push(btn('Eliminar proyecto',()=>confirmAction('Eliminar '+proj.name,'Se perderán sus archivos, versiones y memoria.',async()=>{await api(P(''),undefined,'DELETE');window.DemProgress?.forget(id);dirty=false;await switchTo('principal',true)},'Eliminar'),'danger'));
   }
   sheet('Proyecto',...parts);
 }
 $('plus').onclick=()=>sheet('Acciones rápidas',
   item('pick','Señalar en DEM','Indica a DEM dónde quieres el cambio',()=>{closeSheet();DEM.pick()}),
+  item('voice','Android y archivos','Energía, dictado, avisos y entregables',()=>DemAndroid.open()),
   item('folder','Cambiar proyecto','Crear o abrir un espacio',projects),
   item('pin','Fijar una nota','Mantener una preferencia en contexto',()=>{closeSheet();go('memory');$('pin').focus()}),
   item('pick','Elegir un elemento','Seleccionar en la vista previa',()=>{closeSheet();inspect=true;go('preview')}),
@@ -287,9 +293,11 @@ function renderRun(r,resolved){
       if(r.package&&!r.package.backup)foot.append(btn('Revisar instalación',()=>Lab.install(r),'installButton'));
       else if(r.lab?.phase==='saved')foot.append(btn('Preparar actualización',()=>submit(':core release')));
     }
+    if(r.goal==='Plan del proyecto'||r.task_id)foot.append(btn('Ver plan',()=>Agenda.board()));
     if(r.reply)foot.append(btn('Copiar',async()=>{await navigator.clipboard.writeText(r.reply);toast('Copiado')}));
     if(r===runs.at(-1)&&['interrupted','expired','failed','stopped'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
     block.append(foot);
+    window.DemProgress?.attach(r,block);
   }
   return block;
 }
@@ -329,14 +337,23 @@ function paintPins(){
   }));
 }
 let refreshCount=0,taskCursor='';
+const stateRequests=new Set();
+function cancelState(){
+  clearTimeout(pollId);refreshCount++;
+  for(const request of stateRequests)request.abort();
+  stateRequests.clear();
+}
+window.addEventListener('pagehide',cancelState);
+window.addEventListener('pageshow',e=>{if(e.persisted&&!document.hidden)sync(true).catch(e=>toast(e.message))});
 async function sync(force=false){
   if(demo||!sessionKey)return;
-  const g=generation,n=++refreshCount;
+  const g=generation,n=++refreshCount,request=new AbortController();
+  stateRequests.add(request);
   clearTimeout(pollId);
   try{
-    const data=await api(P('/state')+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''));
+    const data=await api(P('/state')+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''),undefined,'GET',request.signal);
     if(g!==generation||n!==refreshCount)return;
-    info=data.info;proj=data.project;if(data.idle){paintInfo();return}taskCursor=data.cursor||'';pins=data.pins;
+    info=data.info;proj=data.project;window.Agenda?.refresh(!data.idle&&(force||taskCursor!==data.cursor)&&!working(data.runs.at(-1)||{}));if(data.idle){paintInfo();return}taskCursor=data.cursor||'';pins=data.pins;
     set('cwd',data.cwd);paintInfo();
     window.Lab?.observe(data.runs.at(-1));
     const sig=JSON.stringify([taskCursor,data.runs.at(-1)?.updated,data.runs.at(-1)?.lab?.serial,data.runs.at(-1)?.id,data.runs.at(-1)?.status,data.runs.at(-1)?.rounds,data.runs.length,pins]);
@@ -350,17 +367,33 @@ async function sync(force=false){
       if(hasChanges&&page==='preview')await loadPreview();
     }
     show('pair',false);
+  }catch(e){
+    if(!request.signal.aborted&&g===generation&&n===refreshCount)throw e;
   }finally{
+    stateRequests.delete(request);
     if(g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden)
       pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),active?650:pending?3500:14000);
   }
 }
 $('older').onclick=()=>DemHistory.older().catch(e=>toast(e.message));
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(pollId);else if($('pair').hidden)sync()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelState();else if($('pair').hidden)sync().catch(e=>toast(e.message))});
 function grow(){const x=$('prompt');x.style.height='auto';x.style.height=Math.max(45,x.scrollHeight)+'px'}
 $('prompt').oninput=grow;
 async function submit(text){
   if(!text.trim()||sending)return;
+  let routed=false;
+  const sendingText=$('prompt').value,originalAttachment=attachment;
+  const typed=text.trim()===sendingText.trim()||!!originalAttachment&&text.startsWith(sendingText.trim()+'\nReferencia de diseño');
+  function clearSent(){
+    if(typed&&($('prompt').value===sendingText&&attachment===originalAttachment||routed&&$('prompt').value===text)){
+      $('prompt').value='';grow();resetSelection();
+    }
+  }
+  const native={':android':'status',':bateria':'battery',':batería':'battery',':dictar':'dictate',':leer-agenda':'summary',':fondo-telefono':'wallpaper',':importar':'import',':exportar':'export'};
+  if(text.trim().startsWith(':android ')){clearSent();return DemAndroid.open('settings')}
+  if(Object.hasOwn(native,text.trim())){clearSent();return DemAndroid.open(native[text.trim()])}
+  if(text.trim()===':agenda')return Agenda.navigate({kind:'projects'});
+  if(text.trim()===':tareas'){await Agenda.board();$('prompt').value='';grow();return}
   if(active||pending){go('presence');toast('Resuelve primero la tarea actual.');return}
   if(!text.startsWith(':')||/^:(css|js|html|editar|quitar|modulo|mover|comando|eliminar-comando|ejecutar)\s/.test(text)){
     const gen=generation;
@@ -368,6 +401,15 @@ async function submit(text){
     sending=true;controls();
     try{action=await api(P('/intent'),{query:text})}finally{sending=false;controls()}
     if(gen!==generation)return;
+    if(typed&&($('prompt').value!==sendingText||attachment!==originalAttachment)){
+      toast('Tu mensaje cambió. Revisa el borrador antes de enviarlo.');return;
+    }
+    if(['projects','newProject','openProject'].includes(action.kind)){
+      if(attachment){toast('Quita la selección antes de cambiar de proyecto.');return}
+      return Agenda.navigate(action);
+    }
+    if(action.kind==='android'){clearSent();return DemAndroid.open(action.op)}
+    if(action.task)text=action.task;
     if(action.kind==='photo'){$('prompt').value='';grow();resetSelection();Universe.choose();return}
     if(['model','studio','core'].includes(action.kind)&&!info.providers.length){modelSetup();return}
     if(action.target==='dem-studio'&&info.studio_legacy&&['studio','snippet'].includes(action.kind)){
@@ -376,9 +418,12 @@ async function submit(text){
     if(action.target!==id){
       if(!canDiscard())return;
       if(action.target==='dem-core')await api('/api/source',{});
-      dirty=false;await switchTo(action.target);$('prompt').value=text;grow();
+      routed=true;dirty=false;await switchTo(action.target,true,false);
+      if(id!==action.target||$('prompt').value.trim())return;
+      $('prompt').value=text;grow();
       if(active||pending){toast('Hay una tarea pendiente en el destino. Conservé tu mensaje.');return}
-      toast(action.target==='dem-core'?'Destino · DEM Core':'Destino · DEM Studio');
+      if(action.task)toast('Proyecto · '+id);
+      else toast(action.target==='dem-core'?'Destino · DEM Core':'Destino · DEM Studio');
     }
   }
   if(text.startsWith(':remember ')){await api(P('/memory'),{op:'pin',text:text.slice(10)});$('prompt').value='';await sync(true);go('memory');return}
@@ -386,7 +431,7 @@ async function submit(text){
     const goal=text.slice(text.indexOf(' ')+1).trim();if(!goal||!canDiscard())return;
     if(text.startsWith(':improve ')&&!info.providers.length){modelSetup();return}
     const destination=text.startsWith(':improve ')?(await api('/api/source',{})).project.id:'dem-studio';
-    if(id!==destination){dirty=false;await switchTo(destination)}
+    if(id!==destination){dirty=false;await switchTo(destination,true,false)}
     $('prompt').value=goal;await submit(goal);return
   }
   if(text===':proteger'){await settings();Array.from($('sheetBody').querySelectorAll('.item')).find(x=>x.textContent.includes('Proteger sesión'))?.click();return}
@@ -402,7 +447,7 @@ async function submit(text){
     if(g!==generation)return;
     await api(P('/chat'),{query:text.trim(),client:window.DEM?.client});
     if(g!==generation)return;
-    $('prompt').value='';$('command').value='';grow();resetSelection();
+    clearSent();$('command').value='';
     await sync(true);
   }finally{sending=false;controls()}
 }
@@ -426,8 +471,8 @@ document.querySelectorAll('[data-cmd]').forEach(b=>b.onclick=()=>{$('command').v
 $('pinForm').onsubmit=async e=>{
   e.preventDefault();await api(P('/memory'),{op:'pin',text:$('pin').value});$('pin').value='';await sync(true);
 };
-$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las rutinas, notas, conversaciones, resultados y el directorio guardado de este proyecto. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
-  await api(P('/memory'),{op:'clear',confirm:'CONFIRMAR'});resetJournal();$('term').value='';$('matches').replaceChildren();await sync(true);
+$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, recordatorios, rutinas, notas, conversaciones, resultados y el directorio guardado de este proyecto. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
+  await api(P('/memory'),{op:'clear',confirm:'CONFIRMAR'});window.DemProgress?.forget(id);resetJournal();$('term').value='';$('matches').replaceChildren();await sync(true);
 },'Vaciar');
 $('findForm').onsubmit=async e=>{
   e.preventDefault();const g=generation,d=await api(P('/search')+'?q='+encodeURIComponent($('term').value));

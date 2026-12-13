@@ -8,6 +8,16 @@ Escribe en **Presencia** lo que quieras construir. DEM puede crear un módulo de
 
 **Si al actualizar aparece «Sesión protegida»**, abre el intérprete de DEM en Termux. Escribe `:defensa`. Algunas interfaces personalizadas antiguas carecen de una huella registrada. Para apartarla, escribe `:recuperar CONFIRMAR`, después `exit` y en Bash `dem --open`. Usa el enlace nuevo. Tus proyectos, notas y borradores permanecen en su lugar. Revisa los cambios de Studio antes de volver a activarlos.
 
+## Agenda de proyectos
+
+Escribe **Mis proyectos**, **Retoma el proyecto Faro** o **¿Qué tengo pendiente?**. Para comprobar que tienes la edición DOT de v2.0.0 usa `:agenda`. El [manual de la agenda](DOT.md) incluye un plan de prueba sin claves, fechas, bloqueos y recuperación.
+
+## Android y archivos
+
+En DEM, `:android` identifica esta edición y muestra la disponibilidad de los clientes. Elige **+ → Android y archivos** para dictar, oír el resumen de DOT, importar texto, crear informes con foto y revisar una imagen antes de solicitar el fondo del teléfono. El dictado se añade al borrador del proyecto sin enviarlo. El servicio de voz del sistema podría usar internet.
+
+En Bash, `pkg install termux-api` instala los clientes. Comprueba la compatibilidad del complemento Android con la instalación de Termux. Los avisos y la vigilancia se activan por proyecto. Si usas una interfaz personalizada, abre la integrada con `dem --safe-ui --open` para acceder al dispositivo. Consulta [el recorrido de Android](PLAN-ANDROID.md).
+
 ## Identidad y autorretrato en el chat
 
 La bienvenida de Presencia muestra **Deus Ex Machina - Autonomous Cognitive Presence**. Para verla con el hilo abierto, toca el logo. La versión está en Ajustes, en el título de la pestaña y en la terminal con `dem --version` o `:status`. DEM retira el rótulo automático antiguo y conserva los subtítulos que hayas personalizado.
@@ -55,14 +65,14 @@ Guarda `DEM-v2.0.0-Termux.zip` en Descargas. Si Termux necesita acceso, ejecuta 
 ```bash
 (
   set -e
-  z=$(find -L /sdcard/Download -maxdepth 2 -type f -iname 'DEM-v2.0.0-Termux*.zip' -print -quit)
-  if [ -z "$z" ]; then
-    echo "Falta DEM-v2.0.0-Termux.zip en Descargas"
-    exit 1
-  fi
-  d=$(mktemp -d "$HOME/dem-v200.XXXXXX")
-  unzip -q "$z" -d "$d"
-  bash "$d/abrir.sh"
+  zip=""
+  for f in /sdcard/Download/DEM-v2.0.0-Termux*.zip; do
+    if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
+  done
+  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux en Descargas"; exit 1; }
+  dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
+  unzip -q "$zip" -d "$dir"
+  bash "$dir/abrir.sh"
 )
 ```
 
@@ -96,6 +106,21 @@ La aplicación se sirve en `127.0.0.1`. Abre el enlace privado que aparece al in
 Al actualizar, DEM compara las fuentes con las versiones distribuidas. Actualiza las bases intactas al abrir Studio y el núcleo. Conserva las bases personalizadas como borradores. Para los recursos de inicio de una versión anterior se carga la interfaz integrada compatible con v2.0.0. Las notas y los archivos permanecen en el espacio de trabajo. Los módulos de una base personalizada anterior quedan guardados. Revisa y adapta las personalizaciones antes de volver a activarlas en la base nueva.
 
 Si aparece el aviso de borrador antiguo, revisa las personalizaciones y usa **Ajustes → Código y versiones → Actualizar borrador a v2.0.0**. La versión anterior se conserva en el historial. También puedes escribir `:studio-base CONFIRMAR` en el intérprete para sustituir las fuentes integradas de Studio o `:core-base CONFIRMAR` para el núcleo. Compara después con la versión anterior y recupera las personalizaciones que te interesen. Guarda una copia externa de tu trabajo antes de actualizar una base modificada.
+
+## Continuidad al cerrar Termux
+
+DEM puede recuperar el trabajo guardado aunque el proceso deje de ejecutarse. Los proyectos y la base SQLite viven en el espacio de trabajo. Mantén la misma ubicación al actualizar. Guarda copias de tus proyectos antes de eliminar los datos de la aplicación.
+
+| Si necesitas… | Usa… |
+| --- | --- |
+| Abrir el chat y trabajar también en la terminal | `dem --open` |
+| Servir Studio en primer plano sin el intérprete interactivo | `dem --serve` |
+| Usar solo la terminal | `dem --no-web` |
+| Revisar el trabajo al volver | `:tareas`, `:objetivos` y `:pending` |
+
+Para probarlo, deja una propuesta de archivo pendiente y cierra la sesión de prueba. Abre DEM otra vez, entra al mismo proyecto y revisa `:pending` antes de aprobar. Las propuestas pueden caducar, por ejemplo tras más de 30 minutos. Si hubo una interrupción, comprueba primero el archivo o el resultado del comando y luego usa `:continue` para replantear la tarea.
+
+`dem --serve` necesita que el proceso siga vivo. El enlace que imprime es privado y cambia con la sesión. Si un supervisor recoge la salida del programa, trata ese registro como privado. Los recordatorios aparecen dentro de Studio y, si lo habilitas, en los avisos de Android. No hay una alarma nativa de Android que despierte el teléfono con Termux cerrado.
 
 ## Defensa del espacio de trabajo
 

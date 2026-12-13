@@ -503,3 +503,53 @@ body.demClearChat #timeline {
 .dem-portrait img,#sheetBody img[alt^="Autorretrato"]{width:100%;display:block;max-height:75dvh;object-fit:contain;height:auto;aspect-ratio:1;border-radius:17px;background:#030512}
 .dem-portrait figcaption{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:5px}
 .dem-portrait figcaption :is(a,button){font:500 13px system-ui;color:var(--accent);padding:0 8px;display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
+
+/* Agenda */
+#agendaNotice{display:block;width:100%;padding-inline:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font-size:13px;text-align:left}
+#switch.agendaAlert::after{content:"";flex:none;width:7px;height:7px;background:var(--accent);border-radius:50%}
+#agendaNotice::before{content:"";display:inline-block;background:currentColor;width:7px;height:7px;margin:0 9px 1px 0;border-radius:50%}
+#sheetBody:has(.agendaHead,.agendaProject){grid-template-columns:minmax(0,1fr)}
+.agendaCurrent,.agendaHead,.agendaGroup,.agendaCard,.agendaProject{overflow-wrap:anywhere;min-width:0}
+.agendaHead,.agendaCard{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;border:1px solid var(--line);border-radius:16px;background:#ffffff04;padding:14px}
+.agendaHead{background:linear-gradient(115deg,#ffffff09,transparent);gap:6px}
+.agendaHead strong{font-size:21px;line-height:1.3;letter-spacing:-.4px}
+.agendaHead small:first-child,.agendaMeta{font:11px/1.5 var(--mono);letter-spacing:.6px}
+.agendaHead progress{width:100%;height:7px;accent-color:var(--green);margin-block:5px}
+.agendaHead span,.agendaCard code{font-size:13px}
+.agendaCard code{color:var(--muted);white-space:pre-wrap}
+.agendaActions{display:flex;gap:6px;flex-wrap:wrap}
+.agendaActions button{flex:auto;padding-inline:12px;font-size:13px}
+.agendaCard.isNext{border-color:color-mix(in srgb,var(--accent),transparent 48%)}
+.isNext .agendaMeta,.bloqueada .agendaMeta,.agendaProject.hasAlert small{color:var(--accent)}
+.hecha .agendaMeta{color:var(--green)}
+details .agendaCard{margin-bottom:10px}
+#sheetBody .agendaProject{padding-block:12px;line-height:1.45}
+
+.turnActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;min-width:0}
+.turnActions button{min-height:44px;max-width:100%;overflow-wrap:anywhere}
+.turnActions .nextTask{justify-content:space-between;max-width:34rem;width:100%;padding:12px 14px;gap:14px;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--light)}
+.turnActions .nextTask span{display:grid;gap:5px;min-width:0}
+.turnActions .nextTask strong{font-size:14px;font-weight:520;line-height:1.4}
+.turnActions .nextTask small,.turnActions .nextTask i{color:var(--accent)}
+.turnActions .turnFile{text-align:left;padding-block:10px;font-size:13px}
+
+/* Dispositivo · el panel comparte los controles táctiles de Studio. */
+#sheetBody:has(.devicePanel),.devicePanel{grid-template-columns:minmax(0,1fr)}
+.devicePanel,.deviceIntro{display:grid;gap:10px;overflow-wrap:anywhere;min-width:0}
+.deviceIntro{padding:16px;border:1px solid var(--line);border-radius:17px;background:linear-gradient(120deg,#232527,#15161a);gap:5px}
+.deviceIntro strong{font-size:21px;letter-spacing:-.03em}
+.deviceCaption,.powerLabel{color:var(--green);font-size:12px;font-weight:600;letter-spacing:.025em}
+.devicePanel .item{padding:11px 13px;border:1px solid #ffffff08}
+.devicePanel .item span{font-size:15px}
+.devicePanel img{max-height:36dvh;object-fit:contain;display:block;width:100%;border-radius:12px;background:#101013}
+.devicePanel progress{width:100%;accent-color:var(--green);height:10px}
+.deviceReading{font-size:36px;line-height:1.1;letter-spacing:-.04em}
+.deviceReading:empty{display:none}
+.deviceText{max-height:28dvh;overflow:auto;padding:12px;border-radius:12px;background:#0d0d10}
+.deviceOption,.deviceEvent{background:#ffffff08;justify-content:space-between;text-align:left;font-size:14px;padding:10px 12px}
+.deviceOption:after{content:"No";font-weight:600;color:var(--muted)}
+.deviceOption[aria-pressed="true"]:after{content:"Sí";color:var(--green)}
+.deviceDetails{border-top:1px solid var(--line);padding-top:5px}
+.deviceDetails summary{cursor:pointer;font-weight:500;padding:12px 0}
+.devicePanel button{white-space:normal;line-height:1.35}
+@media(min-width:700px){.devicePanel{gap:12px}.deviceIntro{padding:20px}.devicePanel .item{padding-block:12px}}

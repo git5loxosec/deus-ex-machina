@@ -3,9 +3,13 @@ name = "deus-ex-machina"
 version = "2.0.0"
 edition = "2021"
 authors = ["git5loxosec"]
-description = "DEM Presence · Studio local para Termux y Linux"
+description = "DEM · Terminal, memoria por proyecto y Studio web para Termux y Linux"
+license = "MIT"
+repository = "https://github.com/git5loxosec/deus-ex-machina"
+readme = "README.md"
 
 [dependencies]
+base64 = "0.22"
 tokio = { version = "1.38", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

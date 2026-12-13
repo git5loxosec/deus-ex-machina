@@ -219,6 +219,19 @@ pub fn counter(q: &str) -> Option<Counter> {
         return None;
     }
     let labels = quotes(q);
+    if labels.is_empty()
+        && has(&n, "un boton|un contador")
+        && !has(
+            &n,
+            "llamado|nombre|aviso|llegue|alcance|mensaje|literal|otro|dos|tres",
+        )
+    {
+        let auto = format!("{q} «Contador»");
+        if !quotes(&auto).is_empty() {
+            return counter(&auto);
+        }
+        return None;
+    }
     let label = labels.first()?;
     if label.chars().count() > 40 || labels.len() > 2 {
         return None;

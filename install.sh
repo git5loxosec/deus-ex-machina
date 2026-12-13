@@ -61,6 +61,12 @@ else
     mv -f -- "$tmp" "$dest/dem"
 fi
 printf '\nDEM instalado en %s/dem\n' "$dest"
+if [[ "$package" = android-arm64 ]]; then
+    echo 'Android opcional · Dentro de DEM usa :android para comprobar los clientes.'
+    if ! command -v termux-battery-status >/dev/null; then
+        echo 'Para usar el complemento compatible, instala los clientes con pkg install termux-api.'
+    fi
+fi
 case ":$PATH:" in
     *":$dest:"*) echo 'Inicia con dem o con dem --open en Termux.' ;;
     *) printf 'Inicia con "%s/dem"\n' "$dest" ;;

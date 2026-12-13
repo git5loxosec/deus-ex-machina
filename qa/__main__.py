@@ -50,12 +50,12 @@ class Entorno:
         comprobar((p.returncode==0)==exito, 'Salida inesperada en '+frase.split()[0]+' (código '+str(p.returncode)+')')
         return p.stdout+p.stderr
 
-    def ui(self):
-        texto=self.consulta(':ui')
+    def ui(self, proyecto='principal'):
+        texto=self.consulta(':ui',proyecto)
         return json.JSONDecoder().raw_decode(texto[texto.index('{'):])[0]
 
-    def ver(self):
-        return self.ui()['apariencia']
+    def ver(self, proyecto='principal'):
+        return self.ui(proyecto)['apariencia']
 
     def aprobar(self, salida, proyecto='principal', aceptar=True):
         m=re.search(r':approve ([a-zA-Z0-9]+)',salida)
@@ -330,6 +330,174 @@ def referencia(t):
     r=t.consulta('Eso me gustaría')
     comprobar('[waiting]' in r and 'Autorretrato' not in r and 'list_dir' not in r,'Interpretó una respuesta ambigua como una acción')
     comprobar('Sin propuestas' in t.consulta(':pending'),'Hay una propuesta de código inesperada')
+
+@caso('Agenda por proyecto, sin contaminación al cambiar')
+def agenda_proyectos(t):
+    t.consulta('Crea un proyecto llamado Brisa')
+    t.consulta('Añade una tarea Preparar el índice')
+    t.consulta('Añade una tarea Terminar la maqueta','brisa')
+    lista=t.consulta('¿Cómo van mis proyectos?')
+    comprobar('Preparar el índice' in lista and 'Terminar la maqueta' in lista,'La vista global está incompleta')
+    comprobar('Preparar el índice' not in t.consulta('Retoma el proyecto Brisa'),'Se mezclaron proyectos')
+
+@caso('Prioridad, bloqueo y desbloqueo de tareas')
+def agenda_orden(t):
+    t.consulta(':tarea Portada')
+    t.consulta(':tarea Texto')
+    t.consulta('Prioriza la tarea 2')
+    comprobar('Siguiente paso · #2' in t.consulta('¿Qué sigue?'),'La prioridad no se aplicó')
+    t.consulta('Bloquea la tarea 2 por falta de datos')
+    comprobar('Siguiente paso · #1' in t.consulta(':tareas'),'Se eligió un paso bloqueado')
+    comprobar('Siguiente paso · #2' in t.consulta(':reabrir 2'),'No se reabrió el paso')
+
+@caso('Recordatorio persistente y cambio de fecha')
+def agenda_fechas(t):
+    t.consulta('Recuérdame revisar el informe mañana a las 10:30')
+    comprobar('10:30' in t.consulta(':tareas'),'Se perdió la hora')
+    t.consulta(':vence 1 2020-01-01 09:00')
+    comprobar('vencida' in t.consulta(':tareas'),'Falta el aviso')
+    t.consulta(':vence 1 en 1 hora')
+    comprobar('Vencimientos 0' in t.consulta(':agenda').splitlines()[0],'El aviso no se pospuso')
+
+@caso('Plan sin proveedor, autorización y archivo verificado')
+def agenda_propuesta(t):
+    t.consulta('Planifica crear el archivo nota.txt con el texto Hola DEM')
+    t.consulta(':paso 2',exito=False)
+    t.consulta('Ejecuta el siguiente paso')
+    proposal=t.consulta(':paso')
+    file=t.principal/'nota.txt'
+    comprobar(not file.exists(),'Se escribió antes de aprobar')
+    out=t.aprobar(proposal)
+    comprobar('Texto comprobado' in out and file.read_text()=='Hola DEM','El archivo no coincide')
+    t.consulta(':paso')
+    comprobar('3 de 3' in t.consulta('Retoma donde lo dejamos'),'El plan quedó abierto')
+    file.write_text('Se añadió texto a Hola DEM',encoding='utf-8')
+    comprobar('El contenido cambió' in t.consulta(':verifica 2'),'Se aceptó una coincidencia parcial en una nota literal')
+    comprobar('1 de 3' in t.consulta(':tareas'),'El paso dependiente siguió verificado')
+
+@caso('La cancelación mantiene el archivo intacto')
+def agenda_rechazo(t):
+    t.consulta('Planifica crear el archivo carta.txt con el texto Faro')
+    t.consulta(':paso')
+    t.aprobar(t.consulta(':paso'),aceptar=False)
+    comprobar(not (t.principal/'carta.txt').exists() and 'Siguiente paso · #2' in t.consulta(':tareas'),'Se consumió una tarea rechazada')
+
+@caso('Verificación literal, pérdida de evidencia y dependencias')
+def agenda_cambios(t):
+    t.consulta(':plan Lanzamiento | Escribe la portada => pagina.txt :: Sol | Revisar el diseño')
+    file=t.principal/'pagina.txt'
+    file.write_text('Sol')
+    t.consulta(':verifica 1')
+    t.consulta(':hecha 2')
+    file.write_text('Luna')
+    comprobar('Falta el texto' in t.consulta('Verifica la tarea 1'),'Falso positivo al cambiar el archivo')
+    comprobar('0 de 2' in t.consulta(':tareas'),'Los pasos dependientes siguieron como hechos')
+    t.consulta(':hecha 2',exito=False)
+
+@caso('Una confirmación manual no sustituye la comprobación de archivo')
+def agenda_verificacion(t):
+    t.consulta(':tarea Entrega => prueba.txt :: Referencia')
+    comprobar('bloqueada' in t.consulta(':hecha 1'),'Se marcó como entregado un archivo ausente')
+    (t.principal/'prueba.txt').write_text('')
+    comprobar('Archivo vacío' in t.consulta(':verifica 1'),'Se aceptó un archivo vacío')
+
+@caso('Respaldo y restauración de la agenda con fechas')
+def agenda_recuperar(t):
+    t.consulta(':tarea Reunión | alta | mañana a las 16:40')
+    t.consulta('Bloquea la tarea 1 por datos del cliente')
+    key=re.search(r'Respaldo local ([a-f0-9]{16})',t.consulta(':respaldo-memoria'))[1]
+    copia=Entorno(t.exe,t.ruta/'destino')
+    copia.consulta(':projects')
+    file='.presence/historial-'+key+'.jsonl'
+    (copia.principal/'.presence').mkdir(exist_ok=True)
+    shutil.copyfile(t.principal/file,copia.principal/file)
+    copia.consulta(':restaurar-memoria '+key)
+    out=copia.consulta(':tareas')
+    comprobar(all(s in out for s in ['Reunión','alta','16:40','datos del cliente','bloqueada']),'Respaldo incompleto')
+
+@caso('Entradas inválidas sin tareas a medio crear')
+def agenda_errores(t):
+    t.consulta('Recuérdame el informe | 2023-02-29 25:00',exito=False)
+    t.consulta(':plan Título | Revisar inicio | :status',exito=False)
+    comprobar('0 de 0' in t.consulta(':tareas'),'Se guardó un plan inválido')
+
+
+
+@caso('Retomar una pregunta después de una cortesía y una consulta')
+def paleta_interrumpida(t):
+    for frase in [PREGUNTA,'Muchas gracias','¿Qué tengo pendiente?','Me gustaría que fueran cian y violeta']:
+        t.consulta(frase)
+    c=t.ver()['colors']
+    comprobar((c.get('accent'),c.get('secondary'))==('#00E5FF','#8B5CF6'),'Se olvidó la pregunta original')
+
+@caso('Cambio exclusivo del acento secundario')
+def secundario(t):
+    for frase in [PREGUNTA,'Cian y violeta','Solo cambia el secundario a rosa']:
+        t.consulta(frase)
+    c=t.ver()['colors']
+    comprobar((c.get('accent'),c.get('secondary'))==('#00E5FF','#FF85AE'),'Se perdió el color principal o falló el secundario')
+
+@caso('Aplicar una petición de tres partes a la misma interfaz')
+def composicion(t):
+    t.consulta('Crea un proyecto llamado Faro')
+    for proyecto in ['principal','faro']:
+        t.consulta('Cambia la UI a cian y violeta y pon un fondo de galaxia sin glass',proyecto)
+        a=t.ver(proyecto)
+        comprobar(a['scene']['wallpaper']=='cosmos' and a['clear_chat'] and a['colors'].get('accent')=='#00E5FF' and a['colors'].get('secondary')=='#8B5CF6','Solo se aplicó parte de la petición')
+        t.consulta('Solo cambia el secundario a rosa',proyecto)
+        t.consulta('Agrega estrellas al fondo',proyecto)
+        t.consulta('Baja la intensidad a 20%',proyecto)
+        a=t.ver(proyecto)
+        comprobar(a['scene']['effect']=='stars' and a['scene']['intensity']==20,'Se perdió la escena en '+proyecto)
+        t.consulta('Quita solo las estrellas del fondo',proyecto)
+        a=t.ver(proyecto)
+        comprobar(a['scene']['wallpaper']=='cosmos' and a['scene']['effect']=='none' and a['clear_chat'] and a['colors'].get('accent')=='#00E5FF' and a['colors'].get('secondary')=='#FF85AE','Se perdió el contexto en '+proyecto)
+
+@caso('Retirar el efecto sin perder el fondo')
+def quitar_lluvia(t):
+    t.consulta('Cambia el fondo a un océano con lluvia')
+    comprobar(t.ver()['scene']['effect']=='rain','Falta la lluvia inicial')
+    t.consulta('Y quita la lluvia, deja el fondo como está')
+    s=t.ver()['scene']
+    comprobar(s['wallpaper']=='ocean' and s['effect']=='none','Se alteró el fondo o quedaron efectos')
+
+@caso('Añadir estrellas y ajustar la intensidad por separado')
+def modificar_estrellas(t):
+    for frase in ['Pon un fondo de aurora','Agrega estrellas al fondo','Baja la intensidad a 20%']:
+        t.consulta(frase)
+    s=t.ver()['scene']
+    comprobar((s['wallpaper'],s['effect'],s['intensity'])==('aurora','stars',20),'La escena no respeta las tres instrucciones')
+
+@caso('Texto literal con vista previa y protección de archivo existente')
+def texto_directo(t):
+    archivo=t.principal/'nota.txt'
+    propuesta=t.consulta('Crea el archivo nota.txt con el texto Hola DEM')
+    comprobar(not archivo.exists(),'Escribió antes de la aprobación')
+    t.aprobar(propuesta)
+    comprobar(archivo.read_text()=='Hola DEM','Texto incorrecto al aprobar')
+    t.consulta('Crea el archivo nota.txt con el texto Distinto',exito=False)
+    comprobar(archivo.read_text()=='Hola DEM','Se sobrescribió el original')
+
+@caso('Prioridad y cierre por número estable de tarea')
+def referencias_ordinales(t):
+    for frase in [':tarea Portada',':tarea Texto','Dale prioridad alta a la segunda','Marca la primera como completada']:
+        t.consulta(frase)
+    resumen=t.consulta(':tareas')
+    comprobar('Siguiente paso · #2' in resumen and '1 de 2' in resumen and 'alta' in resumen,'Cambió el paso equivocado')
+
+@caso('Distinguir una consulta de memoria de un aviso futuro')
+def aviso_separado(t):
+    t.consulta('Recuérdame qué hicimos ayer')
+    comprobar('0 de 0' in t.consulta(':tareas'),'La pregunta de memoria creó una tarea')
+    t.consulta('Recuérdame revisar la web mañana')
+    resumen=t.consulta(':tareas')
+    comprobar('0 de 1' in resumen and 'Siguiente paso · #1' not in resumen,'Un recordatorio se volvió una orden')
+    t.consulta(':paso 1',exito=False)
+    t.consulta('Recuérdame mañana a las 26:90 llamar a Ana',exito=False)
+    t.consulta('Recuérdame mañana a las 4 pm llamar a Ana')
+    resumen=t.consulta(':tareas')
+    comprobar('0 de 2' in resumen and '16:00' in resumen and 'pm llamar' not in resumen,'Se guardó una hora incorrecta')
+
 
 def ejecutar():
     parser=argparse.ArgumentParser(description='DEM v2.0.0 · Aceptación local sin modelos ni datos reales')

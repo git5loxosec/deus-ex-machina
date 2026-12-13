@@ -105,6 +105,14 @@ pub struct Step {
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Run {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub revisions: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
+    pub agenda_change: Option<crate::agenda::Board>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_task: Option<crate::agenda::Next>,
     pub id: String,
     pub client: String,
     pub generation: String,
@@ -136,12 +144,17 @@ pub struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<crate::portrait::Portrait>,
     pub ui_focus: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ui_targets: Vec<String>,
     pub ticket: String,
     pub pending_at: usize,
     pub cwd: String,
     pub mode: String,
 }
 impl Run {
+    pub fn touched(&self, target: &str) -> bool {
+        self.ui_focus.as_deref() == Some(target) || self.ui_targets.iter().any(|t| t == target)
+    }
     pub fn new(prompt: &str, mode: &str, cwd: &str) -> Result<Self> {
         Ok(Self {
             id: random_id(10)?,
@@ -302,6 +315,9 @@ impl Memory {
         r.updated = now();
         let mut conn = self.db()?;
         let t = conn.transaction()?;
+        if !r.busy() {
+            crate::agenda::persist(self, &t, r)?;
+        }
         let seq:i64=t.query_row("INSERT INTO runs(id,data,todo) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,todo=excluded.todo RETURNING seq",params![r.id,serde_json::to_string(r)?,todo],|row|row.get(0))?;
         if !r.busy() {
             crate::journal::index(&t, seq, r)?;
@@ -437,6 +453,9 @@ impl Memory {
         Ok(result)
     }
     pub fn context(&self, prompt: &str) -> Result<String> {
+        self.task_context(prompt, None)
+    }
+    pub fn task_context(&self, prompt: &str, task_id: Option<u32>) -> Result<String> {
         let db = self.db()?;
         let c = db.unchecked_transaction()?;
         let mut q = c.prepare(
@@ -456,7 +475,7 @@ impl Memory {
             }
         }
         let pins = Self::read_pins(&c)?;
-        let data = serde_json::json!({"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":rows.iter().map(|x|clip(&x.1,900)).collect::<Vec<_>>()});
+        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":rows.iter().map(|x|clip(&x.1,900)).collect::<Vec<_>>()});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {

@@ -11,7 +11,10 @@ use std::{
 pub const STUDIO: &str = "dem-studio";
 pub const DEFAULT: &str = "principal";
 pub const MAX_TEXT: usize = 1024 * 1024;
-pub const ASSETS: [(&str, &str); 15] = [
+pub const ASSETS: [(&str, &str); 18] = [
+    ("android.js", include_str!("../studio/android.js")),
+    ("progress.js", include_str!("../studio/progress.js")),
+    ("agenda.js", include_str!("../studio/agenda.js")),
     ("portrait.js", include_str!("../studio/portrait.js")),
     ("release.js", include_str!("../studio/release.js")),
     ("history.js", include_str!("../studio/history.js")),

@@ -107,6 +107,7 @@ fn kind(r: &Run) -> &'static str {
     }
     if r.status == "archived"
         || r.prompt.starts_with(':')
+        || r.goal == "Plan del proyecto"
         || r.goal == "Memoria del proyecto"
         || r.goal == "Conversación"
     {
@@ -307,6 +308,17 @@ pub fn related(m: &Memory, id: &str) -> Result<Vec<Value>> {
     Ok(data)
 }
 
+pub fn focus(c: &Connection) -> Result<String> {
+    for section in ["open", "changes"] {
+        if let Some(title) = rows(c, section, 0, 1)?
+            .first()
+            .and_then(|r| r["title"].as_str())
+        {
+            return Ok(clip(title, 140));
+        }
+    }
+    Ok(String::new())
+}
 pub fn context(c: &Connection) -> Result<Value> {
     Ok(
         json!({"decisiones":rows(c,"decisions",0,6)?,"pendientes":rows(c,"open",0,4)?,"cambios":rows(c,"changes",0,3)?,"recientes":rows(c,"recent",0,2)?}),

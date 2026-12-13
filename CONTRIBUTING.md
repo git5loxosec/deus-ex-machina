@@ -35,6 +35,8 @@ cargo test --locked
 cargo build --locked
 export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
 python3 -B qa/__main__.py --dem "$DEM_TEST_BIN"
+python3 -B scripts/bench-agenda.py "$DEM_TEST_BIN"
+python3 -B scripts/probar_paquete.py
 ```
 
 Para las pruebas de navegador en Linux, crea un entorno de Python fuera del repositorio. Instala el motor o los motores que quieras probar.

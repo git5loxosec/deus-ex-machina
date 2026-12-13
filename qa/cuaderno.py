@@ -8,18 +8,19 @@ TAGS = {'@': 'Presencia', '!': 'DEM ›', '$': 'Bash $', '=': 'Editor o campo'}
 
 
 def build():
-    assert len(C) == 87 and sum(case['r'] for case in C) == 20
+    assert len(C) == 100 and sum(case['r'] for case in C) == 20
     data = json.dumps(dict(groups=G, tests=C), ensure_ascii=False).replace('</', '<\\/')
     html = (HERE/'plantilla.html').read_text(encoding='utf8').replace('DATAHERE', data)
     text = [f'DEM v{V} · PRUEBAS DE ACEPTACIÓN', '',
             'Abre PRUEBAS.html en un navegador o sigue esta guía en orden.',
-            'Los 20 casos esenciales tienen un asterisco. Hay 87 en total.',
+            'Para medir el comportamiento del teléfono abre ANDROID.html. Hay doce comprobaciones adicionales.',
+            'Los 20 casos esenciales tienen un asterisco. Hay 100 en total.',
             'Comprueba A01 y prepara A02 en una sesión nueva de Termux.',
             'Copia solo el texto debajo de cada etiqueta. Espera cada respuesta.',
             'Usa datos ficticios. Nunca compartas claves, enlaces de sesión ni registros privados.',
             'Un rechazo previsto es un éxito si el resultado coincide. Si falta un modelo o un dispositivo, marca el caso como bloqueado.',
             'La carpeta del laboratorio separa tus datos de prueba. Los comandos conservan los permisos de Termux.',
-            '', '51 PRUEBAS AUTOMÁTICAS', '',
+            '', '68 PRUEBAS AUTOMÁTICAS', '',
             'En Bash, con DEM v2.0.0 instalado. Si falta Python usa pkg install python.',
             f'python /sdcard/Download/DEM-v{V}-Pruebas.zip --salida /sdcard/Download',
             'O desde la carpeta ya extraída, ejecuta solo lo siguiente.',
@@ -38,7 +39,7 @@ def build():
                 else:
                     text.extend(['',step])
             text.extend(['', 'Resultado esperado', c['ok'], '[ ] Pasó   [ ] Falló   [ ] Bloqueada', ''])
-    return {'PRUEBAS.html':html.encode(), 'GUIA.txt':'\n'.join(text).encode(),
+    return {'ANDROID.html':(HERE/'ANDROID.html').read_bytes(), 'PRUEBAS.html':html.encode(), 'GUIA.txt':'\n'.join(text).encode(),
             '__main__.py':(HERE/'__main__.py').read_bytes(),
             'visuales.py':(HERE/'visuales.py').read_bytes()}
 

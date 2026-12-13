@@ -2,6 +2,34 @@
 
 ## v2.0.0 Release · 12 de diciembre de 2026
 
+### Integración con Android · 13 de diciembre de 2026
+
+- DEM incorpora un adaptador local para batería, avisos, voz, vibración y fondo de inicio. Las acciones sensibles se revisan en la interfaz integrada.
+- DOT guarda condiciones de carga por tarea y las vuelve a comprobar antes de aprobar. Cada aviso usa un identificador privado. Se conservan los intentos al reiniciar.
+- Studio permite importar texto con revisión del destino, exportar copias y guardar informes con una foto elegida. El dictado se añade al borrador del proyecto de origen.
+- Se distinguen errores de autorización, cuota, demora e interrupción. El kit incorpora un registro independiente para doce ensayos en Android.
+
+### Revisión de la distribución
+
+- El enlace de descarga conserva el nombre público del ZIP para Termux. Las pruebas de empaquetado verifican la versión de Cargo, la etiqueta, el recurso, el contador de visitas y los enlaces internos.
+- La agenda carga las tareas completas al abrir un plan. Las consultas periódicas conservan el resumen de todos los proyectos.
+- Los avisos distinguen am y pm y rechazan horas inválidas. Las notas literales se verifican completas. Una comprobación por frase sigue admitiendo más contenido en el archivo.
+- Las actualizaciones de DOT Plus distinguen las copias originales de las personalizadas. Se mantiene la licencia MIT del repositorio.
+
+### Conversación y ejecución en DOT Plus
+
+- DEM recupera una pregunta pendiente después de una cortesía o una consulta de agenda. Distingue el fondo, los efectos y los dos acentos de la interfaz.
+- La creación de notas de texto literal ofrece una vista previa, evita sobrescribir y permite abrir el resultado desde la conversación.
+- Los pasos conservan su número al cambiar de prioridad. Los nuevos recordatorios se excluyen de la ejecución de tareas.
+- El núcleo reutiliza el inventario del proyecto y evita repetir lecturas equivalentes en la misma ejecución. Comprueba los archivos después de los cambios y avisa si se modifican antes del cierre.
+- Studio verifica la visibilidad de la capa de efectos y el brillo. Al alternar entre proyectos conserva el texto sin enviar dentro de la pestaña actual.
+
+### Agenda y continuidad entre proyectos
+
+- Añadimos planes con dependencias, prioridades, próximos pasos, fechas, motivos de bloqueo y verificación de archivos.
+- El selector reúne el progreso de todos los proyectos. El chat y la terminal permiten crear y retomar proyectos por nombre.
+- Los recordatorios se guardan en SQLite y se incluyen en el respaldo de memoria. Los avisos se actualizan en Studio al vencer un plazo y al volver al navegador.
+
 ### Conversación y destino
 
 - Los autorretratos se muestran en la conversación. Las respuestas de seguimiento pueden generar variantes e interpretar cambios de paleta, incluso después de reiniciar.
@@ -18,7 +46,7 @@
 ### Pruebas y mantenimiento
 
 - Se añadieron ensayos del diálogo, el reinicio, el destino, la descarga y la identidad visual.
-- El kit de pruebas reúne 51 casos para el ejecutable y 87 casos manuales con un cuaderno sin conexión.
+- El kit de pruebas reúne 68 casos para el ejecutable y 100 casos manuales con un cuaderno sin conexión.
 - Se incorporaron una guía de arquitectura, una lista explícita de distribución y un flujo de GitHub Actions.
 
 ### Funciones de la versión

@@ -14,7 +14,10 @@ sys.path.insert(0, str(ROOT/'qa'))
 from cuaderno import build
 from casos import V, LEMA
 
-VERSION = tomllib.loads((ROOT/'Cargo.toml').read_text())['package']['version']
+PACKAGE = tomllib.loads((ROOT/'Cargo.toml').read_text())['package']
+VERSION = PACKAGE['version']
+REPO = PACKAGE['repository']
+HITS = 'https://hits.dwyl.com/' + REPO.removeprefix('https://github.com/')
 PREFIX = f'DEM-v{VERSION}-'
 DIST = ROOT/'dist'
 MANIFEST = 'packaging/archivos.txt'
@@ -31,9 +34,22 @@ def digest(data):
 
 def content(name):
     p = ROOT/name
-    require(str(p.relative_to(ROOT)) == name and p.resolve() == p, f'Ruta no válida en el paquete {name}')
+    require('..' not in Path(name).parts and str(p.relative_to(ROOT)) == name and p.resolve() == p, f'Ruta no válida en el paquete {name}')
     require(p.is_file(), f'Falta {name}')
     return p.read_bytes()
+
+
+def check_readme(text):
+    # La etiqueta y el activo son el contrato de la descarga. La prosa puede cambiar.
+    tag = f'{REPO}/releases/tag/v{VERSION}'
+    asset = f'{REPO}/releases/download/v{VERSION}/{PREFIX}Termux.zip'
+    urls = set(re.findall(r'https://[^\s<>"\')]+', text))
+    require(asset in urls and tag in urls, 'Revisa la descarga de Termux y la etiqueta pública')
+    require(all(url == asset for url in urls if url.startswith(REPO + '/releases/download/')),
+            'Hay enlaces de descarga que no pertenecen al paquete publicado')
+    require({HITS, HITS+'.svg'} <= urls, 'Falta el contador original de visitas')
+    versions = set(re.findall(r'\bv(\d+\.\d+\.\d+)\b', text))
+    require(versions == {VERSION}, 'La versión del README y Cargo.toml no coincide')
 
 
 def sources():
@@ -41,13 +57,15 @@ def sources():
     require(names == sorted(set(names)) and MANIFEST in names, 'Revisa la lista de distribución')
     for name in names:
         p = Path(name)
-        require(not set(p.parts) & {'.git', 'dist', 'target', 'bin', 'dem-workspace', '.presence'}, name)
+        require(not set(p.parts) & {'.git', 'dist', 'target', 'target-arm', 'bin', 'dem-workspace', '.presence'}, name)
         require(p.name != 'config.toml' and not p.name.startswith('.env'), name)
         require(p.suffix not in {'.db','.key','.pem','.sqlite','.log','.zip','.bak'}, name)
     files = {name:content(name) for name in names}
     sample = tomllib.loads(files['config.toml.example'].decode())
     require(all(not row.get('api_key') for row in sample['providers'].values()), 'Vacía las claves del ejemplo')
-    require(VERSION == V and ('DEM v'+V).encode() in files['README.md'], 'Actualiza versión y documentación')
+    require(VERSION == V, 'La versión del kit de pruebas y Cargo.toml no coincide')
+    check_readme(files['README.md'].decode())
+    require('LICENSE' in files and PACKAGE['license'] == 'MIT', 'Revisa la licencia de la distribución')
     require(LEMA.encode() in files['studio/index.html'], 'Revisa la identidad en Studio')
     embedded = files['src/source.rs'].decode().split('= embedded!(',1)[1].split(');',1)[0]
     for path in re.findall(r'"([^"]+)"',embedded):
@@ -59,8 +77,8 @@ def termux(src):
     # El binario debe proceder de la compilación Android correspondiente al mismo código.
     out = {n:v for n,v in src.items() if n.startswith(('src/','studio/','tests/','scripts/bench'))
            or n in ('Cargo.toml','Cargo.lock','config.toml.example','install.sh',
-                    'THIRD_PARTY_NOTICES.txt','scripts/build-android.sh')}
-    out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md')
+                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md')}
+    out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md').replace(b'(DOT.md)',b'(docs/DOT.md)').replace(b'(PLAN-ANDROID.md)',b'(docs/PLAN-ANDROID.md)')
     out['VERIFICACION.md'] = src['VERIFICACION.md'].replace(b'docs/GUIA.md',b'README.md')
     for n in ('abrir.sh','LEEME.txt'):
         out[n] = src['packaging/'+n]
@@ -84,7 +102,7 @@ def pack(label, data):
     tmp = name.with_suffix('.tmp')
     with ZipFile(tmp, 'w') as z:
         for p,b in sorted(data.items()):
-            info = ZipInfo(p, (2026,12,12,0,0,0))
+            info = ZipInfo(p, (2026,12,13,0,0,0))
             info.create_system = 3
             mode = 0o755 if p.endswith(('.sh','/dem')) else 0o644
             info.external_attr = (stat.S_IFREG | mode) << 16

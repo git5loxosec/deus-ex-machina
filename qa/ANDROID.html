@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none'">
+<title>DEM v2.0.0 · Ensayo en Android</title>
+<style>
+:root{color-scheme:dark;--base:#101113;--edge:#303135;--sub:#b3b3bc;--orange:#ff8959;--mint:#88ddc4;font:16px/1.5 system-ui,sans-serif;color:#f8f6f2;background:var(--base)}
+*{box-sizing:border-box}body{max-width:930px;margin:auto;padding:20px clamp(14px,4vw,38px) 60px}
+header,footer,article,aside{border:1px solid var(--edge);border-radius:20px;padding:18px;background:#191a1e}
+header{background:linear-gradient(120deg,#282224,#191a1e);padding:clamp(17px,4vw,35px)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,6vw,50px);letter-spacing:-.055em;line-height:1.1;margin:13px 0}
+h2{font-size:22px;letter-spacing:-.04em;margin:23px 0 10px}h3{font-size:18px;line-height:1.3}p{color:var(--sub);margin:8px 0}small{color:var(--mint);font-weight:650}
+button,select,input,textarea{font:inherit;background:#101113;border:1px solid #414144;border-radius:12px;min-height:46px;padding:10px;width:100%;margin-top:6px;color:inherit}
+label{font-size:14px;display:block}input,textarea{font-size:16px}button{cursor:pointer;font-weight:700;color:#271308;background:var(--orange);border:0}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}article,aside,footer{margin-top:12px;break-inside:avoid}
+progress{display:block;accent-color:var(--mint);width:100%;margin:12px 0 3px;height:12px}
+.grid,.pair{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.pair{align-items:end;margin-top:12px}
+.badge{font:600 13px ui-monospace,monospace;color:var(--orange);display:block;margin-bottom:9px}
+code{white-space:pre-wrap;overflow-wrap:anywhere;display:block;padding:12px;border-radius:12px;color:#ffcfba;background:#100f11;margin:8px 0;user-select:all}
+article[data-state="Pasó"]{border-color:#458c72}article[data-state="Falló"]{border-color:#de8166}
+#summary{display:block;font-size:14px}a{color:var(--mint)}.lock{position:sticky;top:0;z-index:1;background:var(--base);padding:4px 0 10px}
+@media(min-width:620px){.grid{grid-template-columns:1fr 1fr}.pair{grid-template-columns:165px 1fr}}
+</style>
+</head>
+<body>
+<header><small>DEM v2.0.0 &nbsp; / &nbsp; TERMUX · DOT · STUDIO</small>
+<h1>Ensayo en Android</h1>
+<p>Doce comprobaciones en el teléfono. Usa un proyecto nuevo llamado Faro y datos de prueba. Si una función no está disponible, indica qué faltó. El informe se genera en este dispositivo.</p>
+</header>
+<div class="lock"><progress id="progress" max="12" value="0" aria-label="Casos revisados"></progress><output id="summary" aria-live="polite"></output></div>
+<h2>Equipo y sesión</h2>
+<div class="grid" id="device"></div>
+<aside>Comprueba <b>dem --version</b> en Bash. Inicia <b>dem --open</b> con el paquete de esta entrega. Escribe <b>:android</b> dentro de DEM. Los avisos y la vigilancia son opcionales por proyecto. Prueba las órdenes por separado y conserva la sesión privada.</aside>
+<main id="cases"></main>
+<h2>Dos sesiones comparables</h2>
+<p>Mantén el mismo brillo, duración y carga de trabajo. Usa las mismas condiciones de red y pantalla. Anota el porcentaje antes y después. Si conectaste el cargador, registra esa parte en una sesión distinta.</p>
+<div class="grid" id="cost"></div>
+<footer>
+<label>Conclusiones<textarea id="notes" rows="4" placeholder="Diferencias observadas, repeticiones y pasos pendientes"></textarea></label>
+<p>Este formulario no consulta sensores ni envía información. Los campos se mantienen en esta página hasta que la cierres. Exporta el registro antes de salir. Evita anotar claves, enlaces de sesión y datos personales.</p>
+<button id="export">Guardar informe JSON</button>
+<p><a href="PRUEBAS.html">Abrir el cuaderno general</a></p>
+</footer>
+<script>
+'use strict';
+const tests=[
+ ['Disponibilidad y permisos','Consulta el diagnóstico antes de instalar el cliente o revoca un permiso opcional. El chat y la agenda deben mantenerse disponibles. Instala solo los componentes que quieras probar.',':android'],
+ ['Una lectura de energía','Compara los resultados con el porcentaje del sistema. Prueba sin cable, con el cargador conectado y con la batería completa. Una lectura fallida debe indicar el fallo.','¿Cuánta batería me queda?'],
+ ['Desconectar antes de aprobar','En Faro, con la agenda vacía, activa los avisos y la vigilancia de carga. Guarda este paso. Pide :paso 1 sin cable, conecta y repite. Desconecta antes de aprobar. La propuesta debe seguir pendiente sin escribir el archivo.',':carga Crea el archivo prueba.txt con el texto Listo'],
+ ['Avisos y privacidad','Deja Faro pendiente. En otros dos proyectos, activa los avisos en Android y archivos. Programa un recordatorio en cada uno. Comprueba que solo se muestran código, número y tipo de evento. Retirar uno no debe borrar el otro.',':aviso Revisar resultado | en 1 minuto'],
+ ['Reinicio y recuperación','Vuelve a Faro. Cierra DEM con exit y abre una nueva sesión. Comprueba que el paso sigue pendiente si no ha vencido. Conecta el teléfono y aprueba. Verifica una sola escritura y un único aviso de cierre.',':tareas'],
+ ['Dictado editable','Escribe parte de un mensaje y usa + → Android y archivos → Dictar en el chat. Dicta, corrige y cambia de proyecto. Al volver debe quedar un borrador sin enviar. Cancela un segundo dictado.',''],
+ ['Voz y vibración','Escucha el resumen, detén la lectura y comprueba que no se leen notas. En Avisos de DOT activa y prueba la vibración con el equipo en silencio y con el sonido normal.',':leer-agenda'],
+ ['Sin conexión','Con un proveedor configurado, desconecta internet y envía una pregunta que lo requiera. Registra el fallo. Crea una tarea local, recupera la red y retoma explícitamente el objetivo anterior desde la memoria.',':tarea Revisar sin conexión'],
+ ['Archivo de ida y vuelta','Importa un texto UTF-8 y guárdalo en docs/nota.txt. Intenta importar otro con el mismo nombre y cancela. Usa :exportar y compara nombre, tamaño y contenido de la copia.',':importar'],
+ ['Dos fondos independientes','Pon un fondo en el chat. Previsualiza otra foto para el teléfono y cancela. Verifica ambas superficies. Si deseas probar la aplicación, conserva una copia del fondo anterior y confirma una sola vez.',':fondo-telefono'],
+ ['Foto elegida','Usa + → Android y archivos → Foto para un informe. Elige una foto de prueba, añade un título y guarda. Abre el HTML exportado sin conexión. Repite y cancela antes de guardar.',''],
+ ['Reposo y consumo','Activa la vigilancia de carga. Programa un aviso, apaga la pantalla y anota la hora de entrega. Repite con la vigilancia apagada. Comprueba el estado después de cerrar Termux y volver a abrirlo. Desactiva las opciones al terminar.',':android']
+];
+const $=x=>document.getElementById(x);
+function node(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n}
+function field(box,label,sample){
+ const l=node('label',label),input=node('input');input.placeholder=sample;input.maxLength=300;
+ l.append(input);box.append(l);return input;
+}
+const inputs=[
+ ['Teléfono y Android','Modelo · versión'],['Termux','Origen y versión'],['Complemento y clientes','Origen y versiones'],['Fecha y condiciones','Pantalla · ahorro de batería'],
+ ['Sin vigilancia','Minutos · inicio % · fin %'],['Con vigilancia','Minutos · inicio % · fin %'],['Avisos esperados y recibidos','Total · retrasos · duplicados'],['Tareas completadas','Total · errores · reintentos']
+].map(([key,hint],i)=>[key,field($(i<4?'device':'cost'),key,hint)]);
+const rows=tests.map(([title,desc,cmd],index)=>{
+ const card=node('article');card.append(node('span',String(index+1).padStart(2,'0')+' / 12'),node('h3',title),node('p',desc));card.firstChild.className='badge';
+ if(cmd)card.append(node('code',cmd));
+ const pair=node('div');pair.className='pair';const label=node('label','Resultado'),select=node('select');
+ for(const value of ['Pendiente','Pasó','Falló','Bloqueada'])select.add(new Option(value,value));
+ label.append(select);pair.append(label);const detail=field(pair,'Evidencia observada','Hora, resultado o bloqueo');
+ card.append(pair);$('cases').append(card);
+ select.onchange=()=>{card.dataset.state=select.value;update()};
+ return {title,select,detail};
+});
+function update(){
+ const count=s=>rows.filter(r=>r.select.value===s).length;
+ const checked=rows.length-count('Pendiente');
+ $('summary').textContent=checked+' de 12 revisadas · '+count('Pasó')+' correctas · '+count('Falló')+' fallidas · '+count('Bloqueada')+' bloqueadas';
+ $('progress').value=checked;
+}
+update();
+$('export').onclick=()=>{
+ const data={version:'2.0.0',fecha:new Date().toISOString(),equipo:Object.fromEntries(inputs.map(([k,x])=>[k,x.value])),
+ casos:rows.map(r=>({prueba:r.title,estado:r.select.value,evidencia:r.detail.value})),notas:$('notes').value};
+ const a=node('a');a.download='DEM-Android-'+data.fecha.replace(/[:.]/g,'-')+'.json';
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);
+};
+</script>
+</body>
+</html>

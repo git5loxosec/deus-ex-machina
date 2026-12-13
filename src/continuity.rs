@@ -19,6 +19,11 @@ pub enum Need {
 
 #[derive(Debug)]
 pub enum Local {
+    Thanks,
+    Status,
+    Files,
+    Create(String, String),
+    OneColor(bool, String),
     Ask(Need),
     Cancel,
     Decision(String),
@@ -45,7 +50,7 @@ pub fn forbid(n: &str) -> bool {
 fn explicit_ui(n: &str) -> bool {
     intent::self_ref(n)||has(n,"la ui|del ui|el ui|la interfaz|del chat|este chat|de la app de dem|tu tema|tu paleta|ui de dem|interfaz de usuario|de tu chat|de este chat|de la conversacion|tu aspecto|del studio|de studio|the ui|your ui|de la aplicacion de dem")
 }
-fn project(n: &str) -> bool {
+pub(crate) fn project(n: &str) -> bool {
     intent::project_ref(n)||has(n,"mis archivos|app de mi|para una pagina|de la app|en la app|de esta app|del sitio|pagina web|landing|del juego|de mi pagina|css|html|archivo|web del cliente|de mi tienda|sitio web|del cliente|nuestro proyecto")
 }
 fn excluded(n: &str) -> bool {
@@ -76,7 +81,7 @@ fn shade(word: &str) -> Option<String> {
     Some(v.into())
 }
 // En una respuesta corta, una frase desconocida no se ejecuta parcialmente.
-fn colors(text: &str, reply: bool) -> Option<Vec<String>> {
+pub(crate) fn colors(text: &str, reply: bool) -> Option<Vec<String>> {
     let n = normalize(text);
     let words: Vec<_> = n.split_whitespace().collect();
     let mut out = vec![];
@@ -115,6 +120,16 @@ fn colors(text: &str, reply: bool) -> Option<Vec<String>> {
                         | "quiero"
                         | "sea"
                         | "sean"
+                        | "fuesen"
+                        | "fuera"
+                        | "fueran"
+                        | "quisiera"
+                        | "encantaria"
+                        | "gustan"
+                        | "hazlo"
+                        | "hazla"
+                        | "ponlo"
+                        | "ponla"
                         | "por"
                         | "favor"
                         | "porfa"
@@ -254,6 +269,9 @@ pub fn standalone(id: &str, q: &str) -> Option<Intent> {
         }
         return None;
     }
+    if let Some(action) = crate::resolution::local(id, q) {
+        return Some(action);
+    }
     if let Some(action) = crate::journal::local(q).or_else(|| crate::portrait::direct(q)) {
         return Some(Intent::Local(action));
     }
@@ -264,6 +282,9 @@ pub fn standalone(id: &str, q: &str) -> Option<Intent> {
     if !project(&n)&&!forbid(&n)&&has(&n,"invierte los colores de la ui|intercambia los colores de la interfaz|invierte la paleta|intercambia los colores de la ui"){
         return Some(Intent::Local(Local::Swap))
     }
+    paint(id, q)
+}
+pub(crate) fn paint(id: &str, q: &str) -> Option<Intent> {
     let (need, values) = request(id, q)?;
     if values.is_empty() {
         return Some(Intent::Local(Local::Ask(need)));
@@ -271,7 +292,7 @@ pub fn standalone(id: &str, q: &str) -> Option<Intent> {
     fill(&need, &values).or(Some(Intent::Studio))
 }
 
-fn previous(mem: &Memory, before: Option<&str>) -> Result<Option<Run>> {
+pub(crate) fn previous(mem: &Memory, before: Option<&str>) -> Result<Option<Run>> {
     use rusqlite::OptionalExtension;
     let db = mem.db()?;
     // Una consulta sobre recuerdos o una nota no contesta la pregunta.
@@ -336,7 +357,7 @@ fn link(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<
     if forbid(&n) && !(waiting && n.trim() == "no se") {
         return Ok(None);
     }
-    let palette = prior.ui_focus.as_deref() == Some("palette");
+    let palette = prior.touched("palette");
     if palette
         && matches!(
             n.trim(),
@@ -447,6 +468,9 @@ pub fn resolve(
         return Ok((action, None));
     }
     if infer {
+        if let Some((action, prior)) = crate::resolution::follow(id, q, mem, before)? {
+            return Ok((action, Some(prior)));
+        }
         if let Some((next, parent)) = link(id, q, mem, before)? {
             return Ok((next, Some(parent)));
         }
@@ -472,6 +496,25 @@ pub async fn handle(
     r.provider = "Local".into();
     r.goal = "Memoria del proyecto".into();
     match action {
+        Local::Thanks => {
+            r.goal = "Conversación".into();
+            r.reply = "De nada. Aquí sigo.".into();
+        }
+        Local::Status | Local::Create(..) => anyhow::bail!("Falta resolver la operación local."),
+        Local::Files => {
+            let files = crate::projects::files(&m.dir)?;
+            r.goal = "Archivos del proyecto".into();
+            r.reply = format!(
+                "{} archivos en el proyecto.\n{}",
+                files.len(),
+                files
+                    .iter()
+                    .take(60)
+                    .map(|f| format!("• {} · {} B", f.path, f.size))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+        }
         Local::Portrait(tone) => crate::portrait::draw(r, tone),
         Local::Clarify => {
             r.evidence = "Falta una respuesta".into();
@@ -531,17 +574,19 @@ pub async fn handle(
                 hits.join("\n\n")
             }
         }
-        Local::Swap => {
+        change @ (Local::Swap | Local::OneColor(..)) => {
             let ui = live.context(id, &r.client)?;
             let c = &ui["apariencia"]["colors"];
             let (Some(a), Some(b)) = (c["accent"].as_str(), c["secondary"].as_str()) else {
                 anyhow::bail!("Todavía no hay una paleta con dos colores.")
             };
-            let ops = [Op::Palette {
-                primary: b.into(),
-                secondary: a.into(),
-            }];
-            r.goal = "Intercambiar los colores".into();
+            let (primary, secondary, goal) = match change {
+                Local::OneColor(true, c) => (a.into(), c, "Cambiar el color secundario"),
+                Local::OneColor(false, c) => (c, b.into(), "Cambiar el color principal"),
+                _ => (b.into(), a.into(), "Intercambiar los colores"),
+            };
+            let ops = [Op::Palette { primary, secondary }];
+            r.goal = goal.into();
             r.objective.destination = STUDIO.into();
             let msg = live
                 .apply(id, &r.client, ui["revision"].as_u64(), &ops)

@@ -4,6 +4,20 @@
 
 El ejecutable Rust contiene la interfaz base y sirve Studio en el equipo local. La terminal y la web comparten la misma lógica de tareas. El navegador dibuja las escenas, conserva el estado de los controles y obtiene medidas de lo que se ve. Las llamadas a modelos se hacen desde el núcleo.
 
+## Agenda por proyecto
+
+`src/agenda.rs` interpreta operaciones de proyecto y órdenes de tareas antes de consultar a un modelo. Cada proyecto guarda su propio plan en la tabla `prefs` de SQLite. Las transiciones se escriben en la misma transacción que el turno y su índice. Las propuestas se vinculan a la tarea por número y conservan el mecanismo de aprobación existente. Los resúmenes enviados al proveedor solo contienen contexto del proyecto activo.
+
+`GET /api/agenda?current=ID` devuelve el progreso de cada proyecto, los avisos, el siguiente vencimiento y las tareas del proyecto seleccionado. `studio/agenda.js` solicita el resumen sin detalles durante las actualizaciones periódicas y pide la lista completa al abrir el plan. Muestra estos datos en el selector y actualiza el aviso al vencer el plazo o recuperar la visibilidad. Las lecturas de cartera se apartan del hilo asíncrono del servidor. Las órdenes del plan se envían por la misma ruta de chat que las demás peticiones.
+
+## Continuidad y comprobación
+
+`src/resolution.rs` resuelve respuestas breves y combinaciones de órdenes locales. `src/continuity.rs` mantiene la relación entre aclaraciones y turnos anteriores. `studio/progress.js` muestra acciones relacionadas con el resultado y separa los borradores por proyecto en memoria de la página.
+
+La construcción del contexto de agenda incluye la tarea activa incluso cuando queda fuera del resumen de cinco pendientes. Los avisos nuevos llevan un indicador de tipo, con valor predeterminado para datos antiguos.
+
+`src/review.rs` compara las lecturas de una ejecución, descarta repeticiones y conserva las observaciones nuevas. Para las escrituras asistidas registra qué archivo necesita comprobación e invalida la evidencia cuando vuelve a cambiar. Al finalizar contrasta las huellas SHA-256 de las revisiones con el contenido actual. El navegador aporta por separado las medidas visuales de Studio.
+
 ## Recorrido de una petición
 
 ```mermaid
@@ -31,6 +45,7 @@ El diagrama resume las rutas principales. Una operación local también puede re
 
 | Capa | Código de entrada | Qué conviene revisar |
 | --- | --- | --- |
+| Android | [android.rs](../src/android.rs), [android.js](../studio/android.js) | Adaptador local de clientes fijos, lecturas breves de batería, opciones por proyecto, avisos de DOT y acciones revisables en Studio |
 | Sesión | [main.rs](../src/main.rs), [web_server.rs](../src/web_server.rs) | CLI, apertura de pestaña, solicitudes, aprobaciones y acceso local |
 | Tareas | [presence.rs](../src/presence.rs), [mission.rs](../src/mission.rs) | Turno activo, objetivo, correcciones, evidencia, interrupción y resultado |
 | Lenguaje | [intent.rs](../src/intent.rs), [dialogue.rs](../src/dialogue.rs), [continuity.rs](../src/continuity.rs) | Peticiones directas, seguimiento de cambios, aclaraciones y destino |
@@ -75,6 +90,7 @@ Los [ensayos de componentes](../tests/components.py) y [objetivos](../tests/obje
 | `~/.config/dem/config.toml` | Proveedores y preferencias. La raíz puede cambiar con `XDG_CONFIG_HOME`. |
 | `~/dem-workspace/projects/<id>` | Código del proyecto. `DEM_WORKSPACE` modifica la raíz del espacio de trabajo. |
 | `.presence/memory.db` en el proyecto | Turnos, estado e índices de la conversación |
+| `.presence/android.json` en cada proyecto configurado | Opciones de avisos, vigilancia y vibración. Los eventos y el último estado de energía usan las preferencias privadas de SQLite. |
 | `.versions` en el proyecto | Revisiones de los archivos |
 | `projects/dem-studio` | Fuentes de la interfaz editable |
 | `projects/dem-core` | Copia editable del ejecutable y de su interfaz integrada |

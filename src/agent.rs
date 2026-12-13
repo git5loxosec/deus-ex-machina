@@ -140,7 +140,8 @@ fn file_matches(dir: &Path, query: &str) -> Result<String> {
     let mut budget = 24 * 1024 * 1024;
     let mut results = vec![];
     let mut paths = fsx::files(dir)?;
-    paths.sort_by_key(|e| !e.path.to_lowercase().contains(&query.to_lowercase()));
+    let needle = query.to_lowercase();
+    paths.sort_by_key(|e| !e.path.to_lowercase().contains(&needle));
     for f in paths {
         if f.size > budget {
             continue;
@@ -148,7 +149,7 @@ fn file_matches(dir: &Path, query: &str) -> Result<String> {
         budget -= f.size;
         if let Ok(content) = fsx::read_text(dir, &f.path) {
             for (i, line) in content.lines().enumerate() {
-                if line.to_lowercase().contains(&query.to_lowercase()) {
+                if line.to_lowercase().contains(&needle) {
                     results.push(format!("{}:{} {}", f.path, i + 1, clip(line.trim(), 160)));
                     if results.len() >= 36 {
                         return Ok(results.join("\n"));
@@ -203,7 +204,7 @@ fn inspect(a: &Action, dir: &Path) -> Result<(&'static str, String, String)> {
         Action::Search { text } => Ok(("search", text.clone(), file_matches(dir, text)?)),
         Action::Check { path, contains } => {
             ensure!(
-                !contains.is_empty() && fsx::read_text(dir, path)?.contains(contains),
+                !contains.trim().is_empty() && fsx::read_text(dir, path)?.contains(contains),
                 "No se encontró la cadena esperada en {path}"
             );
             Ok((
@@ -337,10 +338,12 @@ pub fn prepare(m: &Memory, r: &mut Run, p: Plan) -> Result<Option<Proposal>> {
             Batch::Files(changes)
         }
         _ => {
+            let mut observed = Vec::with_capacity(p.actions.len());
             for a in &p.actions {
                 let (tool, label, out) = inspect(a, &m.dir)?;
-                r.steps.push(step(tool, &label, "done", &clip(&out, 12000)));
+                observed.push(step(tool, &label, "done", &clip(&out, 12000)));
             }
+            r.steps.extend(observed);
             return Ok(None);
         }
     };
@@ -382,7 +385,7 @@ async fn drain(
     }
     Ok(s)
 }
-struct ProcessGroup(i32);
+pub(crate) struct ProcessGroup(pub(crate) i32);
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
         // El hijo ha creado su propio grupo. Cancelar también termina tuberías y procesos hijos.
@@ -477,7 +480,16 @@ pub async fn execute(m: &Memory, r: &mut Run, p: Proposal) -> Result<()> {
     match p.batch {
         Batch::Files(changes) => {
             let dir = m.dir.clone();
-            let v = tokio::task::spawn_blocking(move || fsx::apply(&dir, &changes)).await??;
+            let (v, proof) = tokio::task::spawn_blocking(move || -> Result<_> {
+                let v = fsx::apply(&dir, &changes)?;
+                let proof = changes
+                    .into_iter()
+                    .map(|(name, text, _)| (name, fsx::revision(text.as_deref())))
+                    .collect::<Vec<_>>();
+                Ok((v, proof))
+            })
+            .await??;
+            r.revisions.extend(proof);
             r.version = Some(v);
             for s in r.steps.iter_mut().skip(r.pending_at) {
                 s.state = "done".into();

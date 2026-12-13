@@ -4,7 +4,7 @@
 
 [![Visitas al repositorio](https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg)](https://hits.dwyl.com/git5loxosec/deus-ex-machina)
 
-**[Descargar v2.0.0 para Termux](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
+**[Descargar v2.0.0 original para Termux](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
 
 DEM es un entorno local para trabajar con código y proyectos desde Android con Termux o desde Linux. Un núcleo Rust coordina la terminal, el historial de trabajo y Studio, una interfaz web diseñada primero para pantallas móviles y adaptable a tabletas y escritorio.
 
@@ -16,6 +16,7 @@ El proyecto llama **presencia** a la capacidad de mantener un objetivo entre ses
 | --- | --- |
 | **Terminal y proyectos** | Inspeccionar archivos, revisar propuestas de código y ejecutar comandos con los permisos del proceso. |
 | **Studio web** | Crear o modificar componentes, estilos y módulos de la interfaz. Probar los cambios y volver a una revisión anterior si hace falta. |
+| **Agenda de proyectos** | Organizar pasos, dependencias, bloqueos y recordatorios por proyecto. Revisar el resultado antes de marcar un paso como completado. |
 | **Memoria local** | Consultar conversaciones, notas, decisiones y tareas pendientes por proyecto. |
 | **Laboratorio** | Probar cambios en copias de trabajo, incluido el núcleo Rust, antes de activar una versión candidata. |
 | **Protección y recuperación** | Interrumpir tareas gestionadas, suspender accesos de Studio y recuperar la interfaz integrada. |
@@ -23,6 +24,8 @@ El proyecto llama **presencia** a la capacidad de mantener un objetivo entre ses
 ## Instalar
 
 ### Android ARM64 · Termux
+
+**Nota sobre la descarga:** el ZIP de la publicación original no incluye Termux:API. La integración Android está en el código de esta rama. Si necesitas la integración antes de que se publique el instalador actualizado, compila desde el código fuente siguiendo el [manual](docs/GUIA.md#instalación-y-actualización).
 
 1. Descarga [`DEM-v2.0.0-Termux.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip) y **extrae** el ZIP. El paquete incluye el ejecutable precompilado.
 2. Si Termux no puede abrir Descargas, ejecuta `termux-setup-storage` y concede el acceso cuando Android lo solicite.
@@ -44,6 +47,12 @@ cd deus-ex-machina
 bash install.sh --build
 "$HOME/.local/bin/dem" --open
 ```
+
+## Integración con Android
+
+Esta compilación incorpora Termux:API para consultar batería y carga y, tras activar las opciones del proyecto, enviar avisos o vibración. También puede usar dictado y síntesis de voz con los permisos del dispositivo. Instala el complemento Android compatible con tu instalación de Termux y ejecuta `pkg install termux-api` en Bash. Dentro de DEM, abre `:android` o **Studio → + → Android y archivos** para comprobar qué funciones están disponibles. Los avisos requieren que DEM siga ejecutándose; Android puede suspenderlo en reposo.
+
+- [Agenda DOT](docs/DOT.md) · [Guía de Android y pruebas en el teléfono](docs/PLAN-ANDROID.md).
 
 ## Cómo funciona
 

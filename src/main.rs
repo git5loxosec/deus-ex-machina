@@ -1,4 +1,6 @@
+mod agenda;
 mod agent;
+mod android;
 mod api_manager;
 mod archive;
 mod catalog;
@@ -18,6 +20,8 @@ mod objective;
 mod portrait;
 mod presence;
 mod projects;
+mod resolution;
+mod review;
 mod router;
 mod safety;
 mod snapshot;
@@ -66,7 +70,10 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
+const HELP:&str=":android · :bateria · :carga tarea · :android avisos si · :android apagar
+:agenda  ·  :tareas  ·  :aviso tarea en 10 minutos  ·  :tarea título | alta | mañana  ·  :plan objetivo | paso 1 | paso 2
+:paso [n]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
+:projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
 :respaldo-memoria  ·  :restaurar-memoria ID
 :contexto  ·  :recordar tema  ·  :remember texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
@@ -139,6 +146,38 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
+    if android::cli(app, id, line).await? {
+        return Ok(());
+    }
+    if let Some(nav) = agenda::navigate(&app.store, line)? {
+        match nav {
+            agenda::Navigation::List => println!("{}", agenda::list(&app.store)?),
+            agenda::Navigation::Create(name) => {
+                *id = app.store.create(&name)?.id;
+                println!("Proyecto creado · {id}");
+            }
+            agenda::Navigation::Open(target) => {
+                *id = target;
+                println!("Proyecto · {id}");
+                let m = app.mem(id)?;
+                let db = m.db()?;
+                println!(
+                    "{}\n{}",
+                    agenda::read(&db)?.summary(&db)?,
+                    journal::overview(&m)?
+                );
+            }
+        }
+        return Ok(());
+    }
+    let routed = agenda::in_project(&app.store, line)?;
+    let line = if let Some((target, task)) = &routed {
+        id.clone_from(target);
+        println!("Proyecto · {id}");
+        task.as_str()
+    } else {
+        line
+    };
     let line = match cmd {
         ":improve" if !arg.is_empty() => {
             *id = source::open(&app.store)?.id;
@@ -150,7 +189,14 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         }
         _ => line,
     };
-    let route = crate::intent::classify(id, line);
+    let route = crate::intent::classify(
+        id,
+        if agenda::recognized(line) {
+            ":tareas"
+        } else {
+            line
+        },
+    );
     if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
         *id = projects::STUDIO.into();
         println!("Destino · DEM Studio");
@@ -232,6 +278,7 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":clear" => {
             ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar las notas, el historial y el directorio guardado.");
             let _g = m.writable()?;
+            app.android.disable(&m).await?;
             m.clear()?;
             println!("Memoria vaciada.");
         }
@@ -320,12 +367,17 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
                 },
                 _ => Request::Query(line.into()),
             };
-            let mut task = app.start(id, req)?;
+            let mut task = app.start(id, req).await?;
             let run = tokio::select! {
                 res=&mut task=>res??,
                 _=tokio::signal::ctrl_c()=>{let _=app.stop(id);task.await??}
             };
             print_run(&run);
+            if !interactive && (run.task_id.is_some() || run.agenda_change.is_some()) {
+                if let Err(e) = app.android.reconcile(&m, false).await {
+                    eprintln!("Avisos · {e}");
+                }
+            }
             if run.status == "failed" {
                 bail!("Tarea incompleta")
             }
@@ -363,6 +415,7 @@ async fn main() -> Result<()> {
         conf.agent.active_profile,
         app.store.dir(&id)?.display()
     );
+    android::Device::monitor(&app);
     if !args.no_web {
         let link = web_server::start(
             app.clone(),
@@ -392,6 +445,22 @@ async fn main() -> Result<()> {
     }
     if defense::status(&app.store.root)?.paused() {
         println!("{}", defense::PAUSED);
+    }
+    if defense::status(&app.store.root)?.allow().is_ok() {
+        if let Ok(summary) = agenda::portfolio(&app.store, &id) {
+            if let Some(rows) = summary["projects"].as_array() {
+                for item in rows
+                    .iter()
+                    .filter(|v| v["attention"].as_u64().unwrap_or_default() > 0)
+                {
+                    println!(
+                        "Agenda · {} · {} · usa :agenda",
+                        item["name"].as_str().unwrap_or_default(),
+                        item["alert"].as_str().unwrap_or_default()
+                    );
+                }
+            }
+        }
     }
     println!(":help muestra los comandos. Usa exit para salir.");
     loop {

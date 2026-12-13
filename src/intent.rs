@@ -199,7 +199,7 @@ pub(crate) fn target(n: &str) -> Option<&'static str> {
     )
 }
 // Conserva las comillas, negaciones y los valores durante la segmentación.
-fn clauses(q: &str) -> Vec<String> {
+pub(crate) fn clauses(q: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut line = String::new();
     let mut closing = None;
@@ -273,6 +273,9 @@ fn clauses(q: &str) -> Vec<String> {
     parts
 }
 pub fn classify(id: &str, q: &str) -> Intent {
+    if crate::agenda::recognized(q) {
+        return Intent::Local(crate::continuity::Local::Overview);
+    }
     if let Some(i) = crate::continuity::standalone(id, q) {
         return i;
     }
@@ -913,17 +916,48 @@ Si el usuario pide cambios de la página que está construyendo, trabaja sobre l
 // Selección local de entradas y símbolos. No se envían carpetas de dependencias ni datos binarios.
 pub fn map(dir: &Path, query: &str) -> Result<Value> {
     let words = normalize(query);
-    let terms: Vec<_> = words
-        .split_whitespace()
-        .filter(|s| s.len() > 3)
-        .take(22)
-        .collect();
+    let terms = search_terms(&words);
     crate::catalog::map(dir, &terms)
 }
-
+fn search_terms(words: &str) -> Vec<&str> {
+    words
+        .split_whitespace()
+        .filter(|s| {
+            s.len() > 3
+                && !matches!(
+                    *s,
+                    "para"
+                        | "este"
+                        | "esta"
+                        | "como"
+                        | "puedes"
+                        | "necesito"
+                        | "quiero"
+                        | "favor"
+                        | "desde"
+                        | "sobre"
+                        | "donde"
+                        | "solo"
+                )
+        })
+        .take(22)
+        .collect()
+}
+pub fn inventory(dir: &Path, query: &str) -> Result<(Value, Vec<String>)> {
+    let files = projects::files(dir)?;
+    let words = normalize(query);
+    let terms = search_terms(&words);
+    let map = crate::catalog::from_files(dir, &terms, &files)?;
+    let paths = files
+        .into_iter()
+        .take(130)
+        .map(|f| crate::memory::clean(&f.path))
+        .collect();
+    Ok((map, paths))
+}
 // Un seguimiento breve solo puede cambiar el aspecto del último objeto verificado del proyecto.
-pub fn focus(ops: &[Op]) -> Option<String> {
-    ops.iter().rev().find_map(|op| match op {
+pub fn focus(op: &Op) -> Option<String> {
+    match op {
         Op::Style { target, .. } | Op::Decorate { target, .. } | Op::Text { target, .. } => {
             Some(target.clone())
         }
@@ -932,7 +966,7 @@ pub fn focus(ops: &[Op]) -> Option<String> {
         Op::Theme { .. } => Some("accent".into()),
         Op::Palette { .. } => Some("palette".into()),
         _ => None,
-    })
+    }
 }
 pub fn follow(
     id: &str,
@@ -974,12 +1008,7 @@ pub fn follow(
     if target(&n).is_some() {
         return Ok(single(id, &format!("cambia {q}")));
     }
-    let Some(previous) = mem
-        .history(20, before)?
-        .into_iter()
-        .rev()
-        .find(|r| !crate::mission::passive(&r.prompt))
-        .filter(|r| r.status == "done")
+    let Some(previous) = crate::continuity::previous(mem, before)?.filter(|r| r.status == "done")
     else {
         return Ok(intent);
     };
@@ -1018,7 +1047,8 @@ pub fn follow(
                 intent = Intent::Direct(ops)
             }
         }
-    } else if let Some(c) = named_color(&n) {
+    } else if !matches!(target, "palette" | "chat_glass") && named_color(&n).is_some() {
+        let c = named_color(&n).unwrap_or_default();
         if target == "accent" {
             return Ok(Intent::Direct(vec![accent(&c)]));
         }

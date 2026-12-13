@@ -7,14 +7,14 @@ Después pega el bloque completo en Bash, dentro de Termux.
 
 (
   set -e
-  z=$(find -L /sdcard/Download -maxdepth 2 -type f -iname 'DEM-v2.0.0-Termux*.zip' -print -quit)
-  if [ -z "$z" ]; then
-    echo "Falta DEM-v2.0.0-Termux.zip en Descargas"
-    exit 1
-  fi
-  d=$(mktemp -d "$HOME/dem-v200.XXXXXX")
-  unzip -q "$z" -d "$d"
-  bash "$d/abrir.sh"
+  zip=""
+  for f in /sdcard/Download/DEM-v2.0.0-Termux*.zip; do
+    if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
+  done
+  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux en Descargas"; exit 1; }
+  dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
+  unzip -q "$zip" -d "$dir"
+  bash "$dir/abrir.sh"
 )
 
 Si ya extrajiste el ZIP en una carpeta dentro de tu directorio privado
@@ -39,3 +39,11 @@ La bienvenida muestra Deus Ex Machina - Autonomous Cognitive Presence.
 Para comprobar los autorretratos, usa :retrato o solicita un retrato en
 Presencia. Desde el chat puedes ampliar la imagen y guardarla como PNG.
 El ZIP de pruebas opcional se llama DEM-v2.0.0-Pruebas.zip.
+
+Android y DOT · Integración opcional
+Dentro de DEM escribe :android y después :bateria.
+Si faltan clientes, en Bash instala pkg install termux-api y comprueba que
+el complemento Termux:API sea compatible con tu instalación de Termux.
+En Studio abre + → Android y archivos. Elige los avisos por proyecto.
+Para registrar las pruebas en el teléfono abre ANDROID.html en el kit.
+Consulta docs/PLAN-ANDROID.md para los pasos y límites de esta entrega.

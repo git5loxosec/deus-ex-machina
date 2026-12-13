@@ -232,18 +232,18 @@ window.Universe=(()=>{
  window.addEventListener('resize',()=>{clearTimeout(resizeWait);resizeWait=setTimeout(refresh,125)});
  document.addEventListener('visibilitychange',refresh);
  reduceFX.addEventListener?.('change',refresh);
- async function convert(file){
+ async function convert(file,max=2450000){
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>24*1024*1024)throw Error('Elige una foto JPG, PNG o WebP de hasta 24 MB.');
     const url=URL.createObjectURL(file);
     try{
        const img=await loadImage(url),c=el('canvas');
-       const scale=Math.min(1,2048/Math.max(img.naturalWidth,img.naturalHeight));
+       const scale=Math.min(1,(max<1000000?1024:2048)/Math.max(img.naturalWidth,img.naturalHeight));
        c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));
        const g=c.getContext('2d');g.fillStyle='#10101b';g.fillRect(0,0,c.width,c.height);
        g.drawImage(img,0,0,c.width,c.height);
        for(const quality of [.88,.72,.52]){
           const jpeg=c.toDataURL('image/jpeg',quality);
-          if(jpeg.length<2450000)return jpeg;
+          if(jpeg.length<max)return jpeg;
        }
        throw Error('Elige una imagen más pequeña.');
     }finally{URL.revokeObjectURL(url)}
@@ -261,5 +261,5 @@ window.Universe=(()=>{
    };
    sheet('Elige la foto para el fondo',upload,el('p','Se guarda en este dispositivo.'));
  }
- return Object.freeze({apply,choose});
+ return Object.freeze({apply,choose,convert,currentPhoto:()=>current?.scene?.wallpaper===photoKey?photoKey:null});
 })();

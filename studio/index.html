@@ -11,6 +11,9 @@
 <script src="release.js" defer></script>
 <script src="history.js" defer></script>
 <script src="studio.js" defer></script>
+<script src="agenda.js" defer></script>
+<script src="android.js" defer></script>
+<script src="progress.js" defer></script>
 <script src="portrait.js" defer></script>
 <script src="lab.js" defer></script>
 <script src="universe.js" defer></script>
@@ -48,6 +51,7 @@
       </div>
     </div>
     <div class="column dock">
+      <button id="agendaNotice" aria-live="polite" hidden></button>
       <div class="widgets" data-zone="presence"></div><div id="extensions"></div><div id="shortcutBar" hidden></div><div class="composer">
         <div id="attachment" hidden><i data-i="pick"></i><span></span><button aria-label="Quitar selección" id="unpick"><i data-i="x"></i></button></div>
         <textarea rows="1" maxlength="16000" id="prompt" aria-label="Tarea para DEM" placeholder="Escribe una tarea para DEM…"></textarea>

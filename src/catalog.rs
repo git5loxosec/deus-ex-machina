@@ -56,8 +56,10 @@ fn symbols(src: &str) -> Vec<String> {
 }
 pub fn map(dir: &Path, terms: &[&str]) -> Result<Value> {
     let files = projects::files(dir)?;
-    let m = Memory::open(dir.to_path_buf())?;
-    let mut conn = m.db()?;
+    from_files(dir, terms, &files)
+}
+pub fn from_files(dir: &Path, terms: &[&str], files: &[projects::Entry]) -> Result<Value> {
+    let (_, mut conn) = Memory::connect(dir.to_path_buf())?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS symbols(path TEXT PRIMARY KEY,stamp TEXT NOT NULL,lines INTEGER NOT NULL, names TEXT NOT NULL)")?;
     let mut cache = BTreeMap::new();
     {
@@ -81,7 +83,7 @@ pub fn map(dir: &Path, terms: &[&str]) -> Result<Value> {
     let mut ranked = Vec::new();
     let mut candidates = Vec::new();
     let mut paths = HashSet::new();
-    for f in &files {
+    for f in files {
         let path = &f.path;
         if !matches!(
             path.rsplit('.').next().unwrap_or(""),

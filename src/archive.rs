@@ -26,6 +26,9 @@ enum Record {
     Note {
         text: String,
     },
+    Agenda {
+        board: crate::agenda::Board,
+    },
     Turn {
         run: Box<Run>,
     },
@@ -73,6 +76,7 @@ fn history(r: Run) -> Run {
         decision: r.decision.map(|s| clean(&s)),
         origin: r.origin.map(|s| clean(&s)),
         resume_id: r.resume_id,
+        task_id: r.task_id,
         need: r.need,
         portrait: r.portrait,
         ui_focus: r.ui_focus,
@@ -126,6 +130,11 @@ pub fn backup(m: &Memory, id: &str) -> Result<(String, PathBuf)> {
             count += 1
         }
         let db = m.db()?;
+        let board = crate::agenda::read(&db)?;
+        if !board.empty() {
+            push(&mut w, &mut hash, Record::Agenda { board })?;
+            count += 1;
+        }
         let mut stmt = db.prepare("SELECT data FROM runs ORDER BY seq")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
@@ -164,7 +173,7 @@ pub fn restore(m: &Memory, id: &str, key: &str) -> Result<usize> {
     let mut db = m.db()?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let empty:bool=tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM runs) AND NOT EXISTS(SELECT 1 FROM pins) AND NOT EXISTS(SELECT 1 FROM routines)",[],|r|r.get(0))?;
-    ensure!(empty,"El proyecto ya tiene memoria. Para conservarla, abre el respaldo en otro espacio de trabajo vacío con el mismo identificador de proyecto.");
+    ensure!(empty && crate::agenda::read(&tx)?.empty(),"El proyecto ya tiene memoria. Para conservarla, abre el respaldo en otro espacio de trabajo vacío con el mismo identificador de proyecto.");
     let mut hash = Sha256::new();
     let mut count = 0usize;
     let mut line = Vec::new();
@@ -183,6 +192,12 @@ pub fn restore(m: &Memory, id: &str, key: &str) -> Result<usize> {
             Record::Header {
                 format: 1, project, ..
             } if !header && project == id => header = true,
+            Record::Agenda { board }
+                if header && !board.empty() && crate::agenda::read(&tx)?.empty() =>
+            {
+                board.store(&tx)?;
+                count += 1;
+            }
             Record::Note { text } if header => {
                 ensure!(
                     notes < 16

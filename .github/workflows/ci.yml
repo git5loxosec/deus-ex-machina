@@ -40,8 +40,14 @@ jobs:
           for suite in commands contracts workflow defense; do
             python3 "tests/$suite.py"
           done
+          python3 tests/android.py --cli
+          python3 scripts/bench-agenda.py "$DEM_TEST_BIN"
+          python3 scripts/probar_reinicio.py "$DEM_TEST_BIN"
+          python3 scripts/probar_plan_android.py "$DEM_TEST_BIN"
+          python3 scripts/probar_paquete.py
           python3 scripts/empaquetar.py --sin-android
-          python3 dist/DEM-v*-Pruebas.zip --dem "$DEM_TEST_BIN" --salida dist
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          python3 "dist/DEM-v$version-Pruebas.zip" --dem "$DEM_TEST_BIN" --salida dist
 
   web:
     name: Studio · ${{ matrix.motor }}

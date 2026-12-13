@@ -26,10 +26,11 @@ textarea{display:block;width:100%;margin:6px 0 12px;resize:vertical}#filters{dis
 <p>Un rechazo esperado cuenta como éxito cuando protege los datos. Marca «Bloqueada» si falta un dispositivo o un proveedor. Los casos J y algunos de K pueden consumir cuota o descargar dependencias. Evita incluir claves y enlaces privados en las notas.</p>
 <p>La ruta completa añade los casos avanzados en orden. Si ya completaste la selección esencial, repite los pasos previos del grupo para reproducir el estado necesario.</p>
 </div></details>
-<details class="panel" id="automaticas"><summary>51 pruebas automáticas</summary><div class="content"><p>Desde Bash, con DEM v2.0.0 instalado. Se crean carpetas temporales sin usar tu configuración de proveedores. Instala Python si hace falta y elige una de las dos formas de ejecución.</p><div id="commands"></div><p>Importa el archivo DEM-resultados-…json generado en Descargas para ver los resultados aquí. El recuento automático es independiente del manual.</p>
+<p><a href="ANDROID.html" style="color:#91dfc5">Abrir las 12 comprobaciones de Android</a> · Energía, avisos, voz y archivos en el teléfono.</p>
+<details class="panel" id="automaticas"><summary>68 pruebas automáticas</summary><div class="content"><p>Desde Bash, con DEM v2.0.0 instalado. Se crean carpetas temporales sin usar tu configuración de proveedores. Instala Python si hace falta y elige una de las dos formas de ejecución.</p><div id="commands"></div><p>Importa el archivo DEM-resultados-…json generado en Descargas para ver los resultados aquí. El recuento automático es independiente del manual.</p>
 <input id="auto" class="file" type="file" accept=".json,application/json"><label class="btn" style="display:inline-block" for="auto">Abrir informe JSON</label><div id="results" aria-live="polite"></div></div></details>
 <div id="filters">
-<select id="route" aria-label="Recorrido"><option value="fast">20 esenciales</option><option value="all">87 completas</option></select>
+<select id="route" aria-label="Recorrido"><option value="fast">20 esenciales</option><option value="all">100 completas</option></select>
 <select id="group" aria-label="Grupo"><option value="">Todos los grupos</option></select>
 <select id="state" aria-label="Estado"><option value="">Todo estado</option><option value="todo">Pendientes</option><option value="ok">Pasaron</option><option value="error">Fallaron</option><option value="block">Bloqueadas</option></select>
 <input type="search" id="search" placeholder="Buscar por tema, frase o ID" aria-label="Buscar pruebas">
@@ -96,7 +97,7 @@ function render(){
   if(!items.length)continue;
   body.append(el('h2',g.n),el('small',g.nota));for(const c of items)body.append(card(c))
  }
- if(!body.children.length)body.append(el('p','No hay coincidencias en este recorrido. Prueba con las 87 pruebas o quita los filtros.'));
+ if(!body.children.length)body.append(el('p','No hay coincidencias en este recorrido. Prueba con las 100 pruebas o quita los filtros.'));
 }
 for(const g of groups)$('group').append(new Option(g.k+' · '+g.n,g.k));
 $('group').onchange=()=>{if($('group').value)$('route').value='all';render()};
@@ -107,16 +108,16 @@ $('auto').onchange=async()=>{
  try{
    if(f.size>1200000)throw Error();
    const obj=JSON.parse(await f.text());const entries=obj.resultados;
-   if(obj.tipo!=='dem-local-v1'||obj.version!=='DEM v2.0.0'||!Array.isArray(entries)||entries.length!==51||!entries.every((r,i)=>r.id==='L'+String(i+1).padStart(2,'0')&&['ok','fallo'].includes(r.estado)&&typeof r.titulo==='string'&&typeof r.detalle==='string'&&Number.isInteger(r.ms)))throw Error();
+   if(obj.tipo!=='dem-local-v1'||obj.version!=='DEM v2.0.0'||!Array.isArray(entries)||entries.length!==68||!entries.every((r,i)=>r.id==='L'+String(i+1).padStart(2,'0')&&['ok','fallo'].includes(r.estado)&&typeof r.titulo==='string'&&typeof r.detalle==='string'&&Number.isInteger(r.ms)))throw Error();
    automatic=entries.map(r=>[r.id,r.estado,r.titulo,r.ms+' ms',r.detalle].join(' · '));
-   out.append(el('h2',entries.filter(r=>r.estado==='ok').length+' de 51 superadas'));
+   out.append(el('h2',entries.filter(r=>r.estado==='ok').length+' de 68 superadas'));
    automatic.forEach((text,i)=>out.append(el('div',text,'autoResult'+(entries[i].estado==='ok'?'':' fail'))));
  }catch{out.textContent='Elige el JSON original generado por el kit v2.0.0.'}
 };
 $('export').onclick=()=>{
- const lines=['DEM v2.0.0 · Informe de aceptación',new Date().toLocaleString(),'','Pruebas manuales · 87'];
+ const lines=['DEM v2.0.0 · Informe de aceptación',new Date().toLocaleString(),'','Pruebas manuales · 100'];
  for(const c of tests){const r=record(c);lines.push(c.id+' · '+states[r.mark]+' · '+c.n);if(r.note)lines.push('    '+r.note)}
- if(automatic)lines.push('','Automáticas · 51',...automatic);
+ if(automatic)lines.push('','Automáticas · 68',...automatic);
  const a=el('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));a.download='DEM-informe-'+Date.now()+'.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 };
 render();

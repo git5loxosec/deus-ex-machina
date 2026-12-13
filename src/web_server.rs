@@ -146,6 +146,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/live", get(live_state).post(live_change))
         .route("/live/report", post(live_report))
         .route("/live/photo", get(load_photo).post(save_photo))
+        .route("/projects/:id/android", post(android))
         .route("/projects/:id/intent", post(intent))
         .route("/projects/:id/missions", get(dashboard).post(routine))
         .route("/live/studio", post(studio_action))
@@ -153,6 +154,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/lab/preview", post(lab_preview))
         .route("/lab/result", post(lab_result))
         .route("/mode", post(mode))
+        .route("/agenda", get(agenda))
         .route("/projects", get(list).post(create))
         .route("/source", post(source))
         .route("/core/install", post(install_core))
@@ -176,6 +178,12 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/safe/", get(safe_index))
         .route("/studio.js", get(asset))
         .route("/missions.js", get(asset))
+        .route("/progress.js", get(asset))
+        .route("/safe/progress.js", get(asset))
+        .route("/android.js", get(asset))
+        .route("/safe/android.js", get(asset))
+        .route("/agenda.js", get(asset))
+        .route("/safe/agenda.js", get(asset))
         .route("/portrait.js", get(asset))
         .route("/safe/portrait.js", get(asset))
         .route("/release.js", get(asset))
@@ -259,6 +267,18 @@ async fn source(State(w): State<Web>) -> Reply {
     .map_err(anyhow::Error::from)??;
     ok(json!({"project":m,"notice":notice}))
 }
+#[derive(Deserialize)]
+struct Current {
+    current: String,
+}
+async fn agenda(State(w): State<Web>, Query(q): Query<Current>) -> Reply {
+    let store = w.app.store.clone();
+    ok(
+        tokio::task::spawn_blocking(move || crate::agenda::portfolio(&store, &q.current))
+            .await
+            .map_err(anyhow::Error::from)??,
+    )
+}
 async fn list(State(w): State<Web>) -> Reply {
     ok(json!({"projects":w.app.store.list()?}))
 }
@@ -276,6 +296,9 @@ async fn delete(State(w): State<Web>, Path(id): Path<String>) -> Reply {
     w.trusted_ui()?;
     let m = w.app.mem(&id)?;
     let _guard = m.writable()?;
+    if id != projects::STUDIO && id != projects::DEFAULT {
+        w.app.android.disable(&m).await?;
+    }
     w.app.store.delete(&id)?;
     ok(json!({"ok":true}))
 }
@@ -346,7 +369,8 @@ struct Chat {
 async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
     drop(
         w.app
-            .start_client(&id, Request::Query(b.query), &b.client)?,
+            .start_client(&id, Request::Query(b.query), &b.client)
+            .await?,
     );
     ok(json!({"ok":true}))
 }
@@ -378,23 +402,27 @@ async fn decision(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<De
             )));
         }
     }
-    drop(w.app.start_client(
-        &id,
-        if b.lab && b.yes {
-            Request::Trial {
-                activate: b.activate,
-                ticket: b.ticket,
-                share: b.share,
-            }
-        } else {
-            Request::Decision {
-                ticket: b.ticket,
-                yes: b.yes,
-                share: b.share,
-            }
-        },
-        &b.client,
-    )?);
+    drop(
+        w.app
+            .start_client(
+                &id,
+                if b.lab && b.yes {
+                    Request::Trial {
+                        activate: b.activate,
+                        ticket: b.ticket,
+                        share: b.share,
+                    }
+                } else {
+                    Request::Decision {
+                        ticket: b.ticket,
+                        yes: b.yes,
+                        share: b.share,
+                    }
+                },
+                &b.client,
+            )
+            .await?,
+    );
     ok(json!({"ok":true}))
 }
 async fn stop(State(w): State<Web>, Path(id): Path<String>) -> Reply {
@@ -408,13 +436,14 @@ enum MemCmd {
     Forget { id: i64 },
     Clear { confirm: String },
 }
-fn edit_memory(m: &Memory, cmd: MemCmd) -> Result<()> {
+async fn edit_memory(app: &Presence, m: &Memory, cmd: MemCmd) -> Result<()> {
     let _guard = m.writable()?;
     match cmd {
         MemCmd::Pin { text } => m.pin(&text),
         MemCmd::Forget { id } => m.forget(id),
         MemCmd::Clear { confirm } => {
             ensure!(confirm == "CONFIRMAR", "Falta confirmación");
+            app.android.disable(m).await?;
             m.clear()
         }
     }
@@ -424,7 +453,7 @@ async fn memory(State(w): State<Web>, Path(id): Path<String>, Json(cmd): Json<Me
         w.trusted_ui()?;
     }
     let m = w.app.mem(&id)?;
-    edit_memory(&m, cmd)?;
+    edit_memory(&w.app, &m, cmd).await?;
     ok(json!({"pins":m.pins()?}))
 }
 #[derive(Deserialize, Default)]
@@ -729,9 +758,34 @@ struct Photo {
 async fn load_photo(State(w): State<Web>, Query(q): Query<Photo>) -> Reply {
     ok(json!({"jpeg":crate::universe::load(&w.app.store,&q.key)?}))
 }
+async fn android(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(req): Json<crate::android::Request>,
+) -> Reply {
+    w.trusted_ui()?;
+    ok(w.app.android.handle(w.app.mem(&id)?, &id, req).await?)
+}
 async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
     ensure_size(&b.query)?;
     let m = w.app.mem(&id)?;
+    use crate::agenda::Navigation;
+    if let Some(nav) = crate::agenda::navigate(&w.app.store, &b.query)? {
+        return ok(match nav {
+            Navigation::List => json!({"kind":"projects"}),
+            Navigation::Create(name) => json!({"kind":"newProject","name":name}),
+            Navigation::Open(target) => json!({"kind":"openProject","target":target}),
+        });
+    }
+    if let Some((target, task)) = crate::agenda::in_project(&w.app.store, &b.query)? {
+        return ok(json!({"kind":"local","target":target,"task":task}));
+    }
+    if crate::agenda::recognized(&b.query) {
+        return ok(json!({"kind":"local","target":id}));
+    }
+    if let Some(op) = crate::android::intent(&b.query) {
+        return ok(json!({"kind":"android","op":op,"target":id}));
+    }
     let (direct, _) = crate::continuity::resolve(&id, &b.query, &m, None, true)?;
     ok(json!({"kind":direct.kind(),"target":direct.destination(&id)}))
 }

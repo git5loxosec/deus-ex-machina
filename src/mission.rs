@@ -15,7 +15,9 @@ pub fn passive(q: &str) -> bool {
     ) || matches!(q, ":ui" | ":ui estado")
 }
 pub fn focus(r: &mut Run, ops: &[Op]) {
-    r.ui_focus = crate::intent::focus(ops);
+    // Conservar los demás destinos de una operación compuesta tras reiniciar.
+    r.ui_targets = ops.iter().filter_map(crate::intent::focus).collect();
+    r.ui_focus = r.ui_targets.pop();
     r.ui_property = ops.iter().rev().find_map(|o| {
         if let Op::Style { target, css } = o {
             if Some(target) == r.ui_focus.as_ref() {
@@ -119,12 +121,7 @@ pub fn describe(ops: &[Op]) -> Vec<String> {
 pub fn record(r: &mut Run, ops: &[Op], msg: &str) {
     focus(r, ops);
     r.criteria.extend(describe(ops));
-    r.evidence = if msg.contains("Sin confirmación")
-        || msg.contains("no confirmó")
-        || msg.contains("fuera de vista")
-    {
-        "Guardado · sin confirmar en pantalla"
-    } else if [
+    r.evidence = if [
         "No aplicado",
         "sin coincidencia",
         "Fondo sin aplicar",
@@ -138,6 +135,11 @@ pub fn record(r: &mut Run, ops: &[Op], msg: &str) {
     .any(|v| msg.contains(v))
     {
         "Resultado parcial"
+    } else if msg.contains("Sin confirmación")
+        || msg.contains("no confirmó")
+        || msg.contains("fuera de vista")
+    {
+        "Guardado · sin confirmar en pantalla"
     } else {
         "Aplicado en pantalla"
     }
