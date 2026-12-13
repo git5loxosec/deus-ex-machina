@@ -60,16 +60,16 @@ Si DEM está abierto, escribe `exit` en su intérprete antes de actualizar. Mant
 
 ### Termux para Android ARM64
 
-Guarda `DEM-v2.0.0-Termux.zip` en Descargas. Si Termux necesita acceso, ejecuta `termux-setup-storage` y acepta el permiso. Si falta `unzip`, instálalo con `pkg install unzip`. Pega el bloque completo en Bash.
+Guarda [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) en Descargas. Si Termux necesita acceso, ejecuta `termux-setup-storage` y acepta el permiso. Si falta `unzip`, instálalo con `pkg install unzip`. Pega el bloque completo en Bash.
 
 ```bash
 (
   set -e
   zip=""
-  for f in /sdcard/Download/DEM-v2.0.0-Termux*.zip; do
+  for f in /sdcard/Download/DEM-v2.0.0-Termux-Android*.zip; do
     if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
   done
-  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux en Descargas"; exit 1; }
+  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux con Termux:API en Descargas"; exit 1; }
   dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
   unzip -q "$zip" -d "$dir"
   bash "$dir/abrir.sh"

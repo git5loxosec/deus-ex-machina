@@ -4,7 +4,7 @@
 
 [![Visitas al repositorio](https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg)](https://hits.dwyl.com/git5loxosec/deus-ex-machina)
 
-**[Descargar v2.0.0 original para Termux](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
+**[Descargar DEM v2.0.0 para Termux con Termux:API](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
 
 DEM es un entorno local para trabajar con código y proyectos desde Android con Termux o desde Linux. Un núcleo Rust coordina la terminal, el historial de trabajo y Studio, una interfaz web diseñada primero para pantallas móviles y adaptable a tabletas y escritorio.
 
@@ -25,9 +25,7 @@ El proyecto llama **presencia** a la capacidad de mantener un objetivo entre ses
 
 ### Android ARM64 · Termux
 
-**Nota sobre la descarga:** el ZIP de la publicación original no incluye Termux:API. La integración Android está en el código de esta rama. Si necesitas la integración antes de que se publique el instalador actualizado, compila desde el código fuente siguiendo el [manual](docs/GUIA.md#instalación-y-actualización).
-
-1. Descarga [`DEM-v2.0.0-Termux.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux.zip) y **extrae** el ZIP. El paquete incluye el ejecutable precompilado.
+1. Descarga [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) y **extrae** el ZIP. El paquete incluye el ejecutable precompilado.
 2. Si Termux no puede abrir Descargas, ejecuta `termux-setup-storage` y concede el acceso cuando Android lo solicite.
 3. En Termux, entra en la carpeta extraída que contiene `abrir.sh` y ejecuta:
 
