@@ -12,6 +12,20 @@ DEM es un entorno local para trabajar con código y proyectos desde Android con 
 
 El proyecto llama **presencia** a la capacidad de mantener un objetivo entre sesiones: recordar qué tarea quedó pendiente, sobre qué proyecto o interfaz debe actuar y cómo comprobar si el cambio se aplicó. DEM conserva ese estado localmente para que puedas retomar el trabajo al volver a abrirlo.
 
+## DEM en acción
+
+[**▶ Ver la galería de videos**](https://git5loxosec.github.io/es/#videos) · [Anuncio de TV](https://git5loxosec.github.io/es/#tv) · [Anuncio vertical](https://git5loxosec.github.io/es/#vertical)
+
+En los dos anuncios de 30 segundos, Alejandra te muestra cómo crear y probar un botón en Studio. Explora las cinco funciones en estos clips.
+
+| Clip | Qué verás | Duración |
+| --- | --- | --- |
+| [Botón a medida](https://git5loxosec.github.io/es/#boton) | Crea un contador de toques y muévelo junto al logo. | 18 s |
+| [Plugins](https://git5loxosec.github.io/es/#plugins) | Busca un repositorio en GitHub y prepara una ruta de San Juan a Ponce. | 18 s |
+| [Biblioteca](https://git5loxosec.github.io/es/#biblioteca) | Encuentra la hora del rodaje y la página exacta del PDF. | 14 s |
+| [Proyectos](https://git5loxosec.github.io/es/#proyectos) | Revisa el plan y aprueba la creación de `idea.txt`. | 16 s |
+| [Studio](https://git5loxosec.github.io/es/#studio) | Cambia el fondo del chat por un arcoíris con estrellas. | 14 s |
+
 ## Qué puedes hacer
 
 | Función | Qué ofrece |
