@@ -2,6 +2,8 @@
 
 **Autonomous Cognitive Presence**
 
+![El emblema de DEM Studio rodeado por una órbita cian y violeta](docs/media/dem.svg)
+
 [![Visitas al repositorio](https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg)](https://hits.dwyl.com/git5loxosec/deus-ex-machina)
 
 **[Descargar DEM v2.0.0 para Termux con Termux:API](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
