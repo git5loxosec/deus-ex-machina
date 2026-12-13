@@ -92,7 +92,16 @@ def case(browser, engine, home, model):
             p.locator(f'#fileList button[title="{name}"]').click()
             expect(p.locator('#filename')).to_have_text(name)
             field=p.locator('#source')
-            field.fill(extra if replace else field.input_value()+extra)
+            expect(field).to_be_editable()
+            if replace:
+                field.fill(extra)
+            else:
+                # Agregar una línea con el teclado evita pegar de nuevo el archivo completo.
+                original=field.input_value()
+                field.focus()
+                field.evaluate("(n) => n.setSelectionRange(n.value.length,n.value.length)")
+                p.keyboard.insert_text(extra)
+                assert field.input_value()==original+extra, name
             p.locator('#saveFile').click()
             expect(p.locator('#fileState')).to_contain_text('Guardado')
             expect(p.locator('#source')).to_be_editable()

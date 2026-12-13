@@ -27,3 +27,7 @@ DEM-informe-*.txt
 .DS_Store
 
 /target-arm/
+.presence/
+client_secret*.json
+plugin-client-*.json
+plugin-grant-*.json

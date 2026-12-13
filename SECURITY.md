@@ -16,6 +16,12 @@ Los mensajes, las notas y los proyectos quedan en el espacio de trabajo local. E
 | `dem-workspace`, bases de datos, historiales y notas | Conserva los originales localmente. Usa ejemplos ficticios para reproducir un fallo. |
 | Informes de aceptación | Revisa tanto las notas manuales como los mensajes de error antes de adjuntarlos. |
 
+## Conexiones de Plugins
+
+Los JSON de registro y autorización quedan en `.presence` con acceso del propietario, sin cifrado adicional. No publiques estos archivos ni guardes el JSON original de Google dentro de un proyecto. Los comandos de Termux o el código ejecutado con tus permisos pueden acceder a estos datos.
+
+El plugin envía la consulta a la API del servicio elegido. La aplicación muestra los resultados sin añadirlos al historial de conversación. Estudiar un libro de Drive guarda un índice local. Desconectar una cuenta retira el permiso local. Para revocarlo en el proveedor, usa su gestión de aplicaciones. [Permisos y desconexión](docs/PLUGINS.md).
+
 ## Qué puede salir del equipo
 
 El intérprete local resuelve algunas peticiones sin conectar un proveedor. Al activar uno remoto, sus solicitudes pueden incluir instrucciones, contexto del proyecto, fragmentos leídos y diagnósticos que hayas autorizado. Consulta la [guía de modelos](docs/GUIA.md#conectar-un-modelo). Los permisos del proceso también importan cuando ejecutas comandos, compilaciones y código personalizado. Revisa las propuestas antes de aprobarlas.

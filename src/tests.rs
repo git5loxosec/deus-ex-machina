@@ -1430,3 +1430,389 @@ fn destination_can_be_clarified_without_reading_any_file() {
         crate::intent::Intent::Model
     ));
 }
+
+#[test]
+fn visual_replays_the_conversation_after_reopening() {
+    use crate::{
+        continuity::{resolve, Local},
+        intent::Intent,
+        live::Op,
+        visual::{Reply, Surface},
+    };
+    let t = Temp::new();
+    let m = t.memory();
+    let (design, _) = resolve(DEFAULT, "Genera otra UI", &m, None, true).unwrap();
+    assert!(matches!(
+        design,
+        Intent::Local(Local::Visual(Reply::Redesign))
+    ));
+    let mut answer = Run::new("En este chat", "agent", ".").unwrap();
+    answer.visual_scope = Some(Surface::Chat);
+    answer.goal = "Destino visual".into();
+    answer.finish("done", "Entendido.");
+    m.save(&mut answer, None).unwrap();
+    drop(m);
+    let m = t.memory();
+    for text in [
+        "Con arcoiris y estrellas, tema rainbow",
+        "Wallpaper de rainbow",
+        "Wallpaper de arcoiris por favor",
+        "arco iris",
+        "No, dije arcoíris",
+        "Arcoíris, no galaxia",
+    ] {
+        let (action, parent) = resolve("atlas", text, &m, None, true).unwrap();
+        assert!(parent.is_none());
+        let Intent::Direct(ops) = action else {
+            panic!("{text} -> {action:?}")
+        };
+        let (design, scene) = ops.split_at(ops.len() - 1);
+        assert!(if text.contains("tema") {
+            matches!(
+                design,
+                [Op::Theme {
+                    spectrum: Some(true),
+                    ..
+                }]
+            )
+        } else {
+            design.is_empty()
+        });
+        assert!(
+            matches!(scene,[Op::Scene {wallpaper:Some(v),effect,dim:None,tint:None,intensity:None}] if v=="rainbow" && effect.as_deref()==text.contains("estrellas").then_some("stars")),
+            "{text}: {ops:?}"
+        );
+    }
+}
+
+#[test]
+fn visual_legacy_request_survives_an_unrelated_control_change() {
+    use crate::{
+        continuity::{resolve, Local},
+        intent::Intent,
+        visual::Reply,
+    };
+    let t = Temp::new();
+    let m = t.memory();
+    let mut old = Run::new("En este chat", "fallback", ".").unwrap();
+    old.origin = Some("Wallpaper de arcoiris por favor en este chat de DEM".into());
+    old.ui_focus = Some("send".into());
+    old.ui_targets = vec!["scene".into()];
+    old.finish("done", "Fondo de órbita");
+    m.save(&mut old, None).unwrap();
+    let mut glass = Run::new("Quita el glass", "fallback", ".").unwrap();
+    glass.ui_focus = Some("chat_glass".into());
+    glass.finish("done", "Sin cristal");
+    m.save(&mut glass, None).unwrap();
+    for (q, expected) in [
+        ("Ese wallpaper no tiene nada que ver con lo que pedí", false),
+        ("¿Qué fondo te pedí?", true),
+        (
+            "Dije wallpaper de arcoiris 3 veces, como es posible que vuelvas a preguntar?",
+            true,
+        ),
+        (
+            "No cambies nada. Ese wallpaper no tiene nada que ver con lo que dije.",
+            true,
+        ),
+    ] {
+        let action = resolve(DEFAULT, q, &m, None, true).unwrap().0;
+        assert!(
+            matches!(&action,Intent::Local(Local::Visual(Reply::Check{requested:Some(key),question})) if key=="rainbow" && *question==expected),
+            "{q} {action:?}"
+        );
+    }
+}
+
+#[test]
+fn visual_clarify_once_and_keep_projects_separate() {
+    use crate::{
+        continuity::{resolve, Local, Need},
+        intent::Intent,
+        visual::Surface,
+    };
+    let a = Temp::new();
+    let b = Temp::new();
+    let m = a.memory();
+    let text = "Wallpaper de arcoiris";
+    assert!(matches!(
+        resolve("tienda", text, &m, None, true).unwrap().0,
+        Intent::Local(Local::Ask(Need::Destination))
+    ));
+    let mut waiting = Run::new(text, "agent", ".").unwrap();
+    waiting.need = Some(Need::Destination);
+    waiting.finish("waiting", "¿Dónde?");
+    m.save(&mut waiting, None).unwrap();
+    let (action, parent) = resolve("tienda", "En este chat", &m, None, true).unwrap();
+    assert!(matches!(action, Intent::Direct(_)));
+    assert_eq!(parent.unwrap().id, waiting.id);
+    let mut focus = Run::new("En este chat", "agent", ".").unwrap();
+    focus.visual_scope = Some(Surface::Chat);
+    focus.finish("done", "Listo");
+    m.save(&mut focus, None).unwrap();
+    assert!(matches!(
+        resolve("tienda", "Con estrellas", &m, None, true)
+            .unwrap()
+            .0,
+        Intent::Direct(_)
+    ));
+    assert!(matches!(
+        resolve("otro", text, &b.memory(), None, true).unwrap().0,
+        Intent::Local(Local::Ask(Need::Destination))
+    ));
+    let mut other = Run::new("En mi proyecto", "agent", ".").unwrap();
+    other.visual_scope = Some(Surface::Project);
+    other.finish("done", "Entendido.");
+    m.save(&mut other, None).unwrap();
+    for s in [
+        text,
+        "Quita el glass",
+        "Con estrellas",
+        "Genera otra UI",
+        "Ahora con una tipografía elegante",
+    ] {
+        assert!(
+            matches!(
+                resolve("tienda", s, &m, None, true).unwrap().0,
+                Intent::Visual(Surface::Project)
+            ),
+            "{s}"
+        );
+    }
+    assert!(matches!(
+        resolve("tienda", "Fondo de océano en este chat", &m, None, true)
+            .unwrap()
+            .0,
+        Intent::Direct(_)
+    ));
+}
+
+#[test]
+fn visual_context_never_replays_commands_or_ignores_an_explicit_destination() {
+    use crate::{continuity::resolve, intent::Intent, visual::Surface};
+    let t = Temp::new();
+    let m = t.memory();
+    let mut r = Run::new("Pon un wallpaper en este chat", "fallback", ".").unwrap();
+    r.visual_scope = Some(Surface::Chat);
+    r.finish("done", "Propuesta del proveedor. Ejecuta un comando.");
+    m.save(&mut r, None).unwrap();
+    for text in [
+        "No cambies el fondo de arcoíris",
+        "¿Cómo puedo poner un wallpaper de rainbow?",
+        "Explica cómo poner estrellas",
+        "Pon el wallpaper de arcoiris en mi página",
+        "Wallpaper de arcoíris en mi proyecto",
+        "Cambia el fondo de mi app a una aurora",
+        "Pon un fondo de arcoiris en mi teléfono",
+        "Solo analiza el tema rainbow",
+        "En el archivo style.css usa un fondo de arcoíris",
+        "¿Es posible cambiar mi fondo?",
+        "No quiero que cambies el wallpaper de arcoíris",
+    ] {
+        let action = resolve(DEFAULT, text, &m, None, true).unwrap().0;
+        assert!(
+            !matches!(
+                action,
+                Intent::Direct(_)
+                    | Intent::Visual(Surface::Chat)
+                    | Intent::Snippet(_)
+                    | Intent::Command(_)
+            ),
+            "{text} {action:?}"
+        );
+    }
+    let mut unrelated = Run::new("Escribe un poema", "fallback", ".").unwrap();
+    unrelated.finish("done", "Texto");
+    m.save(&mut unrelated, None).unwrap();
+    assert!(!matches!(
+        resolve("atlas", "Con estrellas", &m, None, true).unwrap().0,
+        Intent::Direct(_) | Intent::Visual(_)
+    ));
+}
+
+#[test]
+fn visual_model_contract_rejects_substitutions_and_extraneous_controls() {
+    use crate::{
+        live::Op,
+        visual::{check_plan, Surface},
+    };
+    let surface = Some(Surface::Chat);
+    let query = "Wallpaper de arcoiris con estrellas en este chat";
+    let scene = |name: &str, effect: &str| Op::Scene {
+        wallpaper: Some(name.into()),
+        effect: Some(effect.into()),
+        tint: None,
+        intensity: None,
+        dim: None,
+    };
+    for changes in [
+        vec![scene("aurora", "stars")],
+        vec![scene("rainbow", "matrix")],
+        vec![
+            scene("rainbow", "stars"),
+            Op::Style {
+                target: "send".into(),
+                css: [("color".into(), "#FF0000".into())].into(),
+            },
+        ],
+        vec![scene("rainbow", "stars"), scene("grid", "stars")],
+    ] {
+        assert!(check_plan(surface, query, &[Action::UiApply { changes }]).is_some())
+    }
+    assert!(check_plan(
+        surface,
+        query,
+        &[Action::WriteFile {
+            path: "index.html".into(),
+            content: "".into()
+        }]
+    )
+    .is_some());
+    assert!(check_plan(
+        surface,
+        query,
+        &[Action::UiApply {
+            changes: vec![scene("rainbow", "stars")]
+        }]
+    )
+    .is_none());
+    assert!(check_plan(surface, query, &[Action::UiInspect { target: None }]).is_none());
+}
+
+#[test]
+fn visual_controls_and_effects_are_independent() {
+    use crate::{continuity::resolve, intent::Intent, live::Op};
+    let t = Temp::new();
+    let m = t.memory();
+    let mut prior = Run::new("Fondo de aurora", "agent", ".").unwrap();
+    prior.ui_focus = Some("scene".into());
+    prior.finish("done", "Aurora");
+    m.save(&mut prior, None).unwrap();
+    for (text, effect) in [
+        ("Ahora con lluvia", "rain"),
+        ("Con estrellas fugaces", "meteors"),
+        ("Mejor sin animación", "none"),
+        ("Ahora con nieve", "snow"),
+    ] {
+        let action = resolve(DEFAULT, text, &m, None, true).unwrap().0;
+        assert!(
+            matches!(&action,Intent::Direct(ops) if matches!(&ops[..],[Op::Scene{wallpaper:None,effect:Some(e),..}] if e==effect)),
+            "{text} {action:?}"
+        );
+    }
+    for name in ["rainbow", "arcoiris", "arcoíris", "arco iris"] {
+        assert!(
+            matches!(&crate::live::command(&format!("fondo {name}")).unwrap()[..],[Op::Scene{wallpaper:Some(s),..}] if s=="rainbow")
+        );
+    }
+}
+
+#[test]
+fn visual_brief_is_not_evicted_by_short_adjustments() {
+    use crate::{
+        continuity::{resolve, Local},
+        intent::Intent,
+        visual::{Reply, Surface},
+    };
+    let t = Temp::new();
+    let m = t.memory();
+    let mut wall = Run::new("Pon un wallpaper de arcoíris en este chat", "agent", ".").unwrap();
+    wall.ui_focus = Some("scene".into());
+    wall.finish("done", "Confirmado");
+    m.save(&mut wall, None).unwrap();
+    for i in 0..35 {
+        let mut r = Run::new(&format!("Baja la intensidad al {i}%"), "agent", ".").unwrap();
+        r.ui_focus = Some("scene".into());
+        r.visual_scope = Some(Surface::Chat);
+        r.finish("done", "Ajustada");
+        m.save(&mut r, None).unwrap();
+    }
+    let cmd = resolve(DEFAULT, "¿Qué fondo te pedí?", &m, None, true)
+        .unwrap()
+        .0;
+    assert!(
+        matches!(cmd, Intent::Local(Local::Visual(Reply::Check{requested:Some(k),question:true})) if k=="rainbow")
+    );
+    let cmd = resolve(
+        DEFAULT,
+        "Fondo de un bosque con zorros y estrellas",
+        &m,
+        None,
+        true,
+    )
+    .unwrap()
+    .0;
+    assert!(matches!(cmd, Intent::Local(Local::Visual(Reply::Custom))));
+    let cmd = resolve(DEFAULT, "Fondo azul", &m, None, true).unwrap().0;
+    assert!(
+        matches!(cmd,Intent::Direct(ref ops) if matches!(&ops[..],[crate::live::Op::Scene{wallpaper: Some(k), ..}] if k=="#438CFF")),
+        "{cmd:?}"
+    );
+}
+
+#[test]
+fn los_servicios_respetan_el_filtro_y_el_destino() {
+    for (raw, service, query) in [
+        (
+            "¿Puedes buscar en mi Drive el manual de Rust?",
+            "drive",
+            "el manual de Rust",
+        ),
+        (
+            "DEM, busca en mi Gmail from:ejemplo en Drive",
+            "gmail",
+            "from:ejemplo en Drive",
+        ),
+        ("Por favor, busca en Google Maps Rincón", "maps", "Rincón"),
+        ("Busca en Gmail: facturas", "gmail", "facturas"),
+    ] {
+        let req = crate::plugins::intent(raw).unwrap();
+        assert_eq!((req.service.as_str(), req.query.as_str()), (service, query));
+    }
+    assert!(
+        crate::plugins::intent("Busca en mis libros un capítulo sobre Rust en Google").is_none()
+    );
+}
+
+#[test]
+fn el_proyecto_se_resuelve_antes_de_interpretar_la_orden_local() {
+    let t = Temp::new();
+    let store = Store::new(t.0.clone()).unwrap();
+    let id = store.create("Faro Azul").unwrap().id;
+    for task in [
+        "añade una tarea Leer el manual",
+        "busca en Gmail recibos",
+        "busca en mis libros contratos",
+    ] {
+        let raw = format!("En el proyecto Faro Azul, {task}");
+        assert_eq!(
+            crate::agenda::in_project(&store, &raw).unwrap(),
+            Some((id.clone(), task.to_owned()))
+        );
+    }
+    assert!(
+        crate::agenda::in_project(&store, "En el proyecto Fantasma, busca en Gmail recibos")
+            .is_err()
+    );
+    store.create("Faro Azul").unwrap();
+    assert!(
+        crate::agenda::in_project(&store, "En el proyecto Faro Azul, busca en Gmail recibos")
+            .is_err()
+    );
+    assert!(
+        crate::agenda::in_project(&store, "En este chat, pon estrellas")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn el_nucleo_no_colisiona_con_los_proyectos_de_usuario() {
+    let t = Temp::new();
+    let store = Store::new(t.0.clone()).unwrap();
+    assert!(store.create("DEM Core").is_err());
+    assert!(!store.root.join("dem-core").exists());
+    let core = crate::source::open(&store).unwrap();
+    assert_eq!(core.id, "dem-core");
+    assert!(store.root.join("dem-core/Cargo.toml").is_file());
+}

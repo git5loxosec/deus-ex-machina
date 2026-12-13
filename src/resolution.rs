@@ -94,7 +94,7 @@ fn scene(n: &str) -> Option<Intent> {
         )
         && !has(
             n,
-            "galaxia|cosmos|aurora|dunas|oceano|rejilla|eclipse|nuevo|ademas|y|sin|intensidad",
+            "arcoiris|arco iris|rainbow|galaxia|cosmos|aurora|dunas|oceano|rejilla|eclipse|nuevo|ademas|y|sin|intensidad",
         )
     {
         if let Intent::Direct(mut ops) = intent::base(STUDIO, n) {

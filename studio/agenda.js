@@ -67,14 +67,18 @@ window.Agenda=(()=>{
     sheet('Proyectos',input,plan,...views);
   }
   async function navigate(action,fromPrompt=true){
+    const epoch=generation,initial=$('prompt').value;
     if(action.kind==='projects'){
       await openProjects();
-      if(fromPrompt){$('prompt').value='';grow()}
+      if(fromPrompt&&epoch===generation&&initial===$('prompt').value){$('prompt').value='';grow()}
       return
     }
     if(!canDiscard())return;
+    const original=$('source').value;
     const target=action.kind==='newProject'?(await api('/api/projects',{name:action.name})).project.id:action.target;
-    dirty=false;await switchTo(target,fromPrompt);
+    if(epoch!==generation)return;
+    if(action.kind==='newProject'&&original!==$('source').value&&!canDiscard())return;
+    dirty=false;await switchTo(target,fromPrompt&&initial===$('prompt').value);
     if(target===id&&action.kind==='openProject')await board();
   }
   function taskCard(t,p){

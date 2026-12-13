@@ -499,6 +499,46 @@ def aviso_separado(t):
     comprobar('0 de 2' in resumen and '16:00' in resumen and 'pm llamar' not in resumen,'Se guardó una hora incorrecta')
 
 
+@caso('Continuar un rediseño del chat al reiniciar el ejecutable')
+def hilo_visual(t):
+    for text in ['Genera otra UI','En este chat','Con arcoiris y estrellas, tema rainbow',
+                 'Wallpaper de rainbow','Quita el glass','Wallpaper de arcoiris por favor']:
+        r=t.consulta(text)
+        comprobar('[done]' in r and 'Elegir destino' not in r, 'Interrupción en '+text)
+    a=t.ver()
+    comprobar(a['scene']['wallpaper']=='rainbow' and a['scene']['effect']=='stars' and a['clear_chat'],
+             'Faltó el arcoíris, las estrellas o la transparencia')
+    comprobar(not (t.principal/'index.html').exists(), 'Cambió el proyecto')
+
+@caso('Conservar controles e intensidad al cambiar solo el fondo')
+def solo_fondo(t):
+    for text in ['Pon el botón de enviar a rojo','Pon una aurora con estrellas','Baja la intensidad al 35%']:
+        t.consulta(text)
+    a=t.ver()
+    t.consulta('Wallpaper de arco iris')
+    a['scene']['wallpaper']='rainbow'
+    comprobar(a==t.ver() and a['scene']['intensity']==35,'Se alteró un valor ajeno al fondo')
+
+@caso('Responder a una queja repetida sin ejecutar ediciones')
+def queja(t):
+    t.consulta('Wallpaper de arcoíris')
+    t.consulta('Quita el glass')
+    a=t.ver()
+    for _ in range(2):
+        r=t.consulta('Dije wallpaper de arcoiris 3 veces, como es posible que vuelvas a preguntar?')
+        comprobar('[done]' in r and 'Arcoíris' in r and t.ver()==a,'Faltó la referencia o se editó la escena')
+
+@caso('Una aclaración en un proyecto con nombre')
+def destino_visual(t):
+    t.consulta('Crea un proyecto llamado Lienzo')
+    r=t.consulta('Genera otra UI','lienzo')
+    comprobar('[waiting]' in r,'Faltó distinguir la interfaz del proyecto y el chat')
+    for text in ['En este chat','Con arcoíris y estrellas','Ahora con lluvia','Fondo de océano']:
+        comprobar('[done]' in t.consulta(text,'lienzo'),'Destino perdido en '+text)
+    s=t.ver('lienzo')['scene']
+    comprobar((s['wallpaper'],s['effect'])==('ocean','rain'),'La segunda petición borró la primera')
+
+
 def ejecutar():
     parser=argparse.ArgumentParser(description='DEM v2.0.0 · Aceptación local sin modelos ni datos reales')
     parser.add_argument('--dem', default='dem', help='Ruta de DEM o comando en PATH')

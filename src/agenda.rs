@@ -571,11 +571,16 @@ fn energy_request(q: &str) -> Option<(&str, Condition)> {
     if let Some(rest) = strip(q, &[":carga"]) {
         return Some((rest, Condition::Connected));
     }
-    if let Some(rest) = strip(q, &[":tarea"]) {
-        if !rest.starts_with(':') {
-            return energy_request(rest);
-        }
-    }
+    let q = strip(
+        q,
+        &[
+            ":tarea",
+            "crea una tarea",
+            "agrega una tarea",
+            "anade una tarea",
+        ],
+    )
+    .unwrap_or(q);
     if q.starts_with(':') {
         return None;
     }
@@ -604,8 +609,8 @@ fn energy_request(q: &str) -> Option<(&str, Condition)> {
             .nth(a.chars().count() + marker.len())
             .map_or(q.len(), |p| p.0);
         let tail = b.trim_matches([' ', ',', '.']);
-        if a.is_empty() && (b.is_empty() || b.starts_with([' ', ','])) {
-            return Some((q[after..].trim_start_matches([' ', ',']), cond));
+        if a.is_empty() && (b.is_empty() || b.starts_with([' ', ',', ':'])) {
+            return Some((q[after..].trim_start_matches([' ', ',', ':']), cond));
         }
         if a.ends_with(' ')
             && matches!(
@@ -627,22 +632,50 @@ pub fn in_project(store: &Store, raw: &str) -> Result<Option<(String, String)>> 
     else {
         return Ok(None);
     };
-    if energy_request(task.trim()).is_none() {
+    let task = task.trim();
+    let name = fold(name.trim().trim_matches(['«', '»', '"']));
+    if name.is_empty()
+        || matches!(
+            name.as_str(),
+            "este chat"
+                | "el chat"
+                | "mi proyecto"
+                | "este proyecto"
+                | "este caso"
+                | "general"
+                | "mi opinion"
+        )
+    {
         return Ok(None);
     }
-    let name = fold(name.trim());
+    let explicit = strip(request(raw), &["en el proyecto"]).is_some();
+    // «En X, …» también puede ser una frase ordinaria. Solo ampliar los
+    // destinos explícitos y las operaciones locales con un nombre real.
+    let energy = energy_request(task).is_some();
+    let plugin =
+        crate::plugins::intent(task).is_some_and(|r| matches!(r.op.as_str(), "list" | "query"));
+    let study = !task.starts_with(':') && crate::study::question(task).is_some();
+    if !energy && !plugin && !study && !recognized(task) {
+        return Ok(None);
+    }
+    if !explicit && !energy && (name.contains(' ') || name.contains(':')) {
+        return Ok(None);
+    }
     let mut candidates = store
         .list()?
         .into_iter()
         .filter(|p| fold(&p.id) == name || fold(&p.name) == name);
-    let target = candidates
-        .next()
-        .context("No encuentro ese proyecto. Escribe «mis proyectos».")?;
+    let Some(target) = candidates.next() else {
+        if !explicit && !energy && !plugin {
+            return Ok(None);
+        }
+        anyhow::bail!("No encuentro ese proyecto. Escribe «mis proyectos».");
+    };
     ensure!(
         candidates.next().is_none(),
         "Hay varios proyectos con ese nombre. Indica el identificador."
     );
-    Ok(Some((target.id, task.trim().to_owned())))
+    Ok(Some((target.id, task.to_owned())))
 }
 enum Command<'a> {
     Show,
@@ -1437,6 +1470,26 @@ pub fn list(store: &Store) -> Result<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn una_condicion_de_carga_no_es_parte_del_titulo() {
+        for text in [
+            "crea una tarea cuando conecte el cargador: leer Rust",
+            ":tarea al conectar el cargador, leer Rust",
+            "añade una tarea leer Rust cuando conecte el cargador",
+        ] {
+            assert!(
+                matches!(
+                    command(text),
+                    Some(Command::Charged("leer Rust", Condition::Connected))
+                ),
+                "{text}"
+            );
+        }
+        assert!(matches!(
+            command("agrega una tarea mientras esté cargando: leer Rust"),
+            Some(Command::Charged("leer Rust", Condition::Charging))
+        ));
+    }
     #[test]
     fn memoria_y_agenda_no_compiten() {
         assert!(!recognized(":recordar maquetas"));

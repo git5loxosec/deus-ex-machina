@@ -41,7 +41,7 @@ impl Scene {
                 "La foto ya no está disponible. Pide otra foto de tu galería."
             );
         } else {
-            ensure!(matches!(name.as_str(),"none"|"cosmos"|"aurora"|"eclipse"|"dunes"|"ocean"|"grid")||crate::live::color(name),"Fondo desconocido. Prueba cosmos, aurora, eclipse, dunes, ocean, grid o un color #RRGGBB.");
+            ensure!(matches!(name.as_str(),"none"|"cosmos"|"aurora"|"rainbow"|"eclipse"|"dunes"|"ocean"|"grid")||crate::live::color(name),"Fondo desconocido. Prueba cosmos, aurora, rainbow, eclipse, dunes, ocean, grid o un color #RRGGBB.");
         }
         ensure!(matches!(self.effect.as_str(),"none"|"stars"|"rain"|"snow"|"particles"|"matrix"|"meteors"|"network"),"Efecto desconocido. Usa stars, rain, snow, particles, matrix, meteors, network o none.");
         ensure!(

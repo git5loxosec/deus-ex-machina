@@ -4,9 +4,10 @@ window.Universe=(()=>{
  const layer=el('div');layer.id='universe';layer.hidden=true;layer.setAttribute('aria-hidden','true');
  const art=el('canvas'),fx=el('canvas');art.id='wallArt';fx.id='wallMotion';
  layer.append(art,fx);document.body.prepend(layer);
- const themes={none:'Sin fondo',aurora:'Aurora',cosmos:'Galaxia',eclipse:'Eclipse',ocean:'Océano',dunes:'Dunas',grid:'Órbita'};
+ const themes={none:'Sin fondo',rainbow:'Arcoíris',aurora:'Aurora',cosmos:'Galaxia',eclipse:'Eclipse',ocean:'Océano',dunes:'Dunas',grid:'Órbita'};
  const effects={none:'Sin efecto',stars:'Estrellas',meteors:'Estrellas fugaces',particles:'Partículas',network:'Constelaciones',rain:'Lluvia',snow:'Nieve',matrix:'Matrix'};
  const palettes={
+   rainbow:['#060d29','#282758','#784494','#ed93a2','#373373','#080b24'],
    aurora:['#030814','#082036','#105766','#5eccad','#071427','#020916'],
    cosmos:['#050613','#181243','#50257b','#a35098','#150f31','#060519'],
    eclipse:['#080711','#281624','#783633','#fc8147','#2a1724','#0d0a14'],
@@ -35,7 +36,7 @@ window.Universe=(()=>{
      const [,a,b]=kind.split(':'),ramp=g.createLinearGradient(0,0,w,h);ramp.addColorStop(0,a);ramp.addColorStop(1,b);g.fillStyle=ramp;g.fillRect(0,0,w,h);return;
    }
    if(kind.startsWith('#')){g.fillStyle=kind;g.fillRect(0,0,w,h);return}
-   const colors=palettes[kind];if(!colors)return;
+   const colors=palettes[kind];if(!colors)throw Error('El fondo solicitado aún no está disponible en esta interfaz.');
    const wide=w>h*1.1,horizon=h*.64,R=Math.min(w,h),x0=w*(wide?.74:.70),y0=h*.29;
    const sky=g.createLinearGradient(0,0,0,h);
    [0,.26,.52,.64,.69,1].forEach((at,i)=>sky.addColorStop(at,colors[i]));
@@ -46,6 +47,27 @@ window.Universe=(()=>{
      g.globalAlpha=strength;g.fillStyle=a;g.fillRect(x-r,y-r,2*r,2*r);g.globalAlpha=1;
    }
    function circle(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,tau);g.fill()}
+   if(kind==='rainbow'){
+     // El arco es parte del lienzo estático. La capa de estrellas sigue siendo independiente.
+     glow(w*.23,h*.47,R*.54,'#f486ba',.45);
+     glow(w*.83,h*.53,R*.58,'#76c3ff',.42);
+     g.save();
+     g.translate(w*.5,h*.70);
+     g.scale(w*.56,h*.49);
+     const arc=g.createRadialGradient(0,0,0,0,0,1.18);
+     for(const [r,c] of [[.46,'#7f53ff00'],[.71,'#a568ff70'],[.75,'#ba6bff'],
+         [.79,'#5267ff'],[.83,'#22d9ff'],[.87,'#3bf49e'],[.91,'#ffe95c'],
+         [.95,'#ff963b'],[.99,'#ff435f'],[1.01,'#ff6276c0'],[1.06,'#ff738034'],[1.18,'#ff738000']]){
+       arc.addColorStop(r/1.18,c);
+     }
+     g.fillStyle=arc;g.fillRect(-1.2,-1.2,2.4,1.2);
+     g.restore();
+     // Bruma iluminada en las dos laderas.
+     for(let i=0;i<52;i++){
+       const x=rand()*.34;
+       glow((i%2?x:1-x)*w,h*(.52+x*.3+rand()*.07),R*(.04+.16*rand()),i%3?'#ffd5e8':'#ffe4ad',.26);
+     }
+   }
    if(kind==='cosmos'||kind==='aurora'){
      g.globalCompositeOperation='screen';
      for(let i=0;i<36;i++){
@@ -89,7 +111,7 @@ window.Universe=(()=>{
        }
        g.restore();
      }else glow(x-r*.66,y-r*.75,r*.36,'#ffdf98',1);
-   }else if(kind!=='aurora'){
+   }else if(kind!=='aurora'&&kind!=='rainbow'){
       const y=h*(kind==='grid'?.49:.55),x=w*(wide?.71:.29),r=R*(kind==='grid'?.18:.109);
       glow(x,y,r*2.5,'#ffe28c',.48);circle(x,y,r,'#ffe5b4');
       if(kind==='grid')for(let i=0;i<9;i++){g.fillStyle='#cf327a';g.fillRect(x-r,y+r*i*.12,2*r,1+i*.55)}
@@ -113,7 +135,7 @@ window.Universe=(()=>{
       }
    }else{
       for(let k=0;k<6;k++){
-        const y=h*(.57+k*.067+.03*rand());
+        const y=h*((kind==='rainbow'?.63:.57)+k*.067+.03*rand());
         g.beginPath();g.moveTo(0,h);
         for(let x=0;x<=w+2;x+=2){
           const f=x/w,angle=f*(wide?9:6)+k*2.5;
@@ -215,7 +237,11 @@ window.Universe=(()=>{
    if(key!==still&&w>0&&h>0){
       art.hidden=kind==='none';
       art.dataset.ready='no';
-      if(!art.hidden){paint(art,kind,w,h,image);art.dataset.ready='yes'}
+      if(!art.hidden){
+         paint(art,kind,w,h,image);
+         art.dataset.viewport=w+'x'+h;
+         art.dataset.ready='yes';
+      }
       still=key;
    }
    art.style.filter='brightness('+(1-scene.dim/100)+')';

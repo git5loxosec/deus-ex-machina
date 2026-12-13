@@ -37,6 +37,13 @@ pub fn describe(ops: &[Op]) -> Vec<String> {
                 format!("Principal · {primary}"),
                 format!("Secundario · {secondary}"),
             ],
+            Op::Theme {
+                spectrum: Some(on), ..
+            } => vec![if *on {
+                "Tema arcoíris".into()
+            } else {
+                "Acentos de la paleta".into()
+            }],
             Op::ChatGlass { enabled } => vec![if *enabled {
                 "Restaurar la capa del chat".into()
             } else {
@@ -57,6 +64,7 @@ pub fn describe(ops: &[Op]) -> Vec<String> {
                             "none" => "Sin fondo".into(),
                             "aurora" => "Fondo de aurora".into(),
                             "cosmos" => "Fondo de galaxia".into(),
+                            "rainbow" => "Fondo de arcoíris".into(),
                             "ocean" => "Fondo de océano".into(),
                             "dunes" => "Fondo de dunas".into(),
                             "eclipse" => "Fondo de eclipse".into(),

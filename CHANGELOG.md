@@ -2,6 +2,39 @@
 
 ## v2.0.0 Release · 12 de diciembre de 2026
 
+### Auditoría funcional · 13 de diciembre de 2026
+
+- Si falla el lanzador del navegador, `dem --open` indica que se puede abrir el enlace manualmente.
+- El inicio y la creación de proyectos se coordinan entre procesos. `:source` recupera una carpeta de núcleo vacía de la entrega anterior.
+- Las consultas locales reconocen las fórmulas de cortesía. Un destino explícito se resuelve antes de consultar la agenda, los plugins o la biblioteca. Se respetan las tareas que dependen de la carga.
+- Studio protege los borradores al recibir respuestas tardías, cierra el panel de Drive al abrir la biblioteca y cancela el envío de mediciones al salir de la página.
+- La confirmación de borrado detalla el efecto en las conexiones de cada proyecto. La [auditoría](docs/AUDITORIA.md) incluye los pasos de verificación.
+
+### Plugins · 13 de diciembre de 2026
+
+- Se incorporan conexiones de lectura por proyecto para Gmail, Drive, Google Calendar, Outlook, OneDrive, el calendario de Microsoft y GitHub.
+- El chat, la terminal y el panel móvil usan las mismas consultas. Google Search, Maps y Rutas preparan enlaces.
+- Se puede estudiar un libro de Drive, cancelar una autorización en curso y desconectar cada servicio desde Studio. El [manual de plugins](docs/PLUGINS.md) incluye los requisitos de cada proveedor.
+
+### Reacciones locales
+
+- Studio muestra un emoji sobre los mensajes sociales reconocidos. Termux imprime solo la reacción. El historial conserva el turno sin ocupar espacio en el contexto del proveedor.
+
+### Biblioteca de estudio
+
+- Se pueden importar PDF con texto, EPUB, TXT y Markdown en lote. Se admiten carpetas vinculadas desde la terminal.
+- Se conservan referencias por proyecto, preguntas pendientes y síntesis con citas textuales comprobadas.
+- El contraste oficial cubre temas del libro de Rust y conserva copias al perder la conexión.
+- Se agregan pruebas táctiles y diez comprobaciones de lectura para el teléfono.
+
+
+### Continuidad visual · 13 de diciembre de 2026
+
+- La terminal y Studio recuperan el destino de la conversación en cada proyecto. Los cambios de fondo, efectos y cristal se interpretan de forma independiente.
+- El lienzo dibuja un arcoíris y el navegador comprueba las siete franjas antes de confirmar. El tema puede añadir acentos sin imponer un menú de apariencia.
+- Las correcciones comparan el motivo solicitado con la imagen guardada. Las consultas repetidas se responden sin nuevas ediciones.
+- Los comprobantes de diseño se pueden desplegar desde el chat. El kit de aceptación incorpora cuatro pruebas de continuidad, hasta 72 casos automáticos.
+
 ### Integración con Android · 13 de diciembre de 2026
 
 - DEM incorpora un adaptador local para batería, avisos, voz, vibración y fondo de inicio. Las acciones sensibles se revisan en la interfaz integrada.

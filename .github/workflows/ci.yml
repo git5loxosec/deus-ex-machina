@@ -32,6 +32,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
+      - run: sudo apt-get install -y poppler-utils
       - name: Pruebas locales sin claves
         shell: bash
         run: |
@@ -41,6 +42,9 @@ jobs:
             python3 "tests/$suite.py"
           done
           python3 tests/android.py --cli
+          python3 tests/flow.py --cli
+          python3 tests/aceptacion.py --dem "$DEM_TEST_BIN"
+          python3 tests/lecturas.py --dem "$DEM_TEST_BIN"
           python3 scripts/bench-agenda.py "$DEM_TEST_BIN"
           python3 scripts/probar_reinicio.py "$DEM_TEST_BIN"
           python3 scripts/probar_plan_android.py "$DEM_TEST_BIN"
@@ -64,6 +68,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --locked
+      - run: sudo apt-get install -y poppler-utils
       - name: Preparar navegador
         run: |
           python3 -m venv "$RUNNER_TEMP/pw"

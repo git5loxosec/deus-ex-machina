@@ -1,6 +1,6 @@
 DEM v2.0.0 para Termux en Android ARM64
 
-Guarda DEM-v2.0.0-Termux.zip en Descargas. Sal de la instancia anterior con exit.
+Guarda DEM-v2.0.0-Termux-Android.zip en Descargas. Sal de la instancia anterior con exit.
 Si Termux no puede leer Descargas, ejecuta termux-setup-storage y
 acepta el permiso de Android. Si falta unzip, ejecuta pkg install unzip.
 Después pega el bloque completo en Bash, dentro de Termux.
@@ -8,10 +8,10 @@ Después pega el bloque completo en Bash, dentro de Termux.
 (
   set -e
   zip=""
-  for f in /sdcard/Download/DEM-v2.0.0-Termux*.zip; do
+  for f in /sdcard/Download/DEM-v2.0.0-Termux-Android*.zip; do
     if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
   done
-  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux en Descargas"; exit 1; }
+  [[ -n "$zip" ]] || { echo "Falta DEM-v2.0.0-Termux-Android.zip en Descargas"; exit 1; }
   dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
   unzip -q "$zip" -d "$dir"
   bash "$dir/abrir.sh"
@@ -27,7 +27,7 @@ El paquete incluye las fuentes y el ejecutable ARM64. Conserva el mismo
 DEM_WORKSPACE para seguir usando los proyectos locales.
 
 Si Android ya extrajo el paquete en Descargas, también puedes ejecutar
-bash "/sdcard/Download/DEM-v2.0.0-Termux/abrir.sh"
+bash "/sdcard/Download/DEM-v2.0.0-Termux-Android/abrir.sh"
 cuando ese sea el nombre de la carpeta que contiene abrir.sh.
 
 Cierra la pestaña antigua y usa el enlace nuevo. En Bash, dem --version debe
@@ -47,3 +47,13 @@ el complemento Termux:API sea compatible con tu instalación de Termux.
 En Studio abre + → Android y archivos. Elige los avisos por proyecto.
 Para registrar las pruebas en el teléfono abre ANDROID.html en el kit.
 Consulta docs/PLAN-ANDROID.md para los pasos y límites de esta entrega.
+
+Biblioteca de estudio
+En Bash, usa pkg install poppler python para leer PDF y EPUB.
+En Studio abre Memoria → Biblioteca de estudio → Añadir libros.
+Si quieres vincular una carpeta, consulta docs/ESTUDIO.md.
+
+Plugins de lectura
+Abre + → Plugins en Studio o escribe :plugins dentro de DEM.
+Para una primera prueba, usa :github rust-lang/rust o :maps San Juan.
+Consulta docs/PLUGINS.md para conectar tus cuentas y estudiar un libro de Drive.

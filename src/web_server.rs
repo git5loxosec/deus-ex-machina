@@ -147,6 +147,15 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/live/report", post(live_report))
         .route("/live/photo", get(load_photo).post(save_photo))
         .route("/projects/:id/android", post(android))
+        .route(
+            "/projects/:id/plugins",
+            post(plugin_action).layer(DefaultBodyLimit::max(65536)),
+        )
+        .route("/projects/:id/study", post(study_action))
+        .route(
+            "/projects/:id/study/book",
+            post(upload_book).layer(DefaultBodyLimit::max(crate::study_books::MAX)),
+        )
         .route("/projects/:id/intent", post(intent))
         .route("/projects/:id/missions", get(dashboard).post(routine))
         .route("/live/studio", post(studio_action))
@@ -766,9 +775,102 @@ async fn android(
     w.trusted_ui()?;
     ok(w.app.android.handle(w.app.mem(&id)?, &id, req).await?)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadName {
+    name: String,
+}
+
+async fn upload_book(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Query(upload): Query<UploadName>,
+    body: axum::body::Bytes,
+) -> Reply {
+    w.trusted_ui()?;
+    if upload.name.len() > 768 || upload.name.contains(['/', '\\']) {
+        return Err(Error(anyhow::anyhow!("Indica solo el nombre del libro.")));
+    }
+    let msg = crate::study_books::add(&w.app, &w.app.mem(&id)?, &upload.name, &body, None).await?;
+    ok(json!({"message":msg}))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StudyAction {
+    op: String,
+    q: Option<String>,
+    doc: Option<i64>,
+    enabled: Option<bool>,
+}
+async fn study_action(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<StudyAction>,
+) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    match b.op.as_str() {
+        "list" => ok(crate::study::catalog(&m)?),
+        "ask" | "explain" => ok(json!(
+            crate::study::ask(
+                &w.app,
+                &m,
+                b.q.as_deref().context("Indica el tema.")?,
+                b.op == "explain"
+            )
+            .await?
+        )),
+        "refresh" => ok(json!({"message":crate::study::refresh(&m).await?})),
+        "context" => {
+            let _guard = m.writable()?;
+            crate::study::set_context(&m, b.enabled.context("Indica tu preferencia.")?)?;
+            ok(crate::study::catalog(&m)?)
+        }
+        "online" => {
+            let _guard = m.writable()?;
+            crate::study::set_online(&m, b.enabled.context("Indica tu preferencia.")?)?;
+            ok(crate::study::catalog(&m)?)
+        }
+        "remove" => {
+            let _guard = m.writable()?;
+            crate::study::remove(&m, b.doc.context("Selecciona la fuente.")?)?;
+            ok(crate::study::catalog(&m)?)
+        }
+        _ => Err(Error(anyhow::anyhow!(
+            "Operación de biblioteca desconocida."
+        ))),
+    }
+}
+async fn plugin_action(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(req): Json<crate::plugins::Request>,
+) -> Reply {
+    w.trusted_ui()?;
+    ok(crate::plugins::handle(&w.app, &id, req).await?)
+}
 async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
     ensure_size(&b.query)?;
-    let m = w.app.mem(&id)?;
+    let routed = crate::agenda::in_project(&w.app.store, &b.query)?;
+    let (id, q) = routed
+        .as_ref()
+        .map_or((id.as_str(), b.query.as_str()), |(to, task)| {
+            (to.as_str(), task.as_str())
+        });
+    if let Some(mut req) = crate::plugins::intent(q) {
+        if !matches!(req.op.as_str(), "list" | "query") {
+            req.op = "list".into();
+            req.query.clear();
+        }
+        return ok(json!({"kind":"plugin","request":req,"target":id}));
+    }
+    let m = w.app.mem(id)?;
+    if crate::reaction::decide(&m, q)?.is_some() {
+        return ok(json!({"kind":"reaction","target":id}));
+    }
+    if let Some(q) = crate::study::question(q) {
+        return ok(json!({"kind":"study","q":q,"target":id}));
+    }
     use crate::agenda::Navigation;
     if let Some(nav) = crate::agenda::navigate(&w.app.store, &b.query)? {
         return ok(match nav {
@@ -777,7 +879,7 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
             Navigation::Open(target) => json!({"kind":"openProject","target":target}),
         });
     }
-    if let Some((target, task)) = crate::agenda::in_project(&w.app.store, &b.query)? {
+    if let Some((target, task)) = &routed {
         return ok(json!({"kind":"local","target":target,"task":task}));
     }
     if crate::agenda::recognized(&b.query) {
@@ -786,8 +888,8 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
     if let Some(op) = crate::android::intent(&b.query) {
         return ok(json!({"kind":"android","op":op,"target":id}));
     }
-    let (direct, _) = crate::continuity::resolve(&id, &b.query, &m, None, true)?;
-    ok(json!({"kind":direct.kind(),"target":direct.destination(&id)}))
+    let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
+    ok(json!({"kind":direct.kind(),"target":direct.destination(id)}))
 }
 fn ensure_size(s: &str) -> Result<()> {
     ensure!(s.len() <= 24000, "La petición supera 24 000 bytes");

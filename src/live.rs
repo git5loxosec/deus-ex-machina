@@ -138,7 +138,7 @@ Una acción exclusiva {"tool":"ui_apply","changes":[...]} cambia Studio en vivo.
 {"op":"widget","id":"notas","place":"presence","title":"Mis notas","detail":"Ver memoria","page":"memory"} añade o reemplaza una tarjeta funcional en cualquiera de las cinco vistas. id sencillo en minúsculas. detail opcional. Para dejar una pregunta preparada usa prompt en vez de page. Nunca se envía sola. Se personaliza con style target "widget-notas". Para quitarla, {"op":"remove_widget","id":"notas"}.
 {"op":"undo"}, {"op":"redo"}, {"op":"reset"} se envían solas.
 Usa {"op":"chat_glass","enabled":false} para retirar solo la capa translúcida y el desenfoque del chat sin tocar el fondo. Para reponerla usa true.
-Usa {"op":"scene","wallpaper":"aurora","effect":"stars","dim":25,"intensity":65,"tint":"#BCDEFF"} para el fondo general. Solo envía los campos solicitados. Fondos none, cosmos, aurora, ocean, dunes, grid, eclipse o un color #RRGGBB. Efectos none, stars, rain, snow, matrix, meteors, network o particles. dim 0..85, intensity 0..100. Para una foto indica En vivo → Universo → Elegir foto.
+Usa {"op":"scene","wallpaper":"aurora","effect":"stars","dim":25,"intensity":65,"tint":"#BCDEFF"} para el fondo general. Solo envía los campos solicitados. Si el usuario indica un motivo concreto, respétalo. Para un fondo de arcoíris usa rainbow. Si se pide también el tema arcoíris incluye {"op":"theme","spectrum":true}. Nunca sustituyas la imagen solicitada por otro fondo. Fondos none, cosmos, aurora, rainbow, ocean, dunes, grid, eclipse o un color #RRGGBB. Efectos none, stars, rain, snow, matrix, meteors, network o particles. dim 0..85, intensity 0..100. Para una foto indica En vivo → Universo → Elegir foto.
 Usa {"op":"decorate","target":"send","effect":"pulse"} para aplicar glow, pulse, float, glass o none. Con hidden:true o false puedes ocultar o recuperar adornos como field, title, kicker, starters, modelStatus o tarjetas.
 No envíes JavaScript a ui_apply. En dem-studio usa studio_module para una nueva función junto a cualquier elemento. También puedes programar en extension.js con export function mount({root,ui,signal,notify}) síncrona. Recibe un contenedor DOM en Presencia, ui.inspect(), ui.apply(operaciones), ui.navigate(vista), un AbortSignal para retirar escuchas y una función notify(mensaje). Registra los eventos con {signal}, evita efectos fuera de mount y devuelve una función de limpieza si modificas otros elementos. Tras la revisión del usuario las extensiones se actualizan en caliente. Para cambios estructurales o funciones usa patch_file en el proyecto dem-studio, donde el usuario podrá activar la versión revisada. En dem-core puedes leer y parchear el código de DEM. Para verificar cambios nativos usa una única acción {"tool":"core_check","mode":"test"} (check, test o build), que necesita revisión y ejecuta Cargo. La activación del binario es independiente.
 "##;
@@ -149,6 +149,7 @@ type Css = BTreeMap<String, String>;
 pub struct Look {
     pub scene: crate::universe::Scene,
     pub clear_chat: bool,
+    pub spectrum: bool,
     pub effects: Css,
     pub hidden: Vec<String>,
     pub colors: Css,
@@ -220,6 +221,8 @@ pub enum Op {
         text: Option<String>,
         scale: Option<u16>,
         motion: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spectrum: Option<bool>,
     },
     Style {
         target: String,
@@ -437,6 +440,7 @@ fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
             }
             Op::Palette { primary, secondary } => {
                 ensure!(color(primary) && color(secondary), "Usa colores #RRGGBB");
+                rec.look.spectrum = false;
                 rec.look
                     .colors
                     .insert("accent".into(), primary.to_uppercase());
@@ -451,7 +455,11 @@ fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
                 text,
                 scale,
                 motion,
+                spectrum,
             } => {
+                if let Some(on) = spectrum {
+                    rec.look.spectrum = *on;
+                }
                 for (key, input) in [
                     ("accent", accent),
                     ("bg", background),
@@ -599,6 +607,10 @@ fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
 #[serde(deny_unknown_fields)]
 pub struct SceneProof {
     #[serde(default)]
+    rainbow: bool,
+    #[serde(default)]
+    spectrum: bool,
+    #[serde(default)]
     motion_visible: Option<bool>,
     #[serde(default)]
     measured_dim: Option<u8>,
@@ -641,10 +653,11 @@ pub struct Screen {
     #[serde(default)]
     pub palette_proof: Option<[String; 2]>,
 }
-fn scene_name(key: &str) -> &str {
+pub(crate) fn scene_name(key: &str) -> &str {
     match key {
         "none" => "sin fondo",
         "cosmos" => "Galaxia",
+        "rainbow" => "Arcoíris",
         "ocean" => "Océano",
         "aurora" => "Aurora",
         "grid" => "Órbita",
@@ -662,6 +675,8 @@ fn matches_scene(proof: &SceneProof, look: &Look) -> bool {
         &look.scene.wallpaper
     };
     proof.wallpaper == kind
+        && (kind != "rainbow" || proof.rainbow)
+        && proof.spectrum == look.spectrum
         && proof.effect == look.scene.effect
         && proof.visible == (kind != "none")
         && (!proof.visible || proof.measured_dim.is_none_or(|v| v == look.scene.dim))
@@ -781,6 +796,10 @@ impl Live {
         }
         self.change(project, client, Some(rec.revision), ops)?;
         Ok(true)
+    }
+    pub fn appearance(&self) -> Result<(u64, Look)> {
+        let rec = self.load()?;
+        Ok((rec.revision, rec.look))
     }
     pub fn revision(&self) -> Result<u64> {
         Ok(self.load()?.revision)
@@ -1078,9 +1097,17 @@ impl Live {
         });
         let chat = changes.iter().any(|o| matches!(o, Op::ChatGlass { .. }));
         let visual = chat
-            || changes
-                .iter()
-                .any(|o| matches!(o, Op::Scene { .. } | Op::UndoScene));
+            || changes.iter().any(|o| {
+                matches!(
+                    o,
+                    Op::Scene { .. }
+                        | Op::UndoScene
+                        | Op::Theme {
+                            spectrum: Some(_),
+                            ..
+                        }
+                )
+            });
         let expected = if visual { Some(self.load()?) } else { None };
         let msg = format!("Studio · revisión {rev}");
         if self.screen(project, client).is_none() {
@@ -1183,6 +1210,7 @@ pub fn command(arg: &str) -> Result<Vec<Op>> {
             text: None,
             scale: None,
             motion: None,
+            spectrum: None,
         },
         "vista" | "view" => Op::Navigate {
             page: match v.trim() {

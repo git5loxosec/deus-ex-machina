@@ -19,6 +19,7 @@ pub enum Need {
 
 #[derive(Debug)]
 pub enum Local {
+    Visual(crate::visual::Reply),
     Thanks,
     Status,
     Files,
@@ -432,6 +433,31 @@ pub fn chosen_destination(q: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+pub fn in_destination(
+    id: &str,
+    parent: &Run,
+    reply: &str,
+    mem: &Memory,
+    before: Option<&str>,
+) -> Result<Option<Intent>> {
+    let Some(surface) = crate::visual::selection(reply) else {
+        return Ok(None);
+    };
+    if parent.need != Some(Need::Destination) {
+        return Ok(None);
+    }
+    if surface == crate::visual::Surface::Project {
+        return Ok(Some(Intent::Model));
+    }
+    let expanded = format!("{} {}", parent.prompt, surface.suffix());
+    let preferred = crate::visual::resolve(id, &expanded, mem, before)?;
+    Ok(Some(
+        match preferred.unwrap_or_else(|| intent::classify(id, &expanded)) {
+            op @ (Intent::Direct(_) | Intent::Dialogue(_) | Intent::Local(_)) => op,
+            _ => Intent::Model,
+        },
+    ))
+}
 pub fn resolve(
     id: &str,
     q: &str,
@@ -443,17 +469,15 @@ pub fn resolve(
         if let Some(next) = crate::portrait::follow(q, mem, before)? {
             return Ok(next);
         }
-        if let Some(suffix) = chosen_destination(q) {
-            if let Some(parent) = previous(mem, before)?
-                .filter(|r| r.status == "waiting" && r.need == Some(Need::Destination))
-            {
-                let expanded = format!("{} {}", parent.prompt, suffix);
-                let intent = match intent::classify(id, &expanded) {
-                    op @ (Intent::Direct(_) | Intent::Dialogue(_) | Intent::Local(_)) => op,
-                    _ => Intent::Model,
-                };
-                return Ok((intent, Some(parent)));
+        if chosen_destination(q).is_some() {
+            if let Some(parent) = previous(mem, before)?.filter(|r| r.status == "waiting") {
+                if let Some(action) = in_destination(id, &parent, q, mem, before)? {
+                    return Ok((action, Some(parent)));
+                }
             }
+        }
+        if let Some(action) = crate::visual::resolve(id, q, mem, before)? {
+            return Ok((action, None));
         }
     }
     if let Some(action) = standalone(id, q) {
@@ -474,6 +498,9 @@ pub fn resolve(
         if let Some((next, parent)) = link(id, q, mem, before)? {
             return Ok((next, Some(parent)));
         }
+    }
+    if direct_text(q) && !q.contains(['?', '¿']) && normalize(q).trim() == "no gracias" {
+        return Ok((Intent::Dialogue(crate::dialogue::Turn::Decline), None));
     }
     Ok((intent::follow(id, q, mem, before)?, None))
 }
@@ -496,6 +523,7 @@ pub async fn handle(
     r.provider = "Local".into();
     r.goal = "Memoria del proyecto".into();
     match action {
+        Local::Visual(action) => crate::visual::respond(action, live, id, r).await?,
         Local::Thanks => {
             r.goal = "Conversación".into();
             r.reply = "De nada. Aquí sigo.".into();

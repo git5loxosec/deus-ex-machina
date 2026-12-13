@@ -6,6 +6,27 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/pre_audit.sha256",
+    "tests/flow.py",
+    "src/oauth.rs",
+    "src/plugins.rs",
+    "src/plugin_api.rs",
+    "src/pre_plugins.sha256",
+    "tests/plugins.py",
+    "docs/PLUGINS.md",
+    "src/reaction.rs",
+    "tests/reactions.py",
+    "src/study.rs",
+    "src/study_books.rs",
+    "src/study_epub.py",
+    "src/study_rust.rs",
+    "src/pre_study.sha256",
+    "tests/study.py",
+    "tests/lecturas.py",
+    "docs/ESTUDIO.md",
+    "src/pre_dialogue.sha256",
+    "src/visual.rs",
+    "tests/visual.py",
     "src/pre_android.sha256",
     "src/android.rs",
     "studio/android.js",
@@ -111,6 +132,9 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
     if !dir.is_dir() {
         return None;
     }
+    if !dir.join("Cargo.toml").is_file() {
+        return Some("La copia de DEM Core está incompleta. Conservé tus archivos. Revisa el contenido antes de usar :core-base CONFIRMAR.");
+    }
     let manifest = projects::read_text(&dir, "Cargo.toml")
         .ok()
         .and_then(|text| text.parse::<toml::Table>().ok());
@@ -122,27 +146,26 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
     if version == env!("CARGO_PKG_VERSION") && !dir.join("src/agenda.rs").is_file() {
         return Some("El borrador de DEM Core es anterior a la agenda. Se conservó tu código. Revisa los cambios antes de compilar.");
     }
-    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_android.sha256").is_file() {
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_audit.sha256").is_file() {
         return Some("Tu copia de DEM Core conserva cambios propios. Compara las fuentes de v2.0.0 antes de recompilar.");
     }
     (version!=env!("CARGO_PKG_VERSION")).then_some("El código editable de DEM Core tiene otra versión. Se conservó tu borrador. Revisa Cargo.toml y el historial antes de compilar.")
 }
 pub fn open(store: &Store) -> Result<ProjectMeta> {
+    let _catalog = store.catalog_lock()?;
     if store.root.join("dem-core").try_exists()? {
         let dir = store.dir("dem-core")?;
-        if !dir.join("src/pre_android.sha256").exists() {
-            upgrade(&dir, false)?;
+        if !dir.join("src/pre_audit.sha256").exists() {
+            // Una versión anterior permitía crear un proyecto vacío con este nombre.
+            if projects::files(&dir)?.is_empty() && !dir.join(".versions").try_exists()? {
+                write_base(&dir, false)?;
+            } else {
+                upgrade(&dir, false)?;
+            }
         }
         return store.meta("dem-core");
     }
-    let meta = store.create("DEM Core")?;
-    let base = store.dir(&meta.id)?;
-    let edits: Vec<_> = SOURCE
-        .iter()
-        .map(|(path, text)| (path.to_string(), Some(text.to_string()), "new".into()))
-        .collect();
-    projects::apply(&base, &edits)?;
-    Ok(meta)
+    store.create_core()
 }
 
 const PREVIOUS: &str = include_str!("legacy200.sha256");
@@ -166,8 +189,46 @@ fn previous_agenda(text: &str) -> bool {
             .is_some_and(|(digest, _)| projects::hash(text) == digest)
 }
 
+const ANDROID: &str = include_str!("pre_dialogue.sha256");
+
+fn previous_renderer(text: &str) -> bool {
+    text != include_str!("../studio/universe.js")
+        && ANDROID
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, p)| *p == "studio/universe.js")
+            .is_some_and(|(digest, _)| projects::hash(text) == digest)
+}
+
+const DIALOGUE: &str = include_str!("pre_study.sha256");
+fn previous_studio(text: &str) -> bool {
+    text != include_str!("../studio/studio.js")
+        && DIALOGUE
+            .lines()
+            .filter_map(|s| s.split_once(' '))
+            .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
+}
+const PLUGINS: &str = include_str!("pre_audit.sha256");
+fn plugins_studio(text: &str) -> bool {
+    text != include_str!("../studio/studio.js")
+        && PLUGINS
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
+}
+const STUDY: &str = include_str!("pre_plugins.sha256");
+fn study_studio(text: &str) -> bool {
+    text != include_str!("../studio/studio.js")
+        && STUDY
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
+}
 pub fn legacy_studio(dir: &std::path::Path) -> bool {
     !dir.join("android.js").is_file()
+        || projects::read_text(dir, "studio.js")
+            .is_ok_and(|s| plugins_studio(&s) || study_studio(&s) || previous_studio(&s))
+        || projects::read_text(dir, "universe.js").is_ok_and(|s| previous_renderer(&s))
         || !dir.join("progress.js").is_file()
         || !dir.join("agenda.js").is_file()
         || !dir.join("portrait.js").is_file()
@@ -181,8 +242,30 @@ pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool
     let plus = data.contains_key("progress.js")
         && data.get("agenda.js").is_some_and(|s| previous_agenda(s));
     let release = !plus && data.contains_key("progress.js") && !data.contains_key("android.js");
-    if release || plus || (!data.contains_key("progress.js") && data.contains_key("portrait.js")) {
-        let manifest = if release {
+    let android = data.contains_key("android.js")
+        && data
+            .get("universe.js")
+            .is_some_and(|s| previous_renderer(s));
+    let dialogue = !android && data.get("studio.js").is_some_and(|s| previous_studio(s));
+    let plugins = data.get("studio.js").is_some_and(|s| plugins_studio(s));
+    let study = data.get("studio.js").is_some_and(|s| study_studio(s));
+    if android
+        || plugins
+        || study
+        || dialogue
+        || release
+        || plus
+        || (!data.contains_key("progress.js") && data.contains_key("portrait.js"))
+    {
+        let manifest = if plugins {
+            PLUGINS
+        } else if study {
+            STUDY
+        } else if dialogue {
+            DIALOGUE
+        } else if android {
+            ANDROID
+        } else if release {
             include_str!("pre_android.sha256")
         } else if plus {
             PLUS
@@ -238,7 +321,36 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
         && dir.join("progress.js").is_file()
         && projects::read_text(dir, "agenda.js").is_ok_and(|s| !previous_agenda(&s)))
         || (!studio && dir.join("src/plus.sha256").is_file());
-    let legacy = if release {
+    let android = if studio {
+        dir.join("android.js").is_file()
+    } else {
+        dir.join("src/pre_android.sha256").is_file()
+    };
+    let dialogue = if studio {
+        projects::read_text(dir, "studio.js").is_ok_and(|s| previous_studio(&s))
+            && projects::read_text(dir, "universe.js").is_ok_and(|s| !previous_renderer(&s))
+    } else {
+        dir.join("src/pre_dialogue.sha256").is_file()
+    };
+    let study = if studio {
+        projects::read_text(dir, "studio.js").is_ok_and(|s| study_studio(&s))
+    } else {
+        dir.join("src/pre_study.sha256").is_file()
+    };
+    let plugins = if studio {
+        projects::read_text(dir, "studio.js").is_ok_and(|s| plugins_studio(&s))
+    } else {
+        dir.join("src/pre_plugins.sha256").is_file()
+    };
+    let legacy = if plugins {
+        PLUGINS
+    } else if study {
+        STUDY
+    } else if dialogue {
+        DIALOGUE
+    } else if android {
+        ANDROID
+    } else if release {
         include_str!("pre_android.sha256")
     } else if (studio && dir.join("progress.js").is_file())
         || (!studio && dir.join("src/dot.sha256").is_file())
@@ -365,7 +477,19 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
         .count();
     if base_files != expected.len()
         || !expected.iter().all(|(digest, p)| {
-            projects::read_text(dir, p).is_ok_and(|s| projects::hash(&s) == *digest)
+            projects::read_text(dir, p).is_ok_and(|s| {
+                let sha = projects::hash(&s);
+                // La primera distribución Android solo difería en la guía de DOT.
+                sha == *digest
+                    || (android
+                        && !plugins
+                        && !study
+                        && !dialogue
+                        && !studio
+                        && *p == "docs/DOT.md"
+                        && sha
+                            == "519f9e57acab745e8ee3f6077545de21288e17270fd6b51749c42ced1333b5c6")
+            })
         })
     {
         return Ok(());

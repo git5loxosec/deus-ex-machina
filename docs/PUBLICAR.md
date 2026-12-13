@@ -12,7 +12,7 @@
 
 ## Antes de actualizar la publicación
 
-La etiqueta `v2.0.0` ya existe. La cabecera del README apunta al recurso `DEM-v2.0.0-Termux.zip` de esa publicación. Subir código a la rama principal o guardar un artefacto de Actions no actualiza ese recurso.
+La etiqueta `v2.0.0` ya existe. La cabecera del README apunta al recurso `DEM-v2.0.0-Termux-Android.zip` de esa publicación. Subir código a la rama principal o guardar un artefacto de Actions no actualiza ese recurso.
 
 La revisión conserva la versión solicitada. Al sustituir un recurso con el mismo nombre, publica la fecha, el identificador del commit que lo generó, su SHA-256 y un resumen de cambios. Así quienes ya descargaron v2.0.0 podrán saber qué compilación tienen. Conserva una copia del ZIP anterior. No muevas la etiqueta para actualizar la documentación.
 
@@ -33,6 +33,11 @@ Usa una rama de trabajo de tu clon. Extrae el ZIP en una carpeta nueva y comprue
     mkdir -p "$(dirname -- "$ruta")"
     cp -p -- "$carpeta/$ruta" "$ruta"
   done < "$carpeta/packaging/archivos.txt"
+  if git ls-files --error-unmatch SHA256SUMS.txt >/dev/null 2>&1; then
+    cp -- "$carpeta/SHA256SUMS.txt" SHA256SUMS.txt
+    sha256sum -c --quiet SHA256SUMS.txt
+    git add -- SHA256SUMS.txt
+  fi
   git add --pathspec-from-file=packaging/archivos.txt
   git diff --cached --check
   git diff --cached --stat
@@ -57,9 +62,9 @@ Para validar solo el repositorio y las pruebas puedes usar `python3 -B scripts/e
 
 | Archivo | Contenido |
 | --- | --- |
-| `DEM-v2.0.0-Termux.zip` | Ejecutable Android ARM64, instalador con respaldo, manual y fuentes integradas |
+| `DEM-v2.0.0-Termux-Android.zip` | Ejecutable Android ARM64, instalador con respaldo, manual y fuentes integradas |
 | `DEM-v2.0.0-GitHub.zip` | Repositorio con documentación, licencia, portada, automatizaciones y pruebas |
-| `DEM-v2.0.0-Pruebas.zip` | 68 casos automáticos y 100 manuales con un cuaderno sin conexión |
+| `DEM-v2.0.0-Pruebas.zip` | 72 casos automáticos y 100 manuales con un cuaderno sin conexión |
 
 ## Lista de salida
 

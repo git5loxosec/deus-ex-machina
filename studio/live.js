@@ -64,9 +64,12 @@ window.DEM=(()=>{
     for(const k of available)measured[k]=describe(k).slice(0,205);
     return {palette_proof:DemPalette.sample(),scene_proof:DemVision.sample(),selectors:DemRuntime.inventory(),modules:DemRuntime.names(),previous,active:[baseCode,baseCss,baseExtension],painted:state?.revision||0,clock:!!visible($('dem-clock')),faults:[...window.Missions.health(),...DemRuntime.faults()],client,project:id,page,width:innerWidth,height:innerHeight,selected,visible:available,measured,event:seen,results:receipts};
   }
+  // Las mediciones solo son válidas en la pestaña y el proyecto que las generaron.
+  let reportController=null,leaving=false;
   async function feedback(){
-    if(!ready||demo||safe()||document.hidden||!state||previewLook||!$('pair').hidden)return;
-    await api('/api/live/report',screen()).catch(()=>{});
+    if(leaving||!ready||demo||safe()||document.hidden||!state||previewLook||!$('pair').hidden)return;
+    reportController??=new AbortController();
+    await api('/api/live/report',screen(),'POST',reportController.signal).catch(()=>{});
   }
   function report(){clearTimeout(reportTimer);reportTimer=setTimeout(feedback,150)}
   function hue(s){
@@ -284,7 +287,10 @@ window.DEM=(()=>{
       }
     }
   }
-  function pauseStream(){++stream;controller?.abort();clearTimeout(reportTimer)}
+  function pauseStream(){
+    ++stream;controller?.abort();clearTimeout(reportTimer);
+    reportController?.abort();reportController=null;
+  }
   function reconnect(){
     pauseStream();if(!ready||document.hidden||demo||safe())return;
     report();poll(stream);
@@ -440,8 +446,8 @@ window.DEM=(()=>{
   $('sheet').addEventListener('close',continueReload);
   $('liveClose').onclick=()=>panel.close();
   document.addEventListener('visibilitychange',reconnect);
-  window.addEventListener('pagehide',pauseStream);
-  window.addEventListener('pageshow',ev=>{if(ev.persisted)reconnect()});
+  window.addEventListener('pagehide',()=>{leaving=true;pauseStream()});
+  window.addEventListener('pageshow',ev=>{leaving=false;if(ev.persisted)reconnect()});
   window.addEventListener('resize',()=>{badge();report()});
   function rehearsal(ops=[]){
     if(!state)return null;

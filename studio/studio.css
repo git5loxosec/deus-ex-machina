@@ -467,7 +467,26 @@ body.demClearChat #timeline {
 }
 .hasScene.demClearChat #timeline .answer {color:#fff}
 .hasScene.demClearChat #timeline .identity {color:#f6f6f8}
+.hasScene.demClearChat #timeline :is(.identity span,.receipt,.receipt button,.goal,.visualProof summary) {
+  color:#fafaff;
+  text-shadow:0 1px 3px #060721,0 0 6px #000,0 0 12px #0009;
+}
+.visualProof{width:fit-content;max-width:100%;margin:0;border:0;background:none;padding:0}
+.visualProof>summary{width:fit-content;min-height:44px;line-height:20px;color:var(--muted)}
+.visualProof[open]{width:100%;background:var(--surface);padding-inline:12px;margin-top:6px}
+.visualProof .receipt{margin:0 0 6px}
+.visualProof .receipt button{min-height:44px}
+.run:has(>.visualProof){margin-bottom:8px}
 
+
+/* La imagen del lienzo y los acentos del tema se pueden cambiar por separado. */
+body[data-spectrum]{--spectrum:linear-gradient(100deg,#ff6380,#ffa74e,#ffe778,#57efaa,#43d7ff,#8480ff,#dc8cff)}
+[data-spectrum] header::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--spectrum);pointer-events:none}
+[data-spectrum] #brand{background:var(--spectrum);background-clip:text;-webkit-background-clip:text;color:transparent}
+[data-spectrum] #brand svg{color:var(--accent)}
+body[data-spectrum] .composer{background:linear-gradient(var(--surface),var(--surface)) padding-box,var(--spectrum) border-box;border-color:transparent}
+[data-spectrum] .identity i{color:#95eaff}
+@media(forced-colors:active){[data-spectrum] #brand{color:ButtonText}}
 
 /* Una sola revisión de color para la interfaz completa. */
 [data-palette]:not(.hasScene) main{background:radial-gradient(ellipse at 88% 18%,color-mix(in srgb,var(--secondary) 10%,transparent),transparent 58%),radial-gradient(ellipse at 8% 92%,color-mix(in srgb,var(--accent) 6%,transparent),transparent 52%)}
@@ -553,3 +572,58 @@ details .agendaCard{margin-bottom:10px}
 .deviceDetails summary{cursor:pointer;font-weight:500;padding:12px 0}
 .devicePanel button{white-space:normal;line-height:1.35}
 @media(min-width:700px){.devicePanel{gap:12px}.deviceIntro{padding:20px}.devicePanel .item{padding-block:12px}}
+
+/* Fuentes locales y lectura con citas */
+#study{margin-block:14px;border:1px solid var(--line);padding:2px 14px;border-radius:15px;background:var(--surface);overflow-wrap:anywhere}
+#study summary{font-weight:640;font-size:14px;min-height:46px;line-height:1.45}
+#studyCount{color:var(--green);font-size:12px;margin-left:6px;font-weight:550}
+.studyBody{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding-bottom:13px}
+#studyIntro,#study p{margin:0;font-size:14px}
+.studyActions{display:flex;flex-wrap:wrap;gap:4px}
+.studyActions button{font-size:14px}
+#study small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.studyCheck{min-height:44px;display:flex;align-items:center;gap:10px;font-size:13px}
+.studyCheck input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+#study input[type=search]{background:var(--bg);width:100%}
+#studyStatus,.studyReason{white-space:pre-wrap;font-size:13px;line-height:1.6}
+#studyStatus{color:var(--green);max-height:36vh;overflow:auto}
+#studyStatus:empty,#studyAnswer:empty,#studyQuestions:empty{display:none}
+#studyAnswer article,.studyDoc,#studyQuestions button{border-top:1px solid var(--line);padding:12px 0;text-align:left}
+#studyAnswer article{font-size:14px;margin-top:10px}
+#studyAnswer blockquote{margin:9px 0 0;padding-left:12px;border-left:2px solid var(--accent);line-height:1.6}
+#study a{justify-content:flex-start;min-height:44px;padding:0;text-align:left;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.studyDoc{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:6px}
+.studyDoc div{min-width:0}
+.studyDoc button{color:var(--muted)}
+#studyQuestions button{display:block;width:100%;border-radius:0;font-size:14px;line-height:1.5}
+#studyQuestions button small{color:var(--accent);margin-bottom:4px}
+#studyBooks,#studyQuestions details{max-height:50vh;overflow:auto}
+
+.run.reacted{display:flex;flex-direction:column;align-items:flex-end;margin-bottom:14px}
+.run.reacted .question{padding-bottom:13px}
+.run.reacted .demReaction{display:inline-grid;place-items:center;min-width:37px;min-height:30px;margin:-7px 8px 0 0;position:relative;border-radius:16px;line-height:1;font:18px/1 "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif;background:var(--surface);border:1px solid #ffffff24;box-shadow:0 1px 4px #0004}
+
+/* Plugins · accesibles con una mano y con teclado */
+#sheetBody:has(#pluginPane){grid-template-columns:minmax(0,1fr)}
+#pluginPane,.pluginList,.pluginForm,.pluginList article{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;overflow-wrap:anywhere}
+#pluginPane h3{font-size:14px;letter-spacing:0;margin:5px 0 0}
+.pluginIntro{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}
+.pluginIntro small:last-child{color:var(--green)}
+.pluginGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.pluginGrid[data-group=github]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pluginTile i{color:#bdc3ff}.pluginGrid[data-group=google] i{color:#8adcc1}
+.pluginGrid[data-group=microsoft] i{color:#80c6ff}.pluginGrid[data-group=web] i{color:#ffad82}
+.pluginGrid[data-group=github] button{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;padding-inline:10px}
+.pluginGrid[data-group=github] i{grid-row:span 2}
+.pluginGrid[data-group=github] button small{justify-self:start}
+@media(max-width:360px){.pluginTile strong,.pluginTile small{font-size:12px}.pluginGrid[data-group=github] button{display:flex}}
+.pluginTile,.pluginList article{background:#ffffff05;border:1px solid var(--line);border-radius:14px;padding:12px}
+.pluginTile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;font-size:13px;min-height:58px;padding:10px 3px}
+.pluginTile strong{font-weight:580}.pluginTile .linked{color:var(--green)}
+.pluginTile:focus-visible,.pluginTile:hover{background:#ffffff0c;border-color:var(--accent)}
+.pluginBack{justify-self:start;padding:0 2px;font-size:14px;color:var(--muted);text-align:left}
+.pluginNote{color:var(--accent)}.pluginNote:empty{display:none}
+.pluginList strong{font-size:15px}.pluginList article p{font-size:13px!important}
+#pluginPane code{padding:10px;user-select:all}.pluginCode{font-size:23px;text-align:center;letter-spacing:2px}
+#pluginPane a,#pluginPane button{max-width:100%;white-space:normal}
+@media(min-width:540px){.pluginForm:has(input[type=search]){grid-template-columns:minmax(0,1fr) auto}}

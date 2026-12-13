@@ -52,6 +52,8 @@ pub fn sensitive(s: &str) -> bool {
     };
     v.contains(concat!("-----begin ", "private key-----"))
         || [
+            "client_secret\":",
+            "client_secret=",
             "apikey=",
             "api_key=",
             "api_key =",
@@ -123,6 +125,8 @@ pub struct Run {
     pub goal: String,
     pub status: String,
     pub reply: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
     pub steps: Vec<Step>,
     pub version: Option<u32>,
     pub lab: Option<crate::lab::Progress>,
@@ -143,6 +147,8 @@ pub struct Run {
     pub css_check: Option<crate::live::Op>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<crate::portrait::Portrait>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visual_scope: Option<crate::visual::Surface>,
     pub ui_focus: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ui_targets: Vec<String>,
@@ -356,6 +362,17 @@ impl Memory {
         }
         Ok(runs)
     }
+    pub fn dialogue_history(&self, before: Option<&str>) -> Result<Vec<Run>> {
+        let db = self.db()?;
+        let mut stmt=db.prepare("SELECT data FROM runs WHERE seq<COALESCE((SELECT seq FROM runs WHERE id=?1),9223372036854775807) AND json_extract(data,'$.reaction') IS NULL ORDER BY seq DESC LIMIT 12")?;
+        let mut rows = stmt.query([before])?;
+        let mut history = vec![];
+        while let Some(row) = rows.next()? {
+            history.push(serde_json::from_str(row.get_ref(0)?.as_str()?)?);
+        }
+        history.reverse();
+        Ok(history)
+    }
     pub fn last(&self) -> Result<Option<Run>> {
         Ok(self.history(1, None)?.pop())
     }
@@ -396,7 +413,12 @@ impl Memory {
         Ok(())
     }
     pub fn clear(&self) -> Result<()> {
-        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        crate::oauth::clear(self)?;
+        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols;
+        DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
+        DROP TABLE IF EXISTS study_paths; DROP TABLE IF EXISTS study_shelves;
+        DROP TABLE IF EXISTS study_fts; DROP TABLE IF EXISTS study_parts;
+        DROP TABLE IF EXISTS study_docs; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
     #[cfg(test)]

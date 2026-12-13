@@ -2,6 +2,12 @@
 
 DEM v2 reúne la terminal de Termux y el entorno web de Studio. La etiqueta de esta entrega es `v2.0.0`. [Instalar o actualizar](#instalación-y-actualización) · [Verificar la versión](../VERIFICACION.md)
 
+**Plugins** · Abre **+ → Plugins** o escribe `:plugins` dentro de DEM. Para una primera prueba sin cuenta, escribe `:github rust-lang/rust` y `:maps San Juan` por separado. Puedes conectar Gmail, Drive, Calendar, Outlook, OneDrive y el calendario de Microsoft por proyecto. [Registro de aplicaciones, permisos y ejemplos](PLUGINS.md).
+
+**Biblioteca de estudio** · Instala `poppler` para PDF con texto y `python` para EPUB. En **Memoria → Biblioteca de estudio** puedes añadir libros desde el teléfono, contrastar temas de Rust y guardar síntesis con citas. [Cómo trabajar con libros, carpetas y fuentes oficiales](ESTUDIO.md).
+
+**Reacciones locales** · Prueba «¡Muchas gracias, DEM!» y «Jajajaja». Si el mensaje es solo un gesto social, aparece una reacción junto a tu texto. Se guarda en el historial, sin rondas del modelo ni herramientas. Las preguntas, instrucciones y correcciones conservan su flujo habitual. Una respuesta ambigua como «ok» ante una pregunta abierta requiere interpretación.
+
 El historial conserva la posición de lectura al recibir mensajes. La pregunta, la respuesta y la comprobación permanecen en el mismo hilo. Puedes cerrar DEM con una pregunta pendiente y retomarla en el mismo proyecto.
 
 Escribe en **Presencia** lo que quieras construir. DEM puede crear un módulo de su propia interfaz, moverlo, editarlo y retirarlo. La propuesta incluye el destino, los requisitos y las comprobaciones. El núcleo conserva el historial, el código y las decisiones en tu espacio de trabajo.
@@ -38,13 +44,23 @@ La paleta admite uno o dos colores habituales, además de valores `#RRGGBB`. Con
 
 ## El chat y el proyecto
 
-Studio y los archivos de un proyecto son destinos distintos. Cuando pidas un cambio visual, indica si debe afectar **la interfaz de DEM** o **la página del proyecto**. Si falta un destino claro, responde la pregunta de aclaración antes de revisar el cambio.
+La elección de **este chat** o **mi proyecto** se conserva durante los ajustes del mismo hilo, incluso si reinicias DEM. Un cambio de tema o una indicación explícita puede redirigir la conversación. Cada proyecto tiene su propio historial. La apariencia de Studio se comparte entre proyectos.
+
+En un proyecto de demostración, pide cambiar la paleta a verde y gris. Después cambia el fondo a un color sólido, consulta el estado del chat y deshaz el último ajuste con `:ui deshacer`. **Ver comprobación** muestra lo que se pudo verificar desde esa pestaña.
 
 Para comprobar la diferencia, abre un proyecto vacío y pide un fondo para Studio. Revisa la vista activa y confirma que los archivos del proyecto no cambiaron. Puedes ajustar el fondo, sus animaciones y el filtro de conversación por separado. Una consulta de estado debe revisar el cambio existente; no hace falta aplicar otra modificación. Usa `:ui deshacer` para volver al ajuste anterior.
 
-Las reglas de fondo y filtro consultan hasta doce turnos recientes. El navegador comprueba el lienzo y los estilos calculados sin enviar imágenes. Si una regla personalizada tapa el fondo o si la pestaña no confirma el resultado, DEM puede informar que el ajuste se guardó pero no pudo verificarse en pantalla.
+Las correcciones del fondo consultan los pedidos del hilo en SQLite. El navegador comprueba el lienzo y los estilos calculados sin enviar imágenes. Para el arcoíris comprueba, además, muestras de las siete franjas dibujadas. Si una regla personalizada tapa el fondo o si la pestaña no confirma el resultado, DEM puede informar que el ajuste se guardó pero no pudo verificarse en pantalla.
 
 La actualización conserva los archivos existentes del proyecto. Consulta el historial antes de revertir ediciones anteriores.
+
+## Continuidad entre proyectos
+
+Crea el proyecto con `Crea un proyecto llamado Faro`. Desde Principal, prueba `En el proyecto Faro, crea una tarea cuando conecte el cargador: leer Rust`. El plan de Faro debe mostrar **Requiere cargador conectado**. Una condición de carga restringe cuándo se puede trabajar. No concede por sí sola permiso para ejecutar una orden.
+
+Con `En el proyecto Faro, busca en Google Maps San Juan`, Studio cambia de proyecto antes de preparar el enlace. En la sesión abierta, los borradores se recuperan al volver a su proyecto. Para conservar una decisión aunque cierres el navegador, usa `:remember texto`.
+
+`DEM Core` está reservado para la copia de trabajo que abre `:source`. Si dos proyectos comparten un nombre, indica el identificador que aparece en `:projects`. Vaciar la memoria de un proyecto elimina también su configuración local de plugins y el índice de lectura. Conserva los libros originales, las versiones y los archivos de trabajo.
 
 ## Probar desde el móvil
 
@@ -54,13 +70,27 @@ Para señalar un elemento existente toca **+ → Señalar en DEM**, toca el elem
 
 Una función original en lenguaje natural necesita un modelo configurado. Prueba «En tu interfaz crea un menú llamado Matiz justo antes del formulario de notas. Debe permitir pintar de coral el botón Enviar y deshacer el cambio. Programa y prueba las dos acciones». Este es un ejemplo de petición abierta. El resultado depende del modelo. También puedes entregar código con `:modulo` o editar las fuentes directamente.
 
+En el ZIP de pruebas extraído, `python flujo.py --cli` comprueba las consultas locales, la creación simultánea, la separación por proyecto y la limpieza de un entorno temporal. [Resultados y alcance de la auditoría](AUDITORIA.md).
+
 ## Instalación y actualización
 
 Si DEM está abierto, escribe `exit` en su intérprete antes de actualizar. Mantén la configuración y el mismo `DEM_WORKSPACE`. El instalador comprueba la versión del ejecutable y guarda una copia del anterior cuando es diferente.
 
-### Termux para Android ARM64
+### Termux · Si DEM ya está instalado
 
-Guarda [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) en Descargas. Si Termux necesita acceso, ejecuta `termux-setup-storage` y acepta el permiso. Si falta `unzip`, instálalo con `pkg install unzip`. Pega el bloque completo en Bash.
+Si ves **DEM instalado en …/usr/bin/dem**, la compilación terminó. Desde cualquier carpeta de Termux ejecuta lo siguiente.
+
+```bash
+"$PREFIX/bin/dem" --open
+```
+
+En las próximas sesiones puedes usar `dem --open`. La opción `--open` se escribe después del programa. Si el navegador no se abre automáticamente, abre el enlace privado que imprime DEM en ese mismo teléfono. Comprueba la versión con `"$PREFIX/bin/dem" --version`.
+
+### Termux ARM64 · Instalar el ZIP precompilado
+
+Guarda [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) en **Descargas**. Esta opción evita compilar Rust en el teléfono. Si ya tienes el ZIP extraído, entra en la carpeta que contiene `abrir.sh` y ejecuta `bash abrir.sh`.
+
+Si conservas el ZIP, instala `unzip` con `pkg install unzip` si hace falta. Si Termux no puede leer Descargas, usa `termux-setup-storage` y concede el acceso. Pega este bloque en Bash. Busca la copia más reciente de la edición Android.
 
 ```bash
 (
@@ -69,37 +99,53 @@ Guarda [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-
   for f in /sdcard/Download/DEM-v2.0.0-Termux-Android*.zip; do
     if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
   done
-  [[ -n "$zip" ]] || { echo "Falta el ZIP de Termux con Termux:API en Descargas"; exit 1; }
+  [[ -n "$zip" ]] || { echo "Falta DEM-v2.0.0-Termux-Android.zip en Descargas"; exit 1; }
   dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
   unzip -q "$zip" -d "$dir"
   bash "$dir/abrir.sh"
 )
 ```
 
-El paquete incluye el ejecutable para ARM64 y el código fuente. El atajo `abrir.sh` comprueba los archivos, instala DEM y abre el ejecutable recién instalado. Si la comprobación falla, se detiene. En próximas sesiones usa `dem --open`. Con `dem --version` verás `DEM v2.0.0`.
+### Termux · Compilar desde GitHub
 
-Si aún ves una versión anterior, sal con `exit` de la sesión anterior y cierra su pestaña. En Bash compara `command -v dem`, `dem --version` y `"$PREFIX/bin/dem" --version`. Si la última orden muestra `DEM v2.0.0`, abre `"$PREFIX/bin/dem" --open` y usa el enlace nuevo. Si prefieres comprobar primero la interfaz integrada, añade `--safe-ui`. Los mensajes antiguos del historial permanecen como estaban.
-
-### Desde el código fuente en Termux
-
-El archivo `DEM-v2.0.0-GitHub.zip` contiene las fuentes de la misma entrega y los archivos de Cargo en la raíz. La primera compilación descarga dependencias. También necesitas Rust y Clang para compilar cambios del núcleo desde Studio.
+Para una primera instalación desde las fuentes, ejecuta el bloque completo en Termux. La primera compilación descarga dependencias y puede tardar varios minutos.
 
 ```bash
-pkg install unzip rust clang
 (
   set -e
-  d=$(mktemp -d "$HOME/dem-v2-src.XXXXXX")
-  unzip -q /sdcard/Download/DEM-v2.0.0-GitHub.zip -d "$d"
-  cd "$d"
-  bash install.sh
-  dem --version
-  dem --open
+  cd "$HOME"
+  pkg install git rust clang
+  git clone https://github.com/git5loxosec/deus-ex-machina.git
+  cd deus-ex-machina
+  bash install.sh --build
+  "$PREFIX/bin/dem" --version
+  "$PREFIX/bin/dem" --open
 )
 ```
 
-### Linux
+Si ya clonaste el repositorio, conserva esa carpeta. Para compilar cambios, entra en ella y ejecuta `bash install.sh --build`. Si la instalación ya terminó, basta con `dem --open`. Puedes comprobar qué copia se ejecuta con `command -v dem`.
 
-Extrae el ZIP en una carpeta vacía. Con Rust, Cargo y un compilador C instalados, entra en esa carpeta y ejecuta `bash install.sh`. Inicia `~/.local/bin/dem` y abre el enlace que imprime. `DEM_BIN_DIR` permite elegir el directorio de instalación, `CARGO_TARGET_DIR` el directorio de compilación y `DEM_JOBS` el número de procesos. Si el ejecutable anterior es distinto se conserva una copia antes de sustituirlo. Al reinstalar un ejecutable idéntico se conserva el existente.
+### Linux de escritorio · Compilar desde GitHub
+
+Instala Git, Rust, Cargo y un compilador de C. En Linux de escritorio, DEM se instala en `$HOME/.local/bin` de forma predeterminada.
+
+```bash
+(
+  set -e
+  cd "$HOME"
+  git clone https://github.com/git5loxosec/deus-ex-machina.git
+  cd deus-ex-machina
+  bash install.sh --build
+  "$HOME/.local/bin/dem" --version
+  "$HOME/.local/bin/dem"
+)
+```
+
+Abre en el mismo equipo el enlace privado de Studio que aparece en la terminal. Si has definido `DEM_BIN_DIR`, usa el ejecutable `dem` de ese directorio en ambas plataformas.
+
+### Compilar un ZIP de fuentes ya descargado
+
+Si descargaste `DEM-v2.0.0-GitHub.zip`, extráelo en una carpeta nueva dentro de tu directorio personal. Entra en la carpeta donde están `Cargo.toml` e `install.sh`. En Termux instala Rust y Clang con `pkg install rust clang`. En ambas plataformas ejecuta `bash install.sh --build` y abre el programa con la orden indicada para tu plataforma. `CARGO_TARGET_DIR` define el directorio de compilación y `DEM_JOBS` el número de procesos. Si el ejecutable anterior es distinto se conserva una copia antes de sustituirlo. Al reinstalar un ejecutable idéntico se conserva el existente.
 
 La aplicación se sirve en `127.0.0.1`. Abre el enlace privado que aparece al iniciar. En otra máquina, su dirección local corresponde a esa máquina. El enlace da acceso a la sesión y a las aprobaciones. No lo publiques. Se renueva al reiniciar. Con `dem --no-web` se usa solo la terminal y con `dem --serve` se inicia solo el servidor.
 

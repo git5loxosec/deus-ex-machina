@@ -384,13 +384,27 @@ pub fn restore(dir: &Path, v: u32) -> Result<u32> {
     r
 }
 
+// Un solo escritor del catálogo entre procesos. El bloqueo se libera al cerrar el archivo.
 impl Store {
+    pub(crate) fn catalog_lock(&self) -> Result<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(self.root.join(".catalog.lock"))?;
+        fs2::FileExt::lock_exclusive(&file)?;
+        Ok(file)
+    }
     pub fn new(root: PathBuf) -> Result<Self> {
         fs::create_dir_all(&root)?;
         let root = root.canonicalize()?;
         let s = Self { root };
         crate::defense::init(&s.root)?;
         let _ = crate::defense::inspect(&s.root);
+        let catalog = s.catalog_lock()?;
         for (id, name) in [(DEFAULT, "Principal"), (STUDIO, "DEM Studio")] {
             if !s.root.join(id).try_exists()? {
                 s.seed(id, name)?;
@@ -402,6 +416,7 @@ impl Store {
         {
             crate::source::upgrade(&draft, true)?;
         }
+        drop(catalog);
         Ok(s)
     }
     pub fn dir(&self, id: &str) -> Result<PathBuf> {
@@ -438,7 +453,10 @@ impl Store {
         Ok(out)
     }
     fn seed(&self, id: &str, name: &str) -> Result<ProjectMeta> {
-        let dir = self.root.join(id);
+        let dst = self.root.join(id);
+        ensure!(!dst.try_exists()?, "El proyecto ya existe");
+        // Las otras pestañas solo verán el proyecto después de terminar su primera versión.
+        let dir = self.root.join(format!(".creating-{}", random_id(10)?));
         fs::create_dir(&dir)?;
         let m = ProjectMeta {
             id: id.into(),
@@ -447,14 +465,27 @@ impl Store {
             status: "draft".into(),
             ..Default::default()
         };
-        self.save(&m)?;
-        if id == STUDIO {
-            for (name, text) in ASSETS {
-                atomic(&dir.join(name), text.as_bytes())?;
+        let created = (|| -> Result<()> {
+            atomic(&dir.join("project.json"), &serde_json::to_vec_pretty(&m)?)?;
+            if id == STUDIO {
+                for (name, text) in ASSETS {
+                    atomic(&dir.join(name), text.as_bytes())?;
+                }
+                snapshot(&dir)?;
+            } else if id == "dem-core" {
+                crate::source::write_base(&dir, false)?;
             }
-            snapshot(&dir)?;
+            fs::rename(&dir, &dst)?;
+            Ok(())
+        })();
+        if created.is_err() {
+            let _ = fs::remove_dir_all(&dir);
         }
+        created?;
         Ok(m)
+    }
+    pub(crate) fn create_core(&self) -> Result<ProjectMeta> {
+        self.seed("dem-core", "DEM Core")
     }
     pub fn create(&self, name: &str) -> Result<ProjectMeta> {
         let name = name.trim();
@@ -465,11 +496,16 @@ impl Store {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("-");
+        ensure!(
+            slug != "dem-core",
+            "DEM Core está reservado para el núcleo. Usa :source para abrirlo o elige otro nombre."
+        );
         let base = if slug.is_empty() {
             "proyecto"
         } else {
             &slug[..slug.len().min(40)]
         };
+        let _catalog = self.catalog_lock()?;
         let mut id = base.to_owned();
         for n in 2..10000 {
             if self.root.join(&id).symlink_metadata().is_err() {
@@ -480,6 +516,7 @@ impl Store {
         bail!("Elige otro nombre")
     }
     pub fn delete(&self, id: &str) -> Result<()> {
+        let _catalog = self.catalog_lock()?;
         ensure!(id != DEFAULT && id != STUDIO, "Proyecto del sistema");
         self.meta(id)?;
         fs::remove_dir_all(self.dir(id)?)?;

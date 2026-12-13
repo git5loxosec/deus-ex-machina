@@ -10,6 +10,7 @@ use anyhow::Result;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
     Greeting,
+    Decline,
     Capabilities,
     Inspect,
     Clarify,
@@ -308,7 +309,7 @@ pub fn follow(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<O
     if (!clarify && elsewhere(&n)) || guarded(&n) {
         return Ok(None);
     }
-    let history = mem.history(12, before)?;
+    let history = mem.dialogue_history(before)?;
     let prior = previous_turn(&history);
     let was_scene = prior.is_some_and(|r| {
         r.ui_focus.as_deref() == Some("scene") || r.ui_focus.as_deref() == Some("chat_glass")
@@ -360,10 +361,12 @@ pub fn respond(turn: Turn, live: &Live, id: &str, r: &mut Run) -> Result<()> {
     r.provider = "Local".into();
     r.goal = "Conversación".into();
     r.reply=match turn {
+        Turn::Decline=>"Entendido. Lo dejamos aquí.".into(),
         Turn::Greeting=>"¡Hola! Soy DEM. ¿Qué quieres hacer hoy?".into(),
         Turn::Capabilities=>"Entiendo que te refieres a mi propia interfaz. Puedo cambiar este chat en vivo y probar cambios de código en Studio. Si me pides un cambio en tu página, trabajaré en el proyecto.".into(),
         Turn::Inspect=>{
             r.goal="Comprobar el fondo de este chat".into();
+            r.visual_scope=Some(crate::visual::Surface::Chat);
             r.objective.destination=STUDIO.into();
             r.evidence="Consulta visual".into();
             live.scene_status(id,&r.client)?

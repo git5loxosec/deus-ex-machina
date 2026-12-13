@@ -19,6 +19,7 @@ VERSION = PACKAGE['version']
 REPO = PACKAGE['repository']
 HITS = 'https://hits.dwyl.com/' + REPO.removeprefix('https://github.com/')
 PREFIX = f'DEM-v{VERSION}-'
+ANDROID = 'Termux-Android'
 DIST = ROOT/'dist'
 MANIFEST = 'packaging/archivos.txt'
 
@@ -42,7 +43,7 @@ def content(name):
 def check_readme(text):
     # La etiqueta y el activo son el contrato de la descarga. La prosa puede cambiar.
     tag = f'{REPO}/releases/tag/v{VERSION}'
-    asset = f'{REPO}/releases/download/v{VERSION}/{PREFIX}Termux.zip'
+    asset = f'{REPO}/releases/download/v{VERSION}/{PREFIX}{ANDROID}.zip'
     urls = set(re.findall(r'https://[^\s<>"\')]+', text))
     require(asset in urls and tag in urls, 'Revisa la descarga de Termux y la etiqueta pública')
     require(all(url == asset for url in urls if url.startswith(REPO + '/releases/download/')),
@@ -77,8 +78,8 @@ def termux(src):
     # El binario debe proceder de la compilación Android correspondiente al mismo código.
     out = {n:v for n,v in src.items() if n.startswith(('src/','studio/','tests/','scripts/bench'))
            or n in ('Cargo.toml','Cargo.lock','config.toml.example','install.sh',
-                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md')}
-    out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md').replace(b'(DOT.md)',b'(docs/DOT.md)').replace(b'(PLAN-ANDROID.md)',b'(docs/PLAN-ANDROID.md)')
+                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md')}
+    out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md').replace(b'(DOT.md)',b'(docs/DOT.md)').replace(b'(PLAN-ANDROID.md)',b'(docs/PLAN-ANDROID.md)').replace(b'(ESTUDIO.md)',b'(docs/ESTUDIO.md)').replace(b'(PLUGINS.md)',b'(docs/PLUGINS.md)').replace(b'(AUDITORIA.md)',b'(docs/AUDITORIA.md)')
     out['VERIFICACION.md'] = src['VERIFICACION.md'].replace(b'docs/GUIA.md',b'README.md')
     for n in ('abrir.sh','LEEME.txt'):
         out[n] = src['packaging/'+n]
@@ -123,4 +124,4 @@ if __name__ == '__main__':
     pack('GitHub',src)
     pack('Pruebas',build())
     if not args.sin_android:
-        pack('Termux',termux(src))
+        pack(ANDROID,termux(src))

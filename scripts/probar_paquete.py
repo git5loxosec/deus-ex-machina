@@ -19,7 +19,7 @@ class Publicacion(unittest.TestCase):
     def setUpClass(cls):
         cls.files = pkg.sources()
         cls.readme = cls.files['README.md'].decode()
-        cls.asset = f'{pkg.PREFIX}Termux.zip'
+        cls.asset = f'{pkg.PREFIX}{pkg.ANDROID}.zip'
 
     def test_redaccion_independiente_de_la_version(self):
         # Formato de la portada que acompañaba a v2.0.0 en GitHub.
@@ -45,7 +45,7 @@ class Publicacion(unittest.TestCase):
 
     def test_enlaces_locales(self):
         links = re.compile(r'(?:\]\(|(?:href|src)=")([^")]+)')
-        for document in ['README.md', 'docs/GUIA.md', 'docs/PUBLICAR.md', 'docs/ARQUITECTURA.md', 'docs/DOT.md', 'docs/PLAN-ANDROID.md']:
+        for document in ['README.md', 'docs/GUIA.md', 'docs/PUBLICAR.md', 'docs/ARQUITECTURA.md', 'docs/DOT.md', 'docs/PLAN-ANDROID.md', 'docs/PLUGINS.md', 'docs/AUDITORIA.md', 'docs/ESTUDIO.md', 'VERIFICACION.md', 'CHANGELOG.md', 'SECURITY.md']:
             text = self.files[document].decode()
             for url in links.findall(text):
                 path = unquote(url.split('#')[0])
@@ -60,16 +60,108 @@ class Publicacion(unittest.TestCase):
         self.assertEqual(svg.tag, '{http://www.w3.org/2000/svg}svg')
         self.assertIn('Autonomous Cognitive Presence', ''.join(svg.itertext()))
 
+    def bloque(self, titulo):
+        section = self.readme.split('### '+titulo, 1)[1].split('\n### ', 1)[0]
+        block = re.search(r'```bash\n(.*?)\n```', section, re.S)
+        self.assertIsNotNone(block, titulo)
+        return block.group(1)
+
     def test_instrucciones_de_instalacion(self):
-        body = re.search(r'```bash\n(\(\n.*?\n\))\n```', self.readme, re.S)
-        self.assertIsNotNone(body)
-        snippet = body.group(1)
-        for name in ['docs/GUIA.md', 'packaging/LEEME.txt']:
-            self.assertIn(snippet, self.files[name].decode(), name)
-        subprocess.run(['bash', '-n'], input=snippet, check=True, text=True)
+        for heading in ['Termux · Si DEM ya está instalado', 'Termux ARM64 · Instalar el ZIP precompilado',
+                        'Termux · Compilar desde GitHub', 'Linux de escritorio · Compilar desde GitHub']:
+            snippet = self.bloque(heading)
+            self.assertIn(snippet, self.files['docs/GUIA.md'].decode())
+            subprocess.run(['bash', '-n'], input=snippet, check=True, text=True)
+        self.assertIn(self.bloque('Termux ARM64 · Instalar el ZIP precompilado'),
+                      self.files['packaging/LEEME.txt'].decode())
+        self.assertEqual(self.bloque('Termux · Si DEM ya está instalado'), '"$PREFIX/bin/dem" --open')
+
+    def probar_instalacion(self, termux):
+        # El instalador real se ejecuta en un HOME temporal con Git, pkg y Cargo simulados.
+        heading = ('Termux' if termux else 'Linux de escritorio')+' · Compilar desde GitHub'
+        snippet = self.bloque(heading)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)/'Mi directorio'
+            prefix = home/'com.termux/files/usr'
+            tools = home/'tools'
+            tools.mkdir(parents=True)
+            env = dict(HOME=str(home), PATH=str(tools)+os.pathsep+os.environ['PATH'],
+                       DEM_SRC=str(pkg.ROOT), DEM_VERSION='DEM v'+pkg.VERSION)
+            if termux:
+                env['PREFIX'] = str(prefix)
+            for name, stub in {
+                'pkg': 'test "$*" = "install git rust clang"',
+                'git': 'test "$*" = "clone '+pkg.REPO+'.git"\nmkdir deus-ex-machina\n'
+                       'cp "$DEM_SRC/Cargo.toml" "$DEM_SRC/install.sh" deus-ex-machina/',
+                'cargo': 'mkdir -p target/release\ncat > target/release/deus-ex-machina <<\'APP\'\n'
+                         '#!/usr/bin/env bash\nif [[ "$1" = --version ]]; then echo "$DEM_VERSION"; '
+                         'else printf "%s|%s\\n" "$0" "$1" > "$HOME/arranque"; fi\nAPP\n'
+                         'chmod +x target/release/deus-ex-machina'
+            }.items():
+                p = tools/name
+                p.write_text('#!/usr/bin/env bash\nset -eu\n'+stub+'\n')
+                p.chmod(0o755)
+            result = subprocess.run(['bash', '-c', snippet], env=env, cwd=home,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            expected = (prefix if termux else home/'.local')/'bin/dem'
+            self.assertEqual((home/'arranque').read_text().strip(),
+                             str(expected)+'|'+('--open' if termux else ''))
+            self.assertIn('DEM instalado en '+str(expected), result.stdout)
+
+    def test_clon_termux(self):
+        self.probar_instalacion(True)
+
+    def test_clon_linux(self):
+        self.probar_instalacion(False)
+
+    def test_abrir_en_termux_arm64(self):
+        # Los scripts son los distribuidos. Un lanzador de prueba sustituye solo al ELF de Android.
+        with tempfile.TemporaryDirectory() as path:
+            home = Path(path)/'Directorio privado'
+            root = home/'DEM de prueba'
+            tools = home/'com.termux/files/usr/bin'
+            tools.mkdir(parents=True)
+            binary = root/'bin/android-arm64/dem'
+            binary.parent.mkdir(parents=True)
+            env = dict(HOME=str(home), PREFIX=str(tools.parent), PATH=str(tools)+os.pathsep+os.environ['PATH'])
+            (tools/'uname').write_text('#!/usr/bin/env bash\necho aarch64\n')
+            (tools/'uname').chmod(0o755)
+            installed = tools/'dem'
+            installed.write_text('anterior')
+            for src in ('packaging/abrir.sh', 'install.sh', 'Cargo.toml'):
+                (root/Path(src).name).write_bytes(self.files[src])
+            binary.write_text('#!/usr/bin/env bash\nset -eu\nif [[ "$1" = --version ]]; then echo "DEM v'+pkg.VERSION+
+                              '"; else printf "%s|%s" "$0" "$1" > "$HOME/inicio"; fi\n')
+            (binary.parent/'SHA256SUMS').write_text(pkg.digest(binary.read_bytes())+'  dem\n')
+            sums = ''.join(pkg.digest(p.read_bytes())+'  ./'+p.relative_to(root).as_posix()+'\n'
+                           for p in sorted(root.rglob('*')) if p.is_file())
+            (root/'SHA256SUMS.txt').write_text(sums)
+            def launch():
+                return subprocess.run(['bash', str(root/'abrir.sh')], env=env, cwd=home,
+                                      capture_output=True, text=True, timeout=15)
+            for _ in range(2):
+                result = launch()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((home/'inicio').read_text(), str(installed)+'|--open')
+                (home/'inicio').unlink()
+            backups = list(tools.glob('dem.bak-*'))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(), 'anterior')
+            expected = installed.read_bytes()
+            binary.write_bytes(b'incompleto')
+            self.assertNotEqual(launch().returncode, 0)
+            self.assertFalse((home/'inicio').exists())
+            self.assertEqual(installed.read_bytes(), expected)
+
+    def test_cuaderno_incluye_flujo(self):
+        kit = pkg.build()
+        self.assertEqual(kit['flujo.py'], self.files['tests/flow.py'])
+        self.assertEqual(kit['AUDITORIA.md'], self.files['docs/AUDITORIA.md'])
+        self.assertIn('python flujo.py --cli', kit['GUIA.txt'].decode())
 
     def test_descargas_duplicadas(self):
-        snippet = self.readme.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        snippet = self.bloque('Termux ARM64 · Instalar el ZIP precompilado')
         snippet = snippet.replace('/sdcard/Download', '"$HOME/Descargas"')
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'Descargas'
@@ -78,7 +170,8 @@ class Publicacion(unittest.TestCase):
             def execute():
                 return subprocess.run(['bash', '-c', snippet], env=env, capture_output=True, text=True)
             self.assertNotEqual(execute().returncode, 0)
-            for name, stamp in [(self.asset, 100), (self.asset[:-4]+' (1).zip', 200)]:
+            for name, stamp in [(self.asset, 100), (self.asset[:-4]+' (1).zip', 200),
+                                (pkg.PREFIX+'Termux.zip', 300)]:
                 file = folder / name
                 with ZipFile(file, 'w') as z:
                     z.writestr('abrir.sh', f'echo {stamp}\n')

@@ -2,19 +2,43 @@
 
 Pruebas de desarrollo en Linux x86-64 con espacios de trabajo temporales. Los ensayos con proveedores emplean servidores locales que devuelven planes controlados. La compilación de Android se inspeccionó como ELF. Queda pendiente el ensayo en un teléfono físico con Termux y con un modelo real.
 
+## Auditoría funcional del 13 de diciembre de 2026
+
+[Resultados, correcciones y límites de la comprobación](docs/AUDITORIA.md). Para repetir la regresión de terminal tras `cargo build --locked`, ejecuta `DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina" python3 -B tests/flow.py --cli`. La misma prueba se distribuye como `flujo.py` en el cuaderno descargable.
+
+## Plugins
+
+- `cargo test --locked` comprueba la selección de servicio, los límites, los filtros, los permisos y la renovación. Un servidor local devuelve datos sintéticos con los formatos de GitHub, Gmail, Drive, Calendar y Microsoft Graph. El retorno de Google se prueba en una escucha local con aceptación, rechazo y estado incorrecto.
+- `python3 -B tests/plugins.py chromium firefox webkit` comprueba 13 opciones, cinco tamaños de pantalla, autorización pendiente en otra pestaña, cancelación, activación de lectura en Drive y aislamiento del historial. Usa un registro de prueba y resultados simulados para los datos privados. Ejecuta los motores en serie si comparten el puerto 8976.
+- Se consultaron los repositorios públicos `rust-lang/rust` y `tokio-rs/tokio` y las incidencias de `rust-lang/book` con la API de GitHub. Las consultas a cuentas reales de Google y Microsoft y el consentimiento real de los tres proveedores quedan pendientes. El [manual](docs/PLUGINS.md) explica cómo probarlos en el dispositivo.
+
+En un ensayo adicional se usó una copia de prueba con dos transportes locales que simulaban las API y los servidores OAuth. Se completaron 24 solicitudes locales con datos ficticios. Los siete servicios con cuenta conservaron el acceso tras reiniciar el intérprete. Se probaron tres renovaciones y la descarga, el estudio y la recuperación de un libro tras desconectar Drive. Los paquetes distribuidos usan los servicios HTTPS oficiales.
+
+Al ejecutar varios motores a la vez, una comprobación de WebKit leyó el fondo antes de completar el cambio de tamaño. Ahora se comprueban la dimensión pintada y la visibilidad antes de muestrear el lienzo. En la prueba de edición en vivo se agotó el plazo al volver a pegar el archivo completo. Para añadir una línea se coloca el cursor al final, se introduce el texto y se confirma que todo el prefijo permanece idéntico antes de guardar.
+
+## Biblioteca de estudio
+
+- `python3 tests/lecturas.py --dem target/debug/deus-ex-machina` genera una colección temporal y ejecuta diez comprobaciones de lectura, continuidad, recuperación y eliminación sin cambiar tus libros.
+- `python3 tests/study.py chromium firefox webkit` usa un modelo local simulado para comprobar el consentimiento, las citas, la reutilización opcional y el aislamiento entre proyectos. Usa anchos de 320, 384, 768 y 1366 px.
+- En Linux se necesita `pdftotext` de `poppler-utils` y Python 3. En Termux se instalan con `pkg install poppler python`.
+- La consulta real al libro de Rust se puede repetir con `:investigar préstamos en Rust`, `:biblioteca actualizar` y `:biblioteca oficial no`. Al repetir la primera consulta sin conexión debe poder recuperarse el pasaje guardado.
+
 ## Pruebas disponibles
 
 | Prueba | Comprobaciones |
 |---|---|
+| `tests/flow.py` | Selección de proyecto antes de consultar Maps o los libros, tareas condicionadas, notas escritas durante el guardado y acceso al núcleo. |
+| `tests/reactions.py` | Reacciones locales, mensajes mixtos, preguntas pendientes, reinicio, contexto del proveedor simulado y pantallas táctiles. |
 | `tests/android.py` | Clientes simulados en Linux, lectura incompleta, errores, desconexión antes de aprobar, compilación real de una caja de Rust, proyecto y avisos tras reiniciar. En Studio también comprueba voz, archivos, fotos y vistas de 320, 384, 768, 1440 y 820 px. |
 | `tests/agenda.py` | Plan táctil, dependencias, confirmación, aislamiento entre proyectos, bloqueo y verificación a 320, 384, 768 y 1440 px. |
-| `cargo test --locked` | 65 pruebas del núcleo, incluidos el historial, la memoria, las ediciones, los módulos, la selección de destino y la recuperación. |
+| `cargo test --locked` | 88 pruebas del núcleo, incluidos el historial, la memoria, las ediciones, los módulos, la selección de destino y la recuperación. |
 | `tests/version.py` | Comprueba el lema completo en la bienvenida, el desbordamiento horizontal y la versión en terminal, título y ajustes. |
 | `tests/reasoning.py` | Simula un modelo que comprueba otro archivo, una edición externa y un cierre válido. Prueba también la conversación, una capa de efectos oculta y el cambio de proyecto con un borrador en una pantalla táctil emulada. |
 | `tests/portrait.py` | Comprueba el seguimiento de un autorretrato entre sesiones y la creación de una variante de color. Verifica la imagen, la descarga PNG, la ausencia de llamadas al modelo y que el proyecto no cambie. También comprueba la aclaración de un destino ambiguo con un proveedor simulado. |
 | `tests/checkpoint.py` | A 320 × 640, comprueba dos páginas de doce turnos, pulsaciones simultáneas, una nota desde terminal, una tercera página de decisiones, reinicio y respuesta a una pregunta antigua. |
 | `tests/continuity.py` | Comprueba que una respuesta de paleta retoma la pregunta pendiente tras reiniciar y verifica cuatro estilos. Cubre deshacer, rehacer, decisiones, hilos, búsqueda, conflictos de estilo, cancelación y seguimiento con un proveedor simulado. |
 | `src/tests.rs`, memoria | Reconstruye el índice corto, recupera una referencia tras 200 turnos, recorre 202 entradas por páginas y comprueba el aislamiento. Verifica la recuperación de preguntas antiguas, el rechazo de una copia corrupta o de otro proyecto y la conservación del destino si ya hay memoria. |
+| `tests/visual.py` | Reproduce el hilo del arcoíris. Comprueba el color de siete franjas, los acentos del tema, la conservación de controles y efectos, el reinicio y los tamaños 320 × 580, 384 × 686, 844 × 390, 768 × 1024 y 1440 × 900. Detecta un lienzo vacío y una sustitución propuesta por un proveedor simulado. |
 | `tests/dialogue.py` | Comprueba solicitudes de fondo y filtro en una pantalla móvil, sin llamadas al proveedor ni cambios en los archivos del proyecto. Cubre seguimiento, reinicio y reversión. Una regla CSS de prueba comprueba que un efecto persistente se informa como resultado parcial. |
 | `tests/dialogue.py` con instrucciones de proyecto | El proveedor simulado intenta editar ante una pregunta de explicación. Después propone dos lecturas idénticas en una tarea de página. Se exige que el motor ejecute una sola lectura y conserve el parche pendiente de aprobación. |
 | `tests/defense.py` | Interrupción de un trabajo supervisado, invalidación de aprobaciones de dos proyectos, enlace retirado tras recuperar, conservación de notas y ficheros, detección de cambios del paquete activo, revisión desde la terminal y pausa de los modelos. Cuenta las peticiones del servidor simulado para confirmar que la cuarta nunca se envía. |
@@ -66,7 +90,7 @@ python3 tests/workflow.py
 python3 tests/contracts.py
 for motor in chromium firefox webkit
 do
-    for prueba in version agenda reasoning portrait checkpoint continuity dialogue objective components studio live lab_ui universe missions interpret
+    for prueba in version study plugins reactions agenda android reasoning portrait checkpoint continuity dialogue visual objective components studio live lab_ui universe missions interpret
     do
         python3 "tests/$prueba.py" "$motor" || exit 1
     done
@@ -88,11 +112,17 @@ Tras instalar, ejecuta `dem --version`. Debe mostrar `DEM v2.0.0`. Abre `dem --o
 
 ## Kit de aceptación para el teléfono
 
-El ZIP aparte `DEM-v2.0.0-Pruebas.zip` incluye 68 comprobaciones del ejecutable desde Python, entre ellas los 20 casos visuales de interpretación. Son independientes de las pruebas Rust. En Termux, con DEM instalado y Python disponible, puedes usar `python /sdcard/Download/DEM-v2.0.0-Pruebas.zip --salida /sdcard/Download`. El informe JSON se puede abrir desde el cuaderno HTML del mismo paquete.
+El ZIP aparte `DEM-v2.0.0-Pruebas.zip` incluye 72 comprobaciones del ejecutable desde Python, entre ellas los 20 casos visuales de interpretación. Son independientes de las pruebas Rust. En Termux, con DEM instalado y Python disponible, puedes usar `python /sdcard/Download/DEM-v2.0.0-Pruebas.zip --salida /sdcard/Download`. El informe JSON se puede abrir desde el cuaderno HTML del mismo paquete.
 
 El cuaderno propone 100 casos manuales, con una selección inicial de 20. Sirven para comprobar la experiencia en tu dispositivo y las respuestas de proveedores reales. Las mediciones de navegador de esta entrega usan tamaños emulados y proveedores controlados para las pruebas que necesitan un modelo.
 
-## Resultados locales de la edición DOT
+## Comprobaciones de continuidad visual
+
+La batería de Rust incluye el aislamiento entre proyectos, el cambio explícito de destino, la recuperación de un pedido anterior después de 35 ajustes y la comparación de escenas propuestas. Las cuatro pruebas adicionales del ZIP se ejecutan sin claves ni acceso a un modelo real. Las pruebas de navegador verifican el dibujo y el caso de un proveedor que insiste en proponer una aurora. Una muestra del lienzo no permite juzgar todas las propiedades estéticas de un diseño.
+
+En una pasada de la prueba de dos pestañas de Firefox se agotó el plazo. Al repetirla por separado pasó la sincronización, la activación de extensiones y la persistencia. En WebKit, el cambio de tamaño reveló que una pausa fija podía terminar antes del redibujado. El navegador registra ahora las dimensiones del lienzo pintado y la prueba espera a que se correspondan con la ventana antes de leer los colores.
+
+## Resultados históricos de la edición DOT
 
 | Área | Comprobación |
 | --- | --- |

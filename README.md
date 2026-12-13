@@ -19,40 +19,138 @@ El proyecto llama **presencia** a la capacidad de mantener un objetivo entre ses
 | **Terminal y proyectos** | Inspeccionar archivos, revisar propuestas de código y ejecutar comandos con los permisos del proceso. |
 | **Studio web** | Crear o modificar componentes, estilos y módulos de la interfaz. Probar los cambios y volver a una revisión anterior si hace falta. |
 | **Agenda de proyectos** | Organizar pasos, dependencias, bloqueos y recordatorios por proyecto. Revisar el resultado antes de marcar un paso como completado. |
+| **[Plugins](docs/PLUGINS.md)** | Buscar en Gmail, Outlook, Drive y OneDrive, consultar calendarios y GitHub o abrir rutas en Google Maps. |
+| **[Biblioteca de estudio](docs/ESTUDIO.md)** | Indexar libros del teléfono, citar páginas y contrastar temas de Rust con capítulos oficiales. |
 | **Memoria local** | Consultar conversaciones, notas, decisiones y tareas pendientes por proyecto. |
 | **Laboratorio** | Probar cambios en copias de trabajo, incluido el núcleo Rust, antes de activar una versión candidata. |
 | **Protección y recuperación** | Interrumpir tareas gestionadas, suspender accesos de Studio y recuperar la interfaz integrada. |
 
 ## Instalar
 
-### Android ARM64 · Termux
+### Termux · Si DEM ya está instalado
 
-1. Descarga [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) y **extrae** el ZIP. El paquete incluye el ejecutable precompilado.
-2. Si Termux no puede abrir Descargas, ejecuta `termux-setup-storage` y concede el acceso cuando Android lo solicite.
-3. En Termux, entra en la carpeta extraída que contiene `abrir.sh` y ejecuta:
-
-   ```bash
-   bash abrir.sh
-   ```
-
-Sal de cualquier instancia anterior antes de actualizar y conserva tu espacio de trabajo. Para comprobar la versión o abrir Studio de nuevo, usa `dem --version` y `dem --open`.
-
-### Linux · Compilar desde el código fuente
-
-Con Rust y un compilador C instalados:
+Si ves **DEM instalado en …/usr/bin/dem**, la compilación terminó. Desde cualquier carpeta de Termux ejecuta lo siguiente.
 
 ```bash
-git clone https://github.com/git5loxosec/deus-ex-machina.git
-cd deus-ex-machina
-bash install.sh --build
-"$HOME/.local/bin/dem" --open
+"$PREFIX/bin/dem" --open
 ```
+
+En las próximas sesiones puedes usar `dem --open`. La opción `--open` se escribe después del programa. Si el navegador no se abre automáticamente, abre el enlace privado que imprime DEM en ese mismo teléfono. Comprueba la versión con `"$PREFIX/bin/dem" --version`.
+
+### Termux ARM64 · Instalar el ZIP precompilado
+
+Guarda [`DEM-v2.0.0-Termux-Android.zip`](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip) en **Descargas**. Esta opción evita compilar Rust en el teléfono. Si ya tienes el ZIP extraído, entra en la carpeta que contiene `abrir.sh` y ejecuta `bash abrir.sh`.
+
+Si conservas el ZIP, instala `unzip` con `pkg install unzip` si hace falta. Si Termux no puede leer Descargas, usa `termux-setup-storage` y concede el acceso. Pega este bloque en Bash. Busca la copia más reciente de la edición Android.
+
+```bash
+(
+  set -e
+  zip=""
+  for f in /sdcard/Download/DEM-v2.0.0-Termux-Android*.zip; do
+    if [[ -f "$f" && ( -z "$zip" || "$f" -nt "$zip" ) ]]; then zip="$f"; fi
+  done
+  [[ -n "$zip" ]] || { echo "Falta DEM-v2.0.0-Termux-Android.zip en Descargas"; exit 1; }
+  dir=$(mktemp -d "$HOME/dem-v200.XXXXXX")
+  unzip -q "$zip" -d "$dir"
+  bash "$dir/abrir.sh"
+)
+```
+
+### Termux · Compilar desde GitHub
+
+Para una primera instalación desde las fuentes, ejecuta el bloque completo en Termux. La primera compilación descarga dependencias y puede tardar varios minutos.
+
+```bash
+(
+  set -e
+  cd "$HOME"
+  pkg install git rust clang
+  git clone https://github.com/git5loxosec/deus-ex-machina.git
+  cd deus-ex-machina
+  bash install.sh --build
+  "$PREFIX/bin/dem" --version
+  "$PREFIX/bin/dem" --open
+)
+```
+
+Si ya clonaste el repositorio, conserva esa carpeta. Para compilar cambios, entra en ella y ejecuta `bash install.sh --build`. Si la instalación ya terminó, basta con `dem --open`. Puedes comprobar qué copia se ejecuta con `command -v dem`.
+
+### Linux de escritorio · Compilar desde GitHub
+
+Instala Git, Rust, Cargo y un compilador de C. En Linux de escritorio, DEM se instala en `$HOME/.local/bin` de forma predeterminada.
+
+```bash
+(
+  set -e
+  cd "$HOME"
+  git clone https://github.com/git5loxosec/deus-ex-machina.git
+  cd deus-ex-machina
+  bash install.sh --build
+  "$HOME/.local/bin/dem" --version
+  "$HOME/.local/bin/dem"
+)
+```
+
+Abre en el mismo equipo el enlace privado de Studio que aparece en la terminal. Si has definido `DEM_BIN_DIR`, usa el ejecutable `dem` de ese directorio en ambas plataformas.
 
 ## Integración con Android
 
-Esta compilación incorpora Termux:API para consultar batería y carga y, tras activar las opciones del proyecto, enviar avisos o vibración. También puede usar dictado y síntesis de voz con los permisos del dispositivo. Instala el complemento Android compatible con tu instalación de Termux y ejecuta `pkg install termux-api` en Bash. Dentro de DEM, abre `:android` o **Studio → + → Android y archivos** para comprobar qué funciones están disponibles. Los avisos requieren que DEM siga ejecutándose; Android puede suspenderlo en reposo.
+Esta compilación incorpora Termux:API para consultar batería y carga y, tras activar las opciones del proyecto, enviar avisos o vibración. También puede usar dictado y síntesis de voz con los permisos del dispositivo. Instala el complemento Android compatible con tu instalación de Termux y ejecuta `pkg install termux-api` en Bash. Dentro de DEM, abre `:android` o **Studio → + → Android y archivos** para comprobar qué funciones están disponibles. Los avisos requieren que DEM siga ejecutándose. Android puede suspenderlo en reposo.
 
 - [Agenda DOT](docs/DOT.md) · [Guía de Android y pruebas en el teléfono](docs/PLAN-ANDROID.md).
+
+## De tus libros al proyecto
+
+En Termux instala los lectores con `pkg install poppler python`. En **Memoria → Biblioteca de estudio → Añadir libros**, abre uno o varios PDF con texto, EPUB, TXT o Markdown. Prueba **¿Qué dice mi PDF sobre préstamos en Rust?**. DEM indica el pasaje, la página y cuándo consultó el capítulo oficial. Si trabaja sin conexión, conserva las fuentes y deja pendiente lo que necesite revisar.
+
+Para una colección completa, vincula una carpeta accesible desde Termux. Escribe dentro de DEM lo siguiente y adapta la primera ruta.
+
+```text
+:biblioteca vincular ~/storage/shared/Books
+:investigar préstamos en Rust
+:biblioteca sincronizar
+:biblioteca actualizar
+```
+
+La búsqueda en libros es local. La verificación en línea usa una selección de capítulos del libro oficial de Rust. **Explicar con IA** pide permiso para enviar la pregunta y hasta cuatro extractos al proveedor. También puedes habilitar el uso de lecturas relevantes en futuras tareas del mismo proyecto.
+
+[Formatos, comandos, privacidad y pruebas de estudio](docs/ESTUDIO.md)
+
+## De la nube a tu biblioteca
+
+Desde **+ → Plugins**, elige Drive y conecta tu cuenta. Escribe **Busca en Drive Rust**. Pulsa **Estudiar** junto al libro que quieras consultar y confirma la descarga. Al volver al proyecto puedes recuperar pasajes del índice local incluso si desconectas la cuenta.
+
+| Prueba en Presencia o Termux | Qué ocurre |
+| --- | --- |
+| `Busca en GitHub rust-lang/rust` | Consulta el repositorio público directamente. |
+| `Busca en Gmail is:unread` | Muestra los encabezados de hasta cinco mensajes. |
+| `En el proyecto Faro, busca en mi Drive el manual de Rust` | Abre Faro y usa la conexión de ese proyecto. |
+| `En el proyecto Faro, busca en mis libros bitácora` | Busca en la biblioteca de Faro, incluso sin modelo. |
+| `:onedrive informes` | Busca archivos con el acceso de Microsoft de este proyecto. |
+| `Consulta mi calendario de Outlook` | Lista los eventos de los próximos siete días. |
+| `¿Cómo llegar a Ponce?` | Prepara un enlace que puedes abrir en Google Maps. |
+
+Las consultas reconocidas usan las API de lectura sin gastar turnos de IA. Los datos privados requieren registrar tu aplicación y autorizar cada servicio. Google Search y Maps se abren mediante enlaces. [Conexión, permisos y límites de los plugins](docs/PLUGINS.md).
+
+<details>
+<summary>Ver Plugins en una pantalla de 412 × 915</summary>
+
+<img src="docs/media/DEM-v2.0.0-Plugins.png" width="310" alt="Plugins de Google Workspace, Microsoft 365, GitHub y mapas en una pantalla móvil">
+
+</details>
+
+## Reacciones en el chat
+
+Un «muchas gracias» puede recibir 🙌, un «jajaja» puede recibir 😂 y un «quedó hermoso» puede recibir ❤️. Studio muestra la reacción sobre el mensaje y Termux imprime el emoji. El núcleo reconoce expresiones breves en el dispositivo, sin llamar al proveedor. «Perfecto, cambia el encabezado a verde» conserva su instrucción. Una reacción nunca aprueba un cambio y tampoco sustituye la respuesta a una pregunta pendiente.
+
+## Un mismo hilo de conversación
+
+En un proyecto de demostración, cambia la paleta del chat y ajusta el fondo por separado. Luego consulta el estado: DEM puede comprobar la interfaz activa sin volver a aplicar el cambio. Este recorrido funciona sin conectar un modelo.
+
+Al cambiar de proyecto, DEM consulta el hilo de ese proyecto. Si el destino es ambiguo, puedes aclararlo una vez con **en este chat** o **en mi proyecto**. Los cambios en la apariencia de Studio son compartidos. Las peticiones dirigidas a una web siguen el flujo de archivos del proyecto.
+
+En los cambios confirmados, **Ver comprobación** muestra las medidas del navegador, la revisión y la opción de deshacer. En la terminal sin una pestaña conectada, DEM distingue lo guardado de lo que pudo ver en pantalla.
 
 ## Cómo funciona
 
@@ -64,5 +162,6 @@ El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir
 
 - [Manual de usuario](docs/GUIA.md): instalación, modelos, Studio y actualización.
 - [Arquitectura](docs/ARQUITECTURA.md): motor de tareas, memoria y ciclo de activación de módulos.
-- [Verificación](VERIFICACION.md): pruebas del núcleo, del navegador y de instalación. El ejecutable ARM64 está compilado; la validación en Android físico sigue pendiente.
+- [Auditoría funcional](docs/AUDITORIA.md) · correcciones, resultados y pruebas pendientes en Android.
+- [Verificación](VERIFICACION.md) · pruebas reproducibles del núcleo, del navegador y de instalación.
 - [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia MIT](LICENSE).

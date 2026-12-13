@@ -4,6 +4,22 @@
 
 El ejecutable Rust contiene la interfaz base y sirve Studio en el equipo local. La terminal y la web comparten la misma lógica de tareas. El navegador dibuja las escenas, conserva el estado de los controles y obtiene medidas de lo que se ve. Las llamadas a modelos se hacen desde el núcleo.
 
+## Plugins de lectura
+
+La terminal y el análisis inicial de Studio consultan `src/plugins.rs`. El catálogo define el identificador, el proveedor, los permisos y el texto de ayuda. Las peticiones reconocidas salen del flujo de conversación antes de crear un turno. La ruta de Studio es `POST /api/projects/:id/plugins`. El servidor exige una sesión activa y la interfaz integrada para este panel.
+
+`src/oauth.rs` gestiona el registro por proyecto, el retorno local con estado y PKCE de Google, y el flujo de dispositivo de Microsoft y GitHub. Las autorizaciones se guardan por servicio y las cuatro vistas de GitHub comparten una. El proceso admite una vinculación simultánea. Otra pestaña del mismo proyecto puede consultar el estado o cancelar.
+
+`src/plugin_api.rs` controla las direcciones de las API, los límites de respuesta y la presentación como texto. El buscador y Maps generan enlaces. La descarga de un libro requiere una operación específica y reutiliza el lector de `src/study_books.rs`. Consulta la [guía de plugins](PLUGINS.md).
+
+## Continuidad visual
+
+El planificador de terminal y el de Studio consultan `src/continuity.rs` antes de iniciar una tarea. `src/visual.rs` distingue destino, fondo, efectos y capa del chat. El campo opcional `visual_scope` se guarda en la conversación de cada proyecto. Las versiones antiguas pueden aportar el destino a partir de una operación visual o de una aclaración previa.
+
+Una continuación breve usa la petición actual. Para corregir un motivo, el motor recorre el diario a partir del turno anterior y recupera solo el identificador reconocido del fondo. Las consultas mantienen la interfaz intacta. Si una petición requiere un modelo, el núcleo indica el destino ya resuelto y contrasta la propuesta con las restricciones visuales antes de aplicarla.
+
+El navegador dibuja el arco en `wallArt` y los efectos en `wallMotion`. La escena estática se vuelve a dibujar al cambiar el fondo o el tamaño. El comprobante de la misma revisión incluye visibilidad, intensidad de oscurecimiento, filtro y efecto. El arcoíris requiere además siete muestras del lienzo generado. Estas mediciones no cubren todos los posibles solapamientos de CSS personalizado.
+
 ## Agenda por proyecto
 
 `src/agenda.rs` interpreta operaciones de proyecto y órdenes de tareas antes de consultar a un modelo. Cada proyecto guarda su propio plan en la tabla `prefs` de SQLite. Las transiciones se escriben en la misma transacción que el turno y su índice. Las propuestas se vinculan a la tarea por número y conservan el mecanismo de aprobación existente. Los resúmenes enviados al proveedor solo contienen contexto del proyecto activo.

@@ -16,18 +16,26 @@ mod lab;
 mod live;
 mod memory;
 mod mission;
+mod oauth;
 mod objective;
+mod plugin_api;
+mod plugins;
 mod portrait;
 mod presence;
 mod projects;
+mod reaction;
 mod resolution;
 mod review;
 mod router;
 mod safety;
 mod snapshot;
 mod source;
+mod study;
+mod study_books;
+mod study_rust;
 mod universe;
 mod upgrade;
+mod visual;
 mod web_server;
 
 use anyhow::{bail, ensure, Result};
@@ -70,7 +78,11 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":android · :bateria · :carga tarea · :android avisos si · :android apagar
+const HELP:&str=":plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+:outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
+:estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
+:investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
+:android · :bateria · :carga tarea · :android avisos si · :android apagar
 :agenda  ·  :tareas  ·  :aviso tarea en 10 minutos  ·  :tarea título | alta | mañana  ·  :plan objetivo | paso 1 | paso 2
 :paso [n]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
 :projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
@@ -86,6 +98,10 @@ const HELP:&str=":android · :bateria · :carga tarea · :android avisos si · :
 :modulo JSON  ·  :mover nombre before selector  ·  :html nombre código  ·  :editar archivo antes => después  ·  :quitar nombre
 :defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
 fn print_run(r: &Run) {
+    if r.reaction.is_some() && r.status == "done" {
+        println!("{}", clean(&r.reply));
+        return;
+    }
     println!("\n[{}] {}   {} ms", r.status, clean(&r.goal), r.elapsed_ms);
     for condition in &r.criteria {
         println!("  · {}", clean(condition));
@@ -146,7 +162,29 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
-    if android::cli(app, id, line).await? {
+    let routed = agenda::in_project(&app.store, line)?;
+    let line = if let Some((target, task)) = &routed {
+        id.clone_from(target);
+        println!("Proyecto · {id}");
+        task.as_str()
+    } else {
+        line
+    };
+    if let Some(req) = plugins::intent(line) {
+        return plugins::cli(app, id, req).await;
+    }
+    if matches!(
+        cmd,
+        ":estudiar" | ":biblioteca" | ":investigar" | ":explicar" | ":estudio"
+    ) || study::question(line).is_some()
+    {
+        println!(
+            "{}",
+            clean(&study_books::cli(app, &app.mem(id)?, line).await?)
+        );
+        return Ok(());
+    }
+    if !agenda::recognized(line) && android::cli(app, id, line).await? {
         return Ok(());
     }
     if let Some(nav) = agenda::navigate(&app.store, line)? {
@@ -170,14 +208,6 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         }
         return Ok(());
     }
-    let routed = agenda::in_project(&app.store, line)?;
-    let line = if let Some((target, task)) = &routed {
-        id.clone_from(target);
-        println!("Proyecto · {id}");
-        task.as_str()
-    } else {
-        line
-    };
     let line = match cmd {
         ":improve" if !arg.is_empty() => {
             *id = source::open(&app.store)?.id;
@@ -189,21 +219,20 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         }
         _ => line,
     };
-    let route = crate::intent::classify(
-        id,
-        if agenda::recognized(line) {
-            ":tareas"
+    if !reaction::possible(line) {
+        let route = if line.starts_with(':') || agenda::recognized(line) {
+            crate::intent::classify(id, line)
         } else {
-            line
-        },
-    );
-    if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
-        *id = projects::STUDIO.into();
-        println!("Destino · DEM Studio");
-    }
-    if route.destination(id) == "dem-core" && *id != "dem-core" {
-        *id = source::open(&app.store)?.id;
-        println!("Destino · DEM Core");
+            continuity::resolve(id, line, &app.mem(id)?, None, true)?.0
+        };
+        if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
+            *id = projects::STUDIO.into();
+            println!("Destino · DEM Studio");
+        }
+        if route.destination(id) == "dem-core" && *id != "dem-core" {
+            *id = source::open(&app.store)?.id;
+            println!("Destino · DEM Core");
+        }
     }
     let m = app.mem(id)?;
     match cmd {
@@ -276,7 +305,7 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             println!("Nota eliminada.");
         }
         ":clear" => {
-            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar las notas, el historial y el directorio guardado.");
+            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar notas, tareas, historial, biblioteca, avisos, conexiones de plugins, registros de aplicación y directorio guardado de este proyecto.");
             let _g = m.writable()?;
             app.android.disable(&m).await?;
             m.clear()?;
@@ -431,11 +460,13 @@ async fn main() -> Result<()> {
             );
         }
         if args.open {
-            if let Err(e) = std::process::Command::new("termux-open-url")
+            match std::process::Command::new("termux-open-url")
                 .arg(&link)
                 .status()
             {
-                eprintln!("Abre el enlace manualmente. {e}");
+                Ok(status) if status.success() => {}
+                Ok(_) => eprintln!("No se pudo abrir el navegador. Abre el enlace manualmente."),
+                Err(e) => eprintln!("Abre el enlace manualmente. {e}"),
             }
         }
     }

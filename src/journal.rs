@@ -138,7 +138,10 @@ pub(crate) fn private(r: &Run) -> bool {
             .any(|s| matches!(s.tool.as_str(), "run_shell" | "core_check" | "cd"))
 }
 fn searchable(r: &Run) -> String {
-    if private(r) || r.goal == "Memoria del proyecto" && r.decision.is_none() {
+    if r.reaction.is_some()
+        || private(r)
+        || r.goal == "Memoria del proyecto" && r.decision.is_none()
+    {
         return String::new();
     }
     let mut body = if r.prompt.chars().count() <= 500 && r.reply.chars().count() <= 750 {
@@ -207,6 +210,8 @@ pub fn index(db: &Connection, seq: i64, r: &Run) -> Result<()> {
     };
     let detail = if private(r) {
         String::new()
+    } else if r.reaction.is_some() {
+        r.reply.clone()
     } else if r.status == "waiting" {
         clip(&clean(&r.reply), 380)
     } else if !r.evidence.is_empty() {

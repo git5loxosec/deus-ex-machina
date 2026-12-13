@@ -73,6 +73,7 @@ def run(browser,engine):
         def prove(clear=True):
             expect(q('#universe')).to_have_attribute('data-wallpaper','cosmos')
             expect(q('#wallArt')).to_be_visible()
+            p.wait_for_function("() => DemVision.sample().visible", timeout=10000)
             result=p.evaluate('DemVision.sample()')
             assert result['timeline'] and result['visible'] and result['clear']==clear and result['blurred']!=clear,result
             assert p.evaluate("wallArt.getContext('2d').getImageData(12,12,1,1).data[3]===255")
@@ -122,7 +123,7 @@ def run(browser,engine):
             expect(q('#timeline')).to_be_visible()
             for w,h in [(320,580),(384,686),(768,1024),(1366,768)]:
                 p.set_viewport_size({'width':w,'height':h})
-                p.wait_for_timeout(200)
+                expect(q('#wallArt')).to_have_attribute('data-viewport',f'{w}x{h}',timeout=10000)
                 prove()
             assert not errors and not hits and files()==src,(errors,hits)
             print('OK',engine,'reinicio, deshacer, CSS conflictivo y cuatro tamaños',flush=True)

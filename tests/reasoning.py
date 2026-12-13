@@ -43,7 +43,9 @@ def check_browser(browser):
             expect(q('#prompt')).to_have_value('')
             if prev:
                 expect(q('.run').last).not_to_have_attribute('data-task',prev)
-            expect(q('.run').last.locator('.answer.'+status)).to_be_visible()
+            # Tras recargar, el primer resultado visible puede pertenecer al turno anterior.
+            expect(q('.run').last.locator('.question')).to_have_text(text,timeout=12000)
+            expect(q('.run').last.locator('.answer.'+status)).to_be_visible(timeout=12000)
             return last(root)
         try:
             for _ in range(3):

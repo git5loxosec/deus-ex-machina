@@ -104,6 +104,35 @@
     <div class="bar"><h2>Memoria</h2><button id="missionsOpen" class="secondary"><i data-i="voice"></i>Misiones</button><button id="erase" aria-label="Vaciar memoria"><i data-i="trash"></i></button></div>
     <div class="scroll">
       <div class="widgets" data-zone="memory"></div><p>Este historial pertenece al proyecto actual. Las notas fijadas acompañan cada consulta al modelo.</p>
+      <details id="study">
+        <summary>Biblioteca de estudio <span id="studyCount"></span></summary>
+        <div class="studyBody">
+          <p id="studyIntro">Estudia tus libros en este proyecto. Los originales se quedan en tu dispositivo.</p>
+          <input id="studyFiles" type="file" accept=".pdf,.epub,.txt,.md,application/pdf,application/epub+zip,text/plain,text/markdown" multiple hidden>
+          <div class="studyActions">
+            <button type="button" id="studyChoose" class="secondary"><i data-i="plus"></i>Añadir libros</button>
+            <button type="button" id="studyRefresh">Revisar pendientes</button>
+          </div>
+          <small>PDF con texto, EPUB, TXT o MD · hasta 64 MiB por libro</small>
+          <form id="studyForm" class="line">
+            <input type="search" id="studyQuery" required maxlength="400" placeholder="Ej. préstamos en Rust" aria-label="Pregunta sobre tus libros">
+            <button class="primary" aria-label="Investigar"><i data-i="search"></i></button>
+          </form>
+          <div id="studyStatus" role="status"></div>
+          <button type="button" id="studyStop" hidden>Parar después de este libro</button>
+          <div id="studyAnswer" aria-live="polite"></div>
+          <div id="studyQuestions"></div>
+          <details class="studyOptions"><summary>Fuentes y privacidad</summary>
+          <label class="studyCheck"><input id="studyOnline" type="checkbox">Consultar el libro oficial de Rust al investigar</label>
+          <label class="studyCheck"><input id="studyContext" type="checkbox">Compartir lecturas y citas relevantes con la IA en futuras tareas de este proyecto</label>
+            <small>Las búsquedas oficiales solo descargan capítulos de Rust. El envío de pasajes a un modelo se confirma por separado.</small>
+          </details>
+          <details><summary id="studySources">Fuentes guardadas</summary>
+            <input type="search" id="studyFilter" placeholder="Filtrar por título" aria-label="Filtrar libros">
+            <div id="studyBooks"></div>
+          </details>
+        </div>
+      </details>
       <details id="journal">
         <summary>Continuidad del proyecto</summary>
         <div id="journalFilters" role="group" aria-label="Filtrar historial">

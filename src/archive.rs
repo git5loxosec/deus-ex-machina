@@ -71,6 +71,7 @@ fn history(r: Run) -> Run {
         prompt: clean(&r.prompt),
         goal: clean(&r.goal),
         reply: clean(&r.reply),
+        reaction: r.reaction,
         evidence: clean(&r.evidence),
         criteria: r.criteria.iter().map(|s| clean(s)).collect(),
         decision: r.decision.map(|s| clean(&s)),
