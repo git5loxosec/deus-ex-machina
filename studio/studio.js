@@ -1442,7 +1442,18 @@ if(!demo && $('study')){
     const more=btn('Más páginas',()=>perform(()=>load(false)));
     const fresh=btn('Nueva página',()=>{if(!busy&&current()&&(!changed()||confirm('¿Descartar los cambios sin guardar?')))fill(null)},'secondary');
     list.style.cssText='display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto';
-    sheet('Documentos · '+project,fresh,row(query,searchButton),all,list,more,title,body,save,status);
+    const privacy=el('input'); privacy.type='checkbox'; privacy.disabled=true;
+    const label=el('label'); label.append(privacy,document.createTextNode(' Compartir fragmentos relevantes con el modelo de IA en este proyecto'));
+    const privacyStatus=el('small','Desactivado por defecto. El modelo puede ser remoto.');
+    const settingsPath='/api/projects/'+encodeURIComponent(project)+'/workspace-context';
+    privacy.onchange=async()=>{
+      const requested=privacy.checked; privacy.disabled=true;
+      try{const result=await api(settingsPath,{enabled:requested});privacy.checked=result.enabled}
+      catch(e){privacy.checked=!requested;privacyStatus.textContent=e.message}
+      finally{privacy.disabled=false}
+    };
+    sheet('Documentos · '+project,fresh,row(query,searchButton),all,list,more,title,body,save,status,label,privacyStatus);
+    api(settingsPath).then(result=>{if(current()){privacy.checked=result.enabled;privacy.disabled=false}}).catch(e=>{if(current())privacyStatus.textContent=e.message});
     fill(null); await perform(()=>load(true));
   }
 }
