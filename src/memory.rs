@@ -420,7 +420,7 @@ impl Memory {
         DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
         DROP TABLE IF EXISTS study_paths; DROP TABLE IF EXISTS study_shelves;
         DROP TABLE IF EXISTS study_fts; DROP TABLE IF EXISTS study_parts;
-        DROP TABLE IF EXISTS study_docs; DROP TABLE IF EXISTS workspace_pages; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        DROP TABLE IF EXISTS study_docs; DROP TABLE IF EXISTS workspace_fts; DROP TABLE IF EXISTS workspace_index_meta; DROP TABLE IF EXISTS workspace_pages; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
     #[cfg(test)]
