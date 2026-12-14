@@ -39,6 +39,7 @@ mod universe;
 mod upgrade;
 mod visual;
 mod web_server;
+mod workspace;
 
 use anyhow::{bail, ensure, Result};
 use clap::Parser;
@@ -80,7 +81,7 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+const HELP:&str=":paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
 :outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
 :estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
@@ -285,6 +286,37 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":restaurar-memoria" => {
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
+        }
+        ":paginas" => {
+            let after = if arg.is_empty() { 0 } else { arg.parse::<i64>()? };
+            for (id,title,rev) in workspace::list(&m.db()?,after)? {
+                println!("#{} v{} {}",id,rev,clean(&title));
+            }
+        }
+        ":pagina" => {
+            let page = workspace::get(&m.db()?,arg.parse()?)?;
+            println!("#{} v{} {}\n{}",page.id,page.revision,clean(&page.title),clean(&page.body));
+        }
+        ":pagina-nueva" => {
+            let (title,body) = arg.split_once('|').unwrap_or((arg,""));
+            let _guard = m.writable()?;
+            let db = m.db()?;
+            let id = workspace::create(&db,title,body.trim())?;
+            let page = workspace::get(&db,id)?;
+            println!("Página #{} v{} guardada",page.id,page.revision);
+        }
+        ":pagina-editar" => {
+            let mut parts = arg.splitn(3,'|');
+            let mut key = parts.next().unwrap_or_default().split_whitespace();
+            let id: i64 = key.next().ok_or_else(|| anyhow::anyhow!("Falta ID"))?.parse()?;
+            let revision: i64 = key.next().ok_or_else(|| anyhow::anyhow!("Falta revisión"))?.parse()?;
+            ensure!(key.next().is_none(),"Usa ID revisión | título | contenido");
+            let title = parts.next().ok_or_else(|| anyhow::anyhow!("Falta título"))?;
+            let body = parts.next().ok_or_else(|| anyhow::anyhow!("Falta contenido"))?;
+            let _guard = m.writable()?;
+            let db = m.db()?;
+            workspace::update(&db,id,revision,title,body.trim())?;
+            println!("Página #{} v{} guardada",id,workspace::get(&db,id)?.revision);
         }
         ":remember" => {
             let _guard = m.writable()?;
