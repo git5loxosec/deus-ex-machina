@@ -11,12 +11,14 @@ pub struct Page {
 }
 
 fn schema(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS workspace_pages(
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_pages(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
         revision INTEGER NOT NULL DEFAULT 1
-    );")?;
+    );",
+    )?;
     db.execute_batch("CREATE VIRTUAL TABLE IF NOT EXISTS workspace_fts USING fts5(title,body,content='workspace_pages',content_rowid='id',tokenize='unicode61 remove_diacritics 2');
     CREATE TABLE IF NOT EXISTS workspace_index_meta(version INTEGER PRIMARY KEY);
     CREATE TRIGGER IF NOT EXISTS workspace_ai AFTER INSERT ON workspace_pages BEGIN
@@ -39,10 +41,17 @@ fn schema(db: &Connection) -> Result<()> {
       CREATE TRIGGER IF NOT EXISTS workspace_history_update BEFORE UPDATE ON workspace_pages BEGIN
       INSERT INTO workspace_history(page,revision,title,body) VALUES(old.id,old.revision,old.title,old.body);
       END;")?;
-    let indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_index_meta WHERE version=1)", [], |r| r.get(0))?;
+    let indexed: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_index_meta WHERE version=1)",
+        [],
+        |r| r.get(0),
+    )?;
     if !indexed {
         let tx = db.unchecked_transaction()?;
-        tx.execute("INSERT INTO workspace_fts(workspace_fts) VALUES('rebuild')", [])?;
+        tx.execute(
+            "INSERT INTO workspace_fts(workspace_fts) VALUES('rebuild')",
+            [],
+        )?;
         tx.execute("INSERT OR IGNORE INTO workspace_index_meta VALUES(1)", [])?;
         tx.commit()?;
     }
@@ -60,17 +69,36 @@ pub struct Hit {
 pub fn search(db: &Connection, query: &str) -> Result<Vec<Hit>> {
     schema(db)?;
     let terms = crate::meaning::terms(query);
-    if terms.is_empty() { return Ok(vec![]); }
-    let expression = terms.iter().map(|t| format!("\"{}\"",t)).collect::<Vec<_>>().join(" OR ");
-    let mut stmt = db.prepare("SELECT p.id,p.title,p.revision,snippet(workspace_fts,1,'','',' … ',40)
+    if terms.is_empty() {
+        return Ok(vec![]);
+    }
+    let expression = terms
+        .iter()
+        .map(|t| format!("\"{}\"", t))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let mut stmt = db.prepare(
+        "SELECT p.id,p.title,p.revision,snippet(workspace_fts,1,'','',' … ',40)
       FROM workspace_fts JOIN workspace_pages p ON p.id=workspace_fts.rowid
-      WHERE workspace_fts MATCH ?1 ORDER BY bm25(workspace_fts,4.0,1.0),p.id DESC LIMIT 12")?;
-    let rows = stmt.query_map([expression], |r| Ok(Hit { id:r.get(0)?,title:r.get(1)?,revision:r.get(2)?,excerpt:r.get(3)? }))?;
+      WHERE workspace_fts MATCH ?1 ORDER BY bm25(workspace_fts,4.0,1.0),p.id DESC LIMIT 12",
+    )?;
+    let rows = stmt.query_map([expression], |r| {
+        Ok(Hit {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            revision: r.get(2)?,
+            excerpt: r.get(3)?,
+        })
+    })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub fn context_enabled(db: &Connection) -> Result<bool> {
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM prefs WHERE key='workspace_context' AND value='yes')", [], |r| r.get(0))?)
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM prefs WHERE key='workspace_context' AND value='yes')",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 pub fn set_context(db: &Connection, enabled: bool) -> Result<()> {
@@ -79,23 +107,30 @@ pub fn set_context(db: &Connection, enabled: bool) -> Result<()> {
 }
 
 pub fn task_context(db: &Connection, query: &str) -> Result<Vec<Hit>> {
-    if !context_enabled(db)? { return Ok(vec![]); }
+    if !context_enabled(db)? {
+        return Ok(vec![]);
+    }
     let mut hits = search(db, query)?;
     let terms = crate::meaning::terms(query);
     hits.retain(|hit| {
-        !crate::memory::sensitive(&hit.title) && !crate::memory::sensitive(&hit.excerpt)
-        && crate::meaning::topic(&terms, &format!("{} {}",hit.title,hit.excerpt)) >= crate::meaning::MIN_SCORE
+        !crate::memory::sensitive(&hit.title)
+            && !crate::memory::sensitive(&hit.excerpt)
+            && crate::meaning::topic(&terms, &format!("{} {}", hit.title, hit.excerpt))
+                >= crate::meaning::MIN_SCORE
     });
     hits.truncate(3);
     for hit in &mut hits {
-        hit.title = crate::memory::clip(&crate::memory::clean(&hit.title),200);
-        hit.excerpt = crate::memory::clip(&crate::memory::clean(&hit.excerpt),700);
+        hit.title = crate::memory::clip(&crate::memory::clean(&hit.title), 200);
+        hit.excerpt = crate::memory::clip(&crate::memory::clean(&hit.excerpt), 700);
     }
     Ok(hits)
 }
 
 fn validate(title: &str, body: &str) -> Result<()> {
-    ensure!(!title.trim().is_empty() && title.chars().count() <= 200, "Título inválido");
+    ensure!(
+        !title.trim().is_empty() && title.chars().count() <= 200,
+        "Título inválido"
+    );
     ensure!(body.len() <= 262144, "Documento demasiado grande");
     Ok(())
 }
@@ -103,15 +138,27 @@ fn validate(title: &str, body: &str) -> Result<()> {
 pub fn create(db: &Connection, title: &str, body: &str) -> Result<i64> {
     validate(title, body)?;
     schema(db)?;
-    db.execute("INSERT INTO workspace_pages(title,body) VALUES(?1,?2)", params![title.trim(),body])?;
+    db.execute(
+        "INSERT INTO workspace_pages(title,body) VALUES(?1,?2)",
+        params![title.trim(), body],
+    )?;
     Ok(db.last_insert_rowid())
 }
 
 pub fn get(db: &Connection, id: i64) -> Result<Page> {
     schema(db)?;
-    Ok(db.query_row("SELECT id,title,body,revision FROM workspace_pages WHERE id=?1", [id], |r| {
-        Ok(Page { id:r.get(0)?, title:r.get(1)?, body:r.get(2)?, revision:r.get(3)? })
-    })?)
+    Ok(db.query_row(
+        "SELECT id,title,body,revision FROM workspace_pages WHERE id=?1",
+        [id],
+        |r| {
+            Ok(Page {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                body: r.get(2)?,
+                revision: r.get(3)?,
+            })
+        },
+    )?)
 }
 
 pub fn update(db: &Connection, id: i64, revision: i64, title: &str, body: &str) -> Result<()> {
@@ -121,39 +168,48 @@ pub fn update(db: &Connection, id: i64, revision: i64, title: &str, body: &str) 
     Ok(())
 }
 
-pub fn list(db: &Connection, after: i64) -> Result<Vec<(i64,String,i64)>> {
+pub fn list(db: &Connection, after: i64) -> Result<Vec<(i64, String, i64)>> {
     schema(db)?;
-    let mut stmt = db.prepare("SELECT id,title,revision FROM workspace_pages WHERE id>?1 ORDER BY id LIMIT 50")?;
-    let rows = stmt.query_map([after], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let mut stmt = db.prepare(
+        "SELECT id,title,revision FROM workspace_pages WHERE id>?1 ORDER BY id LIMIT 50",
+    )?;
+    let rows = stmt.query_map([after], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-pub fn history(db: &Connection, id: i64, before: i64) -> Result<Vec<(i64,String)>> {
+pub fn history(db: &Connection, id: i64, before: i64) -> Result<Vec<(i64, String)>> {
     schema(db)?;
     let mut stmt = db.prepare("SELECT revision,title FROM workspace_history WHERE page=?1 AND revision<?2 ORDER BY revision DESC LIMIT 50")?;
-    let rows = stmt.query_map(params![id,before], |r| Ok((r.get(0)?,r.get(1)?)))?;
+    let rows = stmt.query_map(params![id, before], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub fn restore(db: &Connection, id: i64, current: i64, old: i64) -> Result<Page> {
     schema(db)?;
-    let (title,body):(String,String) = db.query_row("SELECT title,body FROM workspace_history WHERE page=?1 AND revision=?2",params![id,old],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    update(db,id,current,&title,&body)?;
-    get(db,id)
+    let (title, body): (String, String) = db.query_row(
+        "SELECT title,body FROM workspace_history WHERE page=?1 AND revision=?2",
+        params![id, old],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    update(db, id, current, &title, &body)?;
+    get(db, id)
 }
 
 pub fn link(db: &Connection, source: i64, target: i64, kind: &str) -> Result<()> {
     schema(db)?;
-    ensure!(source!=target && matches!(kind,"related"|"supports"|"contradicts"),"Relación inválida");
+    ensure!(
+        source != target && matches!(kind, "related" | "supports" | "contradicts"),
+        "Relación inválida"
+    );
     ensure!(db.execute("INSERT OR IGNORE INTO workspace_links(source,target,kind) SELECT a.id,b.id,?3 FROM workspace_pages a,workspace_pages b WHERE a.id=?1 AND b.id=?2",params![source,target,kind])? == 1
       || db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_links WHERE source=?1 AND target=?2 AND kind=?3)",params![source,target,kind],|r|r.get::<_,bool>(0))?, "Página inexistente");
     Ok(())
 }
 
-pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64,i64,String)>> {
+pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64, i64, String)>> {
     schema(db)?;
     let mut stmt = db.prepare("SELECT source,target,kind FROM workspace_links WHERE source=?1 OR target=?1 ORDER BY source,target,kind LIMIT 100")?;
-    let rows = stmt.query_map([id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -163,29 +219,32 @@ mod tests {
     #[test]
     fn context_requires_consent() -> Result<()> {
         let db = Connection::open_in_memory()?;
-        db.execute("CREATE TABLE prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)", [])?;
-        create(&db,"Rust","Rust compilador")?;
-        assert!(task_context(&db,"Rust")?.is_empty());
-        set_context(&db,true)?;
+        db.execute(
+            "CREATE TABLE prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+            [],
+        )?;
+        create(&db, "Rust", "Rust compilador")?;
+        assert!(task_context(&db, "Rust")?.is_empty());
+        set_context(&db, true)?;
         assert!(context_enabled(&db)?);
-        assert_eq!(task_context(&db,"Rust")?.len(),1);
-        set_context(&db,false)?;
-        assert!(task_context(&db,"Rust")?.is_empty());
+        assert_eq!(task_context(&db, "Rust")?.len(), 1);
+        set_context(&db, false)?;
+        assert!(task_context(&db, "Rust")?.is_empty());
         Ok(())
     }
     #[test]
     fn history_and_links() -> Result<()> {
         let db = Connection::open_in_memory()?;
-        let a = create(&db,"A","Original")?;
-        let b = create(&db,"B","Referencia")?;
-        update(&db,a,1,"A","Nuevo")?;
-        assert_eq!(history(&db,a,i64::MAX)?[0].0,1);
-        assert_eq!(restore(&db,a,2,1)?.body,"Original");
-        assert_eq!(get(&db,a)?.revision,3);
-        assert!(restore(&db,a,2,1).is_err());
-        link(&db,a,b,"supports")?;
-        assert_eq!(links(&db,b)?.len(),1);
-        assert!(link(&db,a,999,"related").is_err());
+        let a = create(&db, "A", "Original")?;
+        let b = create(&db, "B", "Referencia")?;
+        update(&db, a, 1, "A", "Nuevo")?;
+        assert_eq!(history(&db, a, i64::MAX)?[0].0, 1);
+        assert_eq!(restore(&db, a, 2, 1)?.body, "Original");
+        assert_eq!(get(&db, a)?.revision, 3);
+        assert!(restore(&db, a, 2, 1).is_err());
+        link(&db, a, b, "supports")?;
+        assert_eq!(links(&db, b)?.len(), 1);
+        assert!(link(&db, a, 999, "related").is_err());
         Ok(())
     }
     #[test]
@@ -193,55 +252,105 @@ mod tests {
         let a = Connection::open_in_memory()?;
         let b = Connection::open_in_memory()?;
         let id = create(&a, "Ideas", "Primera")?;
-        assert!(list(&b,0)?.is_empty());
-        update(&a,id,1,"Ideas","Segunda")?;
-        assert!(update(&a,id,1,"Ideas","Obsoleta").is_err());
-        assert_eq!(get(&a,id)?.body,"Segunda");
-        assert_eq!(get(&a,id)?.revision,2);
-        assert!(create(&a,"","").is_err());
-        assert_eq!(search(&a,"Segunda")?[0].id,id);
-        assert!(search(&a,"Primera")?.is_empty());
-        assert!(search(&b,"Segunda")?.is_empty());
+        assert!(list(&b, 0)?.is_empty());
+        update(&a, id, 1, "Ideas", "Segunda")?;
+        assert!(update(&a, id, 1, "Ideas", "Obsoleta").is_err());
+        assert_eq!(get(&a, id)?.body, "Segunda");
+        assert_eq!(get(&a, id)?.revision, 2);
+        assert!(create(&a, "", "").is_err());
+        assert_eq!(search(&a, "Segunda")?[0].id, id);
+        assert!(search(&a, "Primera")?.is_empty());
+        assert!(search(&b, "Segunda")?.is_empty());
         Ok(())
     }
 }
 
- // Explicit conversational operations; document contents are never parsed as commands.
+// Explicit conversational operations; document contents are never parsed as commands.
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let raw = raw.trim();
     let lower = raw.to_lowercase();
-    let input = if lower.starts_with("dem, ") { &raw[5..] } else { raw };
+    let input = if lower.starts_with("dem, ") {
+        &raw[5..]
+    } else {
+        raw
+    };
     let lower = input.to_lowercase();
-    let prefixes = ["busca en mis documentos ", "crea una página ", "crea una pagina ", "lee la página ", "lee la pagina ", "relaciona las páginas ", "relaciona las paginas "];
-    let Some(prefix) = prefixes.iter().find(|p| lower.starts_with(**p)) else { return Ok(None); };
+    let prefixes = [
+        "busca en mis documentos ",
+        "crea una página ",
+        "crea una pagina ",
+        "lee la página ",
+        "lee la pagina ",
+        "relaciona las páginas ",
+        "relaciona las paginas ",
+    ];
+    let Some(prefix) = prefixes.iter().find(|p| lower.starts_with(**p)) else {
+        return Ok(None);
+    };
     // The prefixes are fixed Spanish strings; use character offsets for Unicode.
-    let offset = input.char_indices().nth(prefix.chars().count()).map(|(i,_)|i).unwrap_or(input.len());
+    let offset = input
+        .char_indices()
+        .nth(prefix.chars().count())
+        .map(|(i, _)| i)
+        .unwrap_or(input.len());
     let arg = input[offset..].trim();
     let reply = if prefix.starts_with("busca") {
-        let hits = search(db,arg)?;
-        if hits.is_empty() { "No encontré documentos coincidentes.".into() }
-        else { hits.iter().take(5).map(|h| format!("#{} v{} · {}\n{}",h.id,h.revision,crate::memory::clean(&h.title),crate::memory::clean(&h.excerpt))).collect::<Vec<_>>().join("\n\n") }
+        let hits = search(db, arg)?;
+        if hits.is_empty() {
+            "No encontré documentos coincidentes.".into()
+        } else {
+            hits.iter()
+                .take(5)
+                .map(|h| {
+                    format!(
+                        "#{} v{} · {}\n{}",
+                        h.id,
+                        h.revision,
+                        crate::memory::clean(&h.title),
+                        crate::memory::clean(&h.excerpt)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        }
     } else if prefix.starts_with("crea") {
-        let Some((title,body)) = arg.split_once('|') else {
+        let Some((title, body)) = arg.split_once('|') else {
             return Ok(Some("Indica el título y el contenido separados por |. Ejemplo: crea una página Ideas | Mis notas.".into()));
         };
-        let id = create(db,title,body.trim())?;
-        let p = get(db,id)?;
-        ensure!(p.title==title.trim() && p.body==body.trim(),"No se pudo verificar la página");
-        format!("Página #{} · {} · v{} guardada y comprobada.",p.id,crate::memory::clean(&p.title),p.revision)
+        let id = create(db, title, body.trim())?;
+        let p = get(db, id)?;
+        ensure!(
+            p.title == title.trim() && p.body == body.trim(),
+            "No se pudo verificar la página"
+        );
+        format!(
+            "Página #{} · {} · v{} guardada y comprobada.",
+            p.id,
+            crate::memory::clean(&p.title),
+            p.revision
+        )
     } else if prefix.starts_with("lee") {
-        let id:i64 = arg.trim_start_matches('#').parse()?;
-        let p = get(db,id)?;
-        format!("#{} v{} · {}\n{}",p.id,p.revision,crate::memory::clean(&p.title),crate::memory::clip(&crate::memory::clean(&p.body),6000))
+        let id: i64 = arg.trim_start_matches('#').parse()?;
+        let p = get(db, id)?;
+        format!(
+            "#{} v{} · {}\n{}",
+            p.id,
+            p.revision,
+            crate::memory::clean(&p.title),
+            crate::memory::clip(&crate::memory::clean(&p.body), 6000)
+        )
     } else {
-        let parts:Vec<_> = arg.split_whitespace().collect();
-        ensure!(parts.len()==3 && parts[1]=="y","Usa: relaciona las páginas 1 y 2");
-        let a:i64=parts[0].trim_start_matches('#').parse()?;
-        let b:i64=parts[2].trim_start_matches('#').parse()?;
-        link(db,a,b,"related")?;
+        let parts: Vec<_> = arg.split_whitespace().collect();
+        ensure!(
+            parts.len() == 3 && parts[1] == "y",
+            "Usa: relaciona las páginas 1 y 2"
+        );
+        let a: i64 = parts[0].trim_start_matches('#').parse()?;
+        let b: i64 = parts[2].trim_start_matches('#').parse()?;
+        link(db, a, b, "related")?;
         let verified:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_links WHERE source=?1 AND target=?2 AND kind='related')",params![a,b],|r|r.get(0))?;
-        ensure!(verified,"No se pudo verificar la relación");
-        format!("Relación #{} → #{} guardada y comprobada.",a,b)
+        ensure!(verified, "No se pudo verificar la relación");
+        format!("Relación #{} → #{} guardada y comprobada.", a, b)
     };
     Ok(Some(reply))
 }
