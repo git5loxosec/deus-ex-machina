@@ -1025,14 +1025,16 @@ async fn routine(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Rou
 }
 
 #[derive(Deserialize)]
-struct WorkspaceQuery { after: Option<i64> }
+struct WorkspaceQuery { after: Option<i64>, q: Option<String> }
 #[derive(Deserialize)]
 struct WorkspaceSave { id: Option<i64>, revision: Option<i64>, title: String, body: String }
 async fn workspace_list(State(w): State<Web>, Path(id): Path<String>, Query(q): Query<WorkspaceQuery>) -> Reply {
     w.trusted_ui()?;
     let data = tokio::task::spawn_blocking(move || -> Result<Value> {
         let m = w.app.mem(&id)?;
-        Ok(json!({"pages":crate::workspace::list(&m.db()?,q.after.unwrap_or(0))?}))
+        let db = m.db()?;
+        if let Some(query) = q.q { return Ok(json!({"matches":crate::workspace::search(&db,&query)?})); }
+        Ok(json!({"pages":crate::workspace::list(&db,q.after.unwrap_or(0))?}))
     }).await.map_err(anyhow::Error::from)??;
     ok(data)
 }
