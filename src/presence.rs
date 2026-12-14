@@ -391,6 +391,15 @@ impl Presence {
                 return Ok(None);
             }
         }
+        if proposal.is_none() && r.resume_id.is_none() && r.task_id.is_none() {
+            if let Some(reply) = crate::workspace::conversational(&m.db()?, &r.prompt)? {
+                r.provider = "Local".into();
+                r.goal = "Documentos del proyecto".into();
+                r.reply = reply;
+                r.evidence = "Consulta local del Workspace".into();
+                return Ok(None);
+            }
+        }
         let (mut local, parent) = crate::continuity::resolve(
             id,
             &r.prompt,
