@@ -829,13 +829,14 @@ impl Presence {
                 }
                 Err(e) if e.to_string().contains("HTTP 503") => {
                     r.goal = "Proveedor temporalmente no disponible".into();
-                    r.evidence = "Resultado parcial".into();
-                    r.reply = if r.steps.is_empty() {
-                        "El proveedor no respondió (HTTP 503). Guardé tu petición. Escribe «reintenta» para retomarla.".into()
-                    } else {
-                        "El proveedor no respondió (HTTP 503). Guardé los pasos realizados. Revisa el avance y pulsa Retomar para continuar.".into()
-                    };
-                    return Ok(None);
+                    r.evidence = "Servicio no disponible".into();
+                    if r.provider.is_empty() {
+                        r.provider = router.names().join(" · ");
+                    }
+                    if r.steps.is_empty() {
+                        bail!("El proveedor no respondió (HTTP 503). Guardé tu petición. Escribe «reintenta» para retomarla.")
+                    }
+                    bail!("El proveedor no respondió (HTTP 503). Guardé los pasos realizados. Revisa el avance y pulsa Retomar para continuar.")
                 }
                 Err(e) => return Err(e),
             };
@@ -951,15 +952,15 @@ impl Presence {
                         &crate::intent::language(&plan.answer),
                         "permiso de edicion|permisos de edicion|habilitar la edicion|autorizar la edicion",
                     ));
-            if changing && !acted && plan.actions.is_empty() && internal {
+            let confirmation = crate::conversation::repeated_permission(&plan.answer);
+            if changing && !acted && plan.actions.is_empty() && (internal || confirmation) {
                 if retries == 0 && r.rounds < 8 {
                     correction = "El destino y los permisos los fija DEM. No pidas cambiar permisos ni reconfirmar. Inspecciona el destino correcto y propone una acción concreta.".into();
                     retries += 1;
                     continue;
                 }
-                r.evidence = "Resultado parcial".into();
-                r.reply = "El modelo pidió un permiso interno en vez de preparar el cambio. Guardé el objetivo sin aplicar cambios.".into();
-                return Ok(None);
+                r.evidence = "Sin cambios".into();
+                bail!("El modelo volvió a pedir confirmación. El objetivo está guardado y no se aplicaron cambios.");
             }
             if plan.actions.is_empty()
                 && !acted
@@ -999,14 +1000,13 @@ impl Presence {
                 && !acted
                 && !plan.answer.trim_end().ends_with('?')
             {
-                if retries < 2 {
+                if retries == 0 && r.rounds < 8 {
                     retries += 1;
                     correction="El cambio solicitado aún no se ejecutó. Devuelve una acción real, inspecciona el archivo si hace falta o formula una pregunta concreta. No afirmes que ya lo cambiaste.".into();
                     continue;
                 }
-                r.evidence = "Resultado parcial".into();
-                r.reply = "El modelo solo propuso una solución. Guardé el objetivo para retomarlo. Aún no hay cambios comprobados.".into();
-                return Ok(None);
+                r.evidence = "Sin cambios".into();
+                bail!("El modelo solo propuso una solución. Guardé el objetivo para retomarlo. Aún no hay cambios comprobados.");
             }
             if id == projects::STUDIO
                 && plan.actions.iter().any(|a| match a {

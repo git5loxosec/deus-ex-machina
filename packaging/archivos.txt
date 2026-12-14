@@ -140,6 +140,7 @@ tests/commands.py
 tests/components.py
 tests/continuity.py
 tests/contracts.py
+tests/conversation.py
 tests/defense.py
 tests/dialogue.py
 tests/flow.py
@@ -161,4 +162,5 @@ tests/study.py
 tests/universe.py
 tests/version.py
 tests/visual.py
+tests/voice.cjs
 tests/workflow.py

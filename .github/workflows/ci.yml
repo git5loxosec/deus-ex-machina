@@ -41,6 +41,8 @@ jobs:
           for suite in commands contracts workflow defense; do
             python3 "tests/$suite.py"
           done
+          node --test tests/voice.cjs
+          python3 tests/conversation.py --cli
           python3 tests/android.py --cli
           python3 tests/flow.py --cli
           python3 tests/aceptacion.py --dem "$DEM_TEST_BIN"

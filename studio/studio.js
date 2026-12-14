@@ -279,7 +279,9 @@ function renderRun(r,resolved){
     return block;
   }
   const head=el('div',undefined,'identity');
-  head.append(icon('voice'),document.createTextNode('DEM'),el('span',r.status==='waiting'&&resolved?'Respondida':r.status==='done'&&r.evidence?r.evidence:states[r.status],working(r)?'working':''));
+  const receipt=r.status==='done'||(r.status==='failed'&&['Sin cambios','Servicio no disponible'].includes(r.evidence));
+  const status=r.status==='waiting'&&resolved?'Respondida':receipt&&r.evidence?r.evidence:states[r.status];
+  head.append(icon('voice'),document.createTextNode('DEM'),el('span',status,working(r)?'working':''));
   block.append(el('div',r.prompt,'question'),head);
   const concise=r.status==='done'&&r.evidence==='Aplicado en pantalla'&&!r.lab&&!r.task_id&&
     (['scene','chat_glass'].includes(r.ui_focus)||r.goal==='Nuevo diseño del chat')&&
@@ -1225,6 +1227,7 @@ function liveConversation(host) {
     if(!current(session))return;
     if(!host.ready()){stop('Live Mode en pausa. Revisa el chat.');return}
     session.phase='listen';
+    session.run=null;
     session.previous=host.last()?.id;
     host.display('Escuchando…');
     let text='';

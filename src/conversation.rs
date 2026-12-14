@@ -110,6 +110,7 @@ fn assent(q: &str) -> bool {
             | "si hazlo"
             | "si adelante"
             | "si lo confirmo"
+            | "si confirmo"
             | "lo confirmo"
             | "confirmo"
             | "implementalo"
@@ -132,6 +133,12 @@ fn untouched(prior: &Run) -> bool {
                 "list_dir" | "read_file" | "search" | "check" | "ui_inspect"
             )
         })
+}
+
+pub fn repeated_permission(answer: &str) -> bool {
+    let n = intent::language(answer);
+    has(&n, "quieres que lo haga|quieres que lo cree|deseas que lo haga|deseas que lo cree|quieres que proceda|confirmas que proceda|quieres que lo implemente|procedo con la implementacion|deseas que proceda")
+        && !has(&n, "o|con que|como prefieres|en cual|en que|donde|cuando|especifica|indica")
 }
 
 fn offer(answer: &str) -> bool {
@@ -180,7 +187,8 @@ pub fn follow(
         return Ok(None);
     }
     let recover = matches!(prior.status.as_str(), "partial" | "interrupted")
-        || (prior.status == "failed" && prior.reply.contains("HTTP 503"));
+        || (prior.status == "failed"
+            && (prior.reply.contains("HTTP 503") || prior.evidence == "Sin cambios"));
     let suggested = offer(&prior.reply);
     let goal = intent::mutation(id, root);
     if recover
