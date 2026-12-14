@@ -81,7 +81,7 @@ def termux(src):
                     'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md')}
     out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md').replace(b'(DOT.md)',b'(docs/DOT.md)').replace(b'(PLAN-ANDROID.md)',b'(docs/PLAN-ANDROID.md)').replace(b'(ESTUDIO.md)',b'(docs/ESTUDIO.md)').replace(b'(PLUGINS.md)',b'(docs/PLUGINS.md)').replace(b'(AUDITORIA.md)',b'(docs/AUDITORIA.md)')
     out['VERIFICACION.md'] = src['VERIFICACION.md'].replace(b'docs/GUIA.md',b'README.md')
-    for n in ('abrir.sh','LEEME.txt'):
+    for n in ('abrir.sh','comprobar.sh','LEEME.txt'):
         out[n] = src['packaging/'+n]
     folder = 'bin/android-arm64/'
     if (ROOT/folder/'dem-idioma.dmv').is_file():

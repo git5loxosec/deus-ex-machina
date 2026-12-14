@@ -457,7 +457,20 @@ impl Memory {
         Ok(x)
     }
     pub fn search(&self, text: &str) -> Result<Vec<(i64, String)>> {
-        Self::search_db(&self.db()?, text)
+        let db = self.db()?;
+        let hits = Self::search_db(&db, text)?;
+        // Conservar la búsqueda por prefijo al escribir en el buscador de Studio.
+        // Las preguntas y el contexto del modelo siempre usan palabras completas.
+        let prefix = text.trim();
+        if !hits.is_empty()
+            || !(3..=48).contains(&prefix.len())
+            || !prefix.chars().all(char::is_alphanumeric)
+        {
+            return Ok(hits);
+        }
+        let mut q = db.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 8")?;
+        let rows = q.query_map([format!("\"{prefix}\"*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     fn search_db(c: &Connection, text: &str) -> Result<Vec<(i64, String)>> {
         Ok(crate::meaning::search(c, text, &[])?)

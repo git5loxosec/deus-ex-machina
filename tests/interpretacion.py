@@ -101,6 +101,8 @@ def phrases():
             (":recordar clave de acceso", "caducada", "principio"),
             (":recordar clave de sol", "principio", "caducada"),
             (":recordar directorio de facturas", "Abril", "telefónico"),
+            ("¿Qué te conté del directorio de facturas?", "Abril", "telefónico"),
+            ("DEM, ¿qué te dije del documento de facturas?", "Total", "telefónico"),
             ("¿Recuerdas el documento de facturas?", "Total", "telefónico"),
             (":recordar directorio del taller", "Nota fijada", "telefónico"),
             (":recordar mar", "No encontré", "martes"),

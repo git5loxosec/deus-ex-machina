@@ -31,6 +31,7 @@ install.sh
 packaging/LEEME.txt
 packaging/abrir.sh
 packaging/archivos.txt
+packaging/comprobar.sh
 qa/ANDROID.html
 qa/__main__.py
 qa/casos.py

@@ -111,7 +111,7 @@ fn letters(s: &str) -> bool {
 }
 
 fn useful(s: &str) -> bool {
-    const COMMON: &str = "dem del los las por para con una unos unas este esta eso ese esa esos esas esto estos estas algo que cual cuales cuando donde como quien desde hasta sobre entre hay mas muy sin son era fue sea ser han hemos todo todos tengo tiene dicho haga tal vez bien gracias antes favor porfa quiero querria necesito puedes puede podrias seria dime cuentame saber sabes recuerdas recordar recuerda recuerdame hablamos habiamos acerca respecto tema retoma volvamos continua sigue ahora hacer hazlo solo usuario objetivo respuesta respondida memoria proyecto decision anote notas datos local aquel aquella aquello acerca esa asi te pedi conte dime mencionaste hablado contaste guardaste acordamos hicimos dijimos pendiente anteriormente recuerdo done waiting partial failed modelo anteriormente peticion aclaracion";
+    const COMMON: &str = "acerca aclaracion acordamos ahora algo anote anteriormente antes aquel aquella aquello asi bien como con contaste conte continua cual cuales cuando cuentame datos decision del dem desde dicho dijimos dime donde done entre era esa esas ese eso esos esta estas este esto estos failed favor fue gracias guardaste habiamos hablado hablamos hacer haga han hasta hay hazlo hemos hicimos las local los mas memoria mencionaste modelo muy necesito notas objetivo para partial pedi pendiente peticion podrias por porfa proyecto puede puedes que querria quien quiero recordar recuerda recuerdame recuerdas recuerdo respecto respondida respuesta retoma saber sabes sea ser seria sigue sin sobre solo son tal tema tengo tiene todo todos una unas unos usuario vez volvamos waiting";
     matches!(s, "ui" | "pc" | "ia" | "js")
         || (3..32).contains(&s.len()) && !COMMON.split_ascii_whitespace().any(|word| word == s)
 }
@@ -191,6 +191,7 @@ struct Term<'a> {
     forms: Vec<&'static str>,
     family: Option<Family>,
     weak: bool,
+    has_cue: bool,
     related: Option<String>,
 }
 
@@ -199,14 +200,14 @@ impl<'a> Term<'a> {
         let family = families().get(key).copied();
         let mut forms = Vec::new();
         let mut weak = false;
+        let mut has_cue = false;
         if let Some(f) = family {
             weak = contains(f.ambiguous, key);
-            let unambiguous = overlaps(f.cues, words);
+            has_cue = overlaps(f.cues, words);
             // Una palabra ambigua suelta da pistas para recordar, no para reanudar.
-            if !overlaps(f.exclude, words) && (!weak || unambiguous || !resume && words.len() == 1)
-            {
+            if !overlaps(f.exclude, words) && (!weak || has_cue || !resume) {
                 forms.extend(f.direct.split_whitespace());
-                if !resume || unambiguous {
+                if !resume || has_cue {
                     forms.extend(f.ambiguous.split_whitespace());
                 }
                 forms.retain(|w| *w != key);
@@ -217,6 +218,7 @@ impl<'a> Term<'a> {
             forms,
             family,
             weak,
+            has_cue,
             related: None,
         }
     }
@@ -348,9 +350,13 @@ fn rank(query: &[Term<'_>], text: &str) -> usize {
     let words: Vec<_> = normalized.split(|c: char| !c.is_alphanumeric()).collect();
     let weights: Vec<_> = query.iter().map(|t| t.weight(&words)).collect();
     let matched = weights.iter().filter(|w| **w > 0).count();
-    // «Control de gastos» no se resuelve solo por la palabra «control».
-    if query.len() > 1 && matched == 1 && query.iter().zip(&weights).any(|(t, w)| t.weak && *w != 0)
-    {
+    // «Clave de acceso» permite encontrar «contraseña», pero compartir
+    // únicamente la palabra «clave» con «clave de sol» no basta.
+    let uncertain = query
+        .iter()
+        .zip(&weights)
+        .any(|(t, w)| t.weak && *w > 0 && (!t.has_cue || *w == 100));
+    if query.len() > 1 && matched == 1 && uncertain {
         return 0;
     }
     matched * 2000 + weights.iter().sum::<usize>()
@@ -436,6 +442,9 @@ mod tests {
     fn context_beats_word_overlap() {
         let q = terms("control de gastos");
         assert_eq!(rank(&build(&q, false), "botón de volumen"), 0);
+        let password = terms("clave de acceso");
+        assert!(rank(&build(&password, false), "contraseña") > 0);
+        assert_eq!(rank(&build(&password, false), "clave de sol"), 0);
         assert_eq!(topic(&terms("control"), "cambiar un botón"), 0.0);
         assert_eq!(topic(&terms("clave de sol"), "contraseña olvidada"), 0.0);
         assert!(topic(&terms("directorio azul"), "carpeta azul") > 0.7);

@@ -7,6 +7,14 @@ Por ejemplo, guarda «Recuerda que la carpeta de facturas es Abril» y escribe
 «:recordar directorio de facturas». Si hay dos tareas pendientes del mismo
 tema, elige el número correspondiente. Un recuerdo no ejecuta instrucciones.
 
+Desde el directorio extraído, después de instalar, puedes ejecutar
+bash comprobar.sh
+Mide siete consultas en un proyecto temporal sin proveedores activos. Para
+probar también el primer modelo configurado puedes ejecutar en su lugar
+bash comprobar.sh --modelo
+Esta opción envía el ejemplo ficticio y su contexto técnico al proveedor.
+Puede consumir cuota. Ambas pruebas eliminan solo su directorio temporal.
+
 La búsqueda de recuerdos combina palabras y vectores locales de Model2Vec.
 Prueba «Recuerda que el presupuesto es de 800» y luego «:recordar costos».
 Para volver a una tarea pendiente tras cambiar de tema usa «retoma lo de…».

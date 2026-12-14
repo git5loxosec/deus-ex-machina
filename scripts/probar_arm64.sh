@@ -53,9 +53,12 @@ echo 'OK · consultas locales en el ejecutable de Android ARM64'
 cat > "$area/arm64" <<'WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
-base=$(dirname "$0")
+base=$(dirname "$(realpath "$0")")
 export TMPDIR="$HOME"
 exec qemu-aarch64 -L "$base/runtime" -E LD_LIBRARY_PATH="$base/runtime/system/lib64" "$base/pkg/bin/android-arm64/dem" "$@"
 WRAPPER
 chmod +x "$area/arm64"
 DEM_TEST_BIN="$area/arm64" python3 -Bu "$area/pkg/tests/interpretacion.py"
+mkdir -p "$area/prueba-bin"
+ln -s "$area/arm64" "$area/prueba-bin/dem"
+DEM_BIN_DIR="$area/prueba-bin" bash "$area/pkg/comprobar.sh"

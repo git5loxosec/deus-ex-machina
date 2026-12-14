@@ -43,8 +43,28 @@ pub fn local(q: &str) -> Option<Local> {
     ) {
         return Some(Local::Overview);
     }
+    // Aplicar las contracciones solo a la búsqueda. La nota guardada conserva el original.
+    let mut lead = n.as_str();
+    for filler in [" dem", " por favor", " porfa"] {
+        if let Some(tail) = lead.strip_prefix(filler).filter(|s| s.starts_with(' ')) {
+            lead = tail;
+        }
+    }
+    let recall = lead.replace(" del ", " de ");
     for prefix in [
         " que recuerdas sobre ",
+        " que te conte sobre ",
+        " que me dijiste de ",
+        " que te habia dicho de ",
+        " que hablamos de ",
+        " que te mencione de ",
+        " que me habias dicho de ",
+        " que quedamos sobre ",
+        " que acordamos de ",
+        " recuerdas lo que te dije de ",
+        " recuerdas lo que te conte de ",
+        " te acuerdas de lo que te dije de ",
+        " te acuerdas de lo que hablamos de ",
         " que te conte de ",
         " que me dijiste sobre ",
         " que habiamos decidido sobre ",
@@ -65,10 +85,9 @@ pub fn local(q: &str) -> Option<Local> {
         " recuerdas lo de ",
         " recuerdas el ",
         " recuerdas la ",
-        " que recuerdas del ",
         " que sabes de lo que hablamos sobre ",
     ] {
-        if let Some(term) = n.strip_prefix(prefix) {
+        if let Some(term) = recall.strip_prefix(prefix) {
             return Some(Local::Recall(term.trim().to_owned()));
         }
     }
