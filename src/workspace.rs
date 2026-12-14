@@ -17,7 +17,46 @@ fn schema(db: &Connection) -> Result<()> {
         body TEXT NOT NULL,
         revision INTEGER NOT NULL DEFAULT 1
     );")?;
+    db.execute_batch("CREATE VIRTUAL TABLE IF NOT EXISTS workspace_fts USING fts5(title,body,content='workspace_pages',content_rowid='id',tokenize='unicode61 remove_diacritics 2');
+    CREATE TABLE IF NOT EXISTS workspace_index_meta(version INTEGER PRIMARY KEY);
+    CREATE TRIGGER IF NOT EXISTS workspace_ai AFTER INSERT ON workspace_pages BEGIN
+      INSERT INTO workspace_fts(rowid,title,body) VALUES(new.id,new.title,new.body);
+    END;
+    CREATE TRIGGER IF NOT EXISTS workspace_au AFTER UPDATE ON workspace_pages BEGIN
+      INSERT INTO workspace_fts(workspace_fts,rowid,title,body) VALUES('delete',old.id,old.title,old.body);
+      INSERT INTO workspace_fts(rowid,title,body) VALUES(new.id,new.title,new.body);
+    END;
+    CREATE TRIGGER IF NOT EXISTS workspace_ad AFTER DELETE ON workspace_pages BEGIN
+      INSERT INTO workspace_fts(workspace_fts,rowid,title,body) VALUES('delete',old.id,old.title,old.body);
+    END;")?;
+    let indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_index_meta WHERE version=1)", [], |r| r.get(0))?;
+    if !indexed {
+        let tx = db.unchecked_transaction()?;
+        tx.execute("INSERT INTO workspace_fts(workspace_fts) VALUES('rebuild')", [])?;
+        tx.execute("INSERT OR IGNORE INTO workspace_index_meta VALUES(1)", [])?;
+        tx.commit()?;
+    }
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hit {
+    pub id: i64,
+    pub title: String,
+    pub revision: i64,
+    pub excerpt: String,
+}
+
+pub fn search(db: &Connection, query: &str) -> Result<Vec<Hit>> {
+    schema(db)?;
+    let terms = crate::meaning::terms(query);
+    if terms.is_empty() { return Ok(vec![]); }
+    let expression = terms.iter().map(|t| format!("\"{}\"",t)).collect::<Vec<_>>().join(" OR ");
+    let mut stmt = db.prepare("SELECT p.id,p.title,p.revision,snippet(workspace_fts,1,'','',' … ',40)
+      FROM workspace_fts JOIN workspace_pages p ON p.id=workspace_fts.rowid
+      WHERE workspace_fts MATCH ?1 ORDER BY bm25(workspace_fts,4.0,1.0),p.id DESC LIMIT 12")?;
+    let rows = stmt.query_map([expression], |r| Ok(Hit { id:r.get(0)?,title:r.get(1)?,revision:r.get(2)?,excerpt:r.get(3)? }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 fn validate(title: &str, body: &str) -> Result<()> {
@@ -68,6 +107,9 @@ mod tests {
         assert_eq!(get(&a,id)?.body,"Segunda");
         assert_eq!(get(&a,id)?.revision,2);
         assert!(create(&a,"","").is_err());
+        assert_eq!(search(&a,"Segunda")?[0].id,id);
+        assert!(search(&a,"Primera")?.is_empty());
+        assert!(search(&b,"Segunda")?.is_empty());
         Ok(())
     }
 }
