@@ -97,6 +97,12 @@ fn assent(q: &str) -> bool {
     {
         return true;
     }
+    if ["adelante", "implementalo", "retomalo", "continua", "reintenta"]
+        .iter()
+        .any(|word| crate::meaning::near(text, word))
+    {
+        return true;
+    }
     matches!(
         text,
         "si" | "si quiero"
@@ -108,6 +114,16 @@ fn assent(q: &str) -> bool {
             | "procede"
             | "hazlo"
             | "hazlo tu"
+            | "haz eso"
+            | "haz eso mismo"
+            | "haz lo que dijiste"
+            | "hazlo como dijiste"
+            | "tal como dijiste"
+            | "dale con eso"
+            | "eso mismo"
+            | "metele"
+            | "pues dale"
+            | "vamos con eso"
             | "solo hazlo"
             | "si hazlo"
             | "si adelante"
@@ -154,6 +170,85 @@ pub fn repeated_permission(answer: &str) -> bool {
 fn offer(answer: &str) -> bool {
     let n = intent::language(answer);
     has(&n, "quieres que|deseas que|procedo|lo implemento|lo creo|puedo crear|puedo anadir|puedo implementar|puedo hacerlo|podemos implementar|podemos crear|podemos anadir|puedo preparar|puedo revisar|puedo generar|si quieres")
+}
+
+fn eligible(r: &Run) -> bool {
+    let goal = r.origin.as_deref().unwrap_or(&r.prompt);
+    untouched(r)
+        && r.choices.is_empty()
+        && !crate::journal::private(r)
+        && !goal.starts_with(':')
+        && !assent(goal)
+        && goal.len() <= 24000
+        && r.visual_scope.is_none()
+        && (r.status == "waiting" && r.need == Some(Need::Details)
+            || matches!(r.status.as_str(), "partial" | "interrupted")
+            || r.status == "failed"
+                && (r.reply.contains("HTTP 503") || r.evidence == "Sin cambios"))
+}
+
+fn ordinal(s: &str) -> Option<usize> {
+    match s.trim_end_matches(" por favor").trim_end_matches(" porfa") {
+        "1" | "la 1" | "el 1" | "la primera" | "el primero" | "la uno" | "opcion 1" => Some(0),
+        "2" | "la 2" | "el 2" | "la segunda" | "el segundo" | "la dos" | "opcion 2" => Some(1),
+        "3" | "la 3" | "el 3" | "la tercera" | "el tercero" | "la tres" | "opcion 3" => Some(2),
+        _ => None,
+    }
+}
+
+pub fn named(
+    q: &str,
+    mem: &Memory,
+    before: Option<&str>,
+) -> Result<Option<(Intent, Option<Run>)>> {
+    if !continuity::direct_text(q) || q.len() > 160 || q.contains(['?', '¿', '"', '«', '{']) {
+        return Ok(None);
+    }
+    let n = normalize(q);
+    let s = n.trim().trim_start_matches("dem ");
+    if let Some(number) = ordinal(s) {
+        if let Some(last) = continuity::previous(mem, before)? {
+            if let Some(id) = last.choices.get(number) {
+                let prior = mem.open_goals()?.into_iter().find(|r| &r.id == id && eligible(r));
+                if let Some(r) = prior {
+                    return Ok(Some((Intent::Model, Some(r))));
+                }
+            }
+        }
+        return Ok(None);
+    }
+    let Some(subject) = [
+        "retoma lo de ", "retoma lo del ", "retoma el tema de ", "retoma ",
+        "volvamos a ", "volvamos al ", "regresa al tema de ", "sigue con ",
+        "continua con ", "sigamos con ", "retomemos ", "vuelve a lo de ",
+    ]
+    .iter()
+    .find_map(|p| s.strip_prefix(p)) else {
+        return Ok(None);
+    };
+    if continuity::forbid(&n) || has(&n, "borra|elimina|ejecuta|terminal|cancela|olvida|en vez de|pero|excepto") {
+        return Ok(None);
+    }
+    let query = crate::meaning::terms(subject);
+    if query.is_empty() || query.len() > 6 {
+        return Ok(None);
+    }
+    let mut ranked: Vec<_> = mem.open_goals()?.into_iter()
+        .filter(eligible)
+        .filter_map(|r| {
+            let score = crate::meaning::topic(&query, r.origin.as_deref().unwrap_or(&r.prompt));
+            (score >= 0.415).then_some((score, r))
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if ranked.is_empty() {
+        return Ok(None);
+    }
+    if ranked.len() > 1 && ranked[0].0 - ranked[1].0 < 0.10 {
+        let choices = ranked.into_iter().take(3).map(|(_, r)| r).collect();
+        return Ok(Some((Intent::Local(Local::Choices(choices)), None)));
+    }
+    Ok(Some((Intent::Model, Some(ranked.remove(0).1))))
 }
 
 pub fn follow(
@@ -212,7 +307,7 @@ pub fn follow(
     let recover = matches!(prior.status.as_str(), "partial" | "interrupted")
         || (prior.status == "failed"
             && (prior.reply.contains("HTTP 503") || prior.evidence == "Sin cambios"));
-    let suggested = offer(&prior.reply);
+    let suggested = prior.evidence == "Propuesta" || offer(&prior.reply);
     let goal = intent::mutation(id, root);
     if recover
         || (prior.status == "waiting" && prior.need == Some(Need::Details))

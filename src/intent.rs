@@ -149,7 +149,7 @@ pub fn mutation(id: &str, q: &str) -> bool {
             .next()
             .unwrap_or(q),
     );
-    let request=asks_change(&n)||has(&n,"implementar|desarrolla|desarrollar|arregla|soluciona|corrige|repara|actualiza|optimiza|mueve|programa|implementa|ajusta|refactoriza");
+    let request=asks_change(&n)||has(&n,"incorpora|incorporar|integra|integrar|habilita|habilitar|me montas|me armas|me haces|me preparas|puedes armar|puedes montar|montame|armame|implementame|implementar|desarrolla|desarrollar|arregla|soluciona|corrige|repara|actualiza|optimiza|mueve|programa|implementa|ajusta|refactoriza");
     request && !n.starts_with(" como ") && !has(&n,"no cambies|no modifiques|no hagas|no ejecutes|solo explica|solo analiza|solo revisa|explica|explicame|por que|como puedo|ejemplo|ideas|sin hacer cambios|sin aplicar|solo quiero saber") &&
         (id==STUDIO || id=="dem-core" || self_ref(&n) || project_ref(&n) || has(&n,"feature|funcionalidad|nuevo modo|modo nuevo|archivo|archivos|codigo|funcion|interfaz|ui|paleta|colores|boton|css|html|web|titulo|fondo|wallpaper|chat|glass|desenfoque|componente|modulo|crea|anade|agrega|modifica|construye|implementa|edita|elimina|corrige|arregla|repara|actualiza|optimiza|rediseña|redisena|genera"))
 }

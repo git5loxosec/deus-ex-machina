@@ -84,6 +84,12 @@ def termux(src):
     for n in ('abrir.sh','LEEME.txt'):
         out[n] = src['packaging/'+n]
     folder = 'bin/android-arm64/'
+    if (ROOT/folder/'dem-idioma.dmv').is_file():
+        vectors = content(folder+'dem-idioma.dmv')
+        require(digest(vectors) == '4e7e1b5ce6d9d3cf967f4d36715bba5f826e616b1d5da553a060d4157d8bbb44',
+                'El vocabulario no coincide con el modelo verificado')
+        out[folder+'dem-idioma.dmv'] = vectors
+        out['docs/IDIOMA-LICENSE.txt'] = src['docs/IDIOMA-LICENSE.txt']
     app = content(folder+'dem')
     require(app.startswith(b'\x7fELF\x02\x01') and int.from_bytes(app[18:20],'little')==183
             and b'/system/bin/linker64' in app, 'Se necesita un binario Android ARM64')

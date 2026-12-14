@@ -519,6 +519,7 @@ impl Presence {
                     m,
                     r,
                     Plan {
+                        intent: None,
                         goal: "Comprobar el cambio del núcleo".into(),
                         answer: format!("{} ¿Ejecutar la suite de pruebas de esta copia?", r.reply),
                         actions: vec![Action::CoreCheck {
@@ -566,7 +567,7 @@ impl Presence {
             r.goal = "Estado de la presencia".into();
             let providers = self.router.read().unwrap().names();
             r.reply = format!(
-                "DEM v{} · {}\nModo · {}\nProveedores · {}\n{} archivos · {} notas",
+                "DEM v{} · {}\nModo · {}\nInterpretación · {}\nProveedores · {}\n{} archivos · {} notas",
                 env!("CARGO_PKG_VERSION"),
                 id,
                 r.mode,
@@ -738,7 +739,7 @@ impl Presence {
                     let info=self.info();
                     let (n,ok,rounds)=m.metrics()?;
                     r.goal="Estado de la presencia".into();
-                    r.reply=format!("DEM v{}\n{} · {} archivos · {} notas\n{} tareas previas · {} completadas · {} rondas de modelo\n{} KiB residentes · {} s en línea\nDirectorio · {}\nProveedores · {}",env!("CARGO_PKG_VERSION"),id,projects::files(&m.dir)?.len(),m.pins()?.len(),n.saturating_sub(1),ok,rounds,info["rss_kb"],info["uptime"],r.cwd,self.router.read().unwrap().names().join(", "));
+                    r.reply=format!("DEM v{}\n{} · {} archivos · {} notas\n{} tareas previas · {} completadas · {} rondas de modelo\n{} KiB residentes · {} s en línea\nDirectorio · {}\nProveedores · {}",env!("CARGO_PKG_VERSION"),id,projects::files(&m.dir)?.len(),m.pins()?.len(),n.saturating_sub(1),ok,rounds,info["rss_kb"],info["uptime"],r.cwd,crate::meaning::label(),self.router.read().unwrap().names().join(", "));
                     return Ok(None)
                 },
                 _=>bail!("Comando desconocido. Prueba :status, :files, :read, :search, :run, :cd o :continue."),
@@ -779,7 +780,7 @@ impl Presence {
         let mut seen_reads = crate::review::Reads::default();
         let mut read_retries = 0;
 
-        let changing = (inherited || crate::intent::mutation(id, &scope))
+        let mut changing = (inherited || crate::intent::mutation(id, &scope))
             && !crate::resolution::read_only(&scope);
         let checkpoint = if let Some(id) = &r.resume_id {
             crate::mission::checkpoint(m, &m.get_run(id)?)?
@@ -850,6 +851,10 @@ impl Presence {
                 bail!("Defensa local · El modelo solicitó una operación de terminal que queda fuera de la tarea. No se concedió acceso.");
             }
             r.provider = provider;
+            // La interpretación puede exigir más evidencia, nunca ampliar el acceso.
+            if plan.intent == Some(agent::Purpose::Cambio) && !read_only {
+                changing = true;
+            }
             if let Err(e) = crate::objective::validate(&plan, r)
                 .and_then(|_| crate::component::expand(&mut plan, id))
             {
@@ -870,7 +875,7 @@ impl Presence {
                 .any(|a| matches!(a, Action::UiApply { .. }));
             let editing = plan.actions.iter().any(crate::mission::edits);
             let mismatch = crate::visual::check_plan(r.visual_scope, &scope, &plan.actions);
-            let invalid = if read_only
+            let invalid = if (read_only || plan.intent == Some(agent::Purpose::Consulta))
                 && (editing
                     || ui
                     || plan.actions.iter().any(|a| {
@@ -964,11 +969,13 @@ impl Presence {
             }
             if plan.actions.is_empty()
                 && !acted
-                && (changing
-                    || r.resume_id.is_some()
-                    || !r.steps.is_empty()
-                    || plan.answer.trim_start().starts_with('¿'))
-                && plan.answer.trim_end().ends_with('?')
+                && (plan.intent == Some(agent::Purpose::Aclaracion)
+                    || ((changing
+                        || r.resume_id.is_some()
+                        || !r.steps.is_empty()
+                        || plan.answer.trim_start().starts_with('¿'))
+                        && plan.answer.trim_end().ends_with('?')
+                        && plan.intent != Some(agent::Purpose::Propuesta)))
             {
                 r.evidence = "Falta una respuesta".into();
                 r.need = Some(crate::continuity::Need::Details);
@@ -1029,7 +1036,11 @@ impl Presence {
             }
             if plan.actions.is_empty() {
                 if !acted && r.evidence.is_empty() {
-                    r.evidence = "Respondida".into();
+                    r.evidence = if plan.intent == Some(agent::Purpose::Propuesta) {
+                        "Propuesta".into()
+                    } else {
+                        "Respondida".into()
+                    };
                 }
                 r.goal = clip(&clean(&plan.goal), 240);
                 r.reply = clean(&plan.answer);

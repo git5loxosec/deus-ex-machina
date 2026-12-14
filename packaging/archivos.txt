@@ -80,6 +80,7 @@ src/legacy44.sha256
 src/legacy441.sha256
 src/live.rs
 src/main.rs
+src/meaning.rs
 src/memory.rs
 src/mission.rs
 src/oauth.rs
@@ -91,6 +92,7 @@ src/portrait.rs
 src/pre_android.sha256
 src/pre_audit.sha256
 src/pre_dialogue.sha256
+src/pre_meaning.sha256
 src/pre_plugins.sha256
 src/pre_study.sha256
 src/pre_voice.sha256

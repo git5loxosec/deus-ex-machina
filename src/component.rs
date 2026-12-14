@@ -218,7 +218,7 @@ pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
 }
 pub fn feature(n: &str) -> bool {
     if has(n, "feature|funcionalidad|funcion nueva|nueva funcion|modo nuevo|nuevo modo")
-        && has(n, "crea|crear|anade|anadir|agrega|agregar|implementa|implementar|desarrolla|desarrollar|construye|quiero|necesito")
+        && has(n, "incorpora|incorporar|integra|integrar|me montas|me armas|me haces|montame|armame|implementame|crea|crear|anade|anadir|agrega|agregar|implementa|implementar|desarrolla|desarrollar|construye|quiero|necesito")
     {
         return true;
     }

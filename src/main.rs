@@ -15,6 +15,7 @@ mod intent;
 mod journal;
 mod lab;
 mod live;
+mod meaning;
 mod memory;
 mod mission;
 mod oauth;

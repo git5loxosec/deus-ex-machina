@@ -33,6 +33,7 @@ pub enum Local {
     Recall(String),
     Swap,
     Portrait(String),
+    Choices(Vec<Run>),
     Clarify,
 }
 
@@ -470,6 +471,9 @@ pub fn resolve(
     infer: bool,
 ) -> Result<(Intent, Option<Run>)> {
     if infer {
+        if let Some(next) = crate::conversation::named(q, mem, before)? {
+            return Ok(next);
+        }
         if let Some((next, prior)) = crate::conversation::follow(id, q, mem, before)? {
             return Ok((next, Some(prior)));
         }
@@ -552,6 +556,17 @@ pub async fn handle(
             );
         }
         Local::Portrait(tone) => crate::portrait::draw(r, tone),
+        Local::Choices(choices) => {
+            r.evidence = "Opciones".into();
+            r.goal = "Elegir tarea pendiente".into();
+            let mut lines = vec!["Encontré varias tareas. Dime el número para retomar una.".to_string()];
+            for (i, task) in choices.into_iter().enumerate() {
+                let root = task.origin.as_deref().unwrap_or(&task.prompt);
+                lines.push(format!("{}. {}", i + 1, crate::memory::clip(&crate::memory::clean(root), 140)));
+                r.choices.push(task.id);
+            }
+            r.reply = lines.join("\n");
+        }
         Local::Clarify => {
             r.evidence = "Falta una respuesta".into();
             r.goal = "Retomar la conversación".into();

@@ -1,5 +1,13 @@
 DEM v2.0.0 para Termux en Android ARM64
-Compilación de prueba · Continuidad y Live Mode
+Compilación de prueba · Interpretación, continuidad y Live Mode
+
+La búsqueda de recuerdos combina palabras y vectores locales de Model2Vec.
+Prueba «Recuerda que el presupuesto es de 800» y luego «:recordar costos».
+Para volver a una tarea pendiente tras cambiar de tema usa «retoma lo de…».
+Un parecido entre palabras no autoriza ejecutar acciones. La búsqueda no
+necesita una clave. El modelo configurado sigue recibiendo el contexto
+pertinente cuando le pides una tarea. Consulta los créditos en
+docs/IDIOMA-LICENSE.txt.
 
 En Studio, toca el icono de onda junto a Enviar y concede acceso al micrófono.
 Habla cuando veas «Escuchando». DEM espera a que termines, responde en voz

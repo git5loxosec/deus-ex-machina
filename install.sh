@@ -50,6 +50,20 @@ if [[ -z "$expected" || "$actual" != "$expected" ]]; then
     exit 1
 fi
 printf '%s\n' "$actual"
+for data in "bin/$package/dem-idioma.dmv" "bin/dem-idioma.dmv"; do
+    [[ -f "$data" ]] || continue
+    table="$(mktemp "$dest/.dem-idioma-XXXXXXXX")"
+    trap 'rm -f -- "$tmp" "$table"' EXIT
+    cp -- "$data" "$table"
+    if [[ "$(sha256sum < "$table" | cut -d' ' -f1)" != 4e7e1b5ce6d9d3cf967f4d36715bba5f826e616b1d5da553a060d4157d8bbb44 ]]; then
+        echo 'El vocabulario está dañado. Conservé la instalación anterior.' >&2
+        exit 1
+    fi
+    chmod 644 "$table"
+    mv -f -- "$table" "$dest/dem-idioma.dmv"
+    echo 'Búsqueda por significado instalada · Model2Vec'
+    break
+done
 if [[ -f "$dest/dem" && -x "$dest/dem" ]] && cmp -s "$dest/dem" "$tmp"; then
     echo 'La versión instalada ya coincide con el paquete.'
 else
