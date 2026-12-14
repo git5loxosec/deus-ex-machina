@@ -12,7 +12,9 @@ type Vector = [f32; WIDTH];
 fn vocabulary() -> Option<&'static [u8]> {
     static DATA: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let path = std::env::current_exe().ok()?.with_file_name("dem-idioma.dmv");
+        let path = std::env::current_exe()
+            .ok()?
+            .with_file_name("dem-idioma.dmv");
         let meta = fs::metadata(&path).ok()?;
         if !meta.is_file() || meta.len() != SIZE as u64 {
             return None;
@@ -160,7 +162,9 @@ pub fn expand(c: &Connection, words: &[String]) -> rusqlite::Result<Vec<String>>
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    c.execute_batch("CREATE VIRTUAL TABLE IF NOT EXISTS temp.term_vocab USING fts5vocab(main, recall, 'row')")?;
+    c.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS temp.term_vocab USING fts5vocab(main, recall, 'row')",
+    )?;
     let mut stmt = c.prepare("SELECT term FROM temp.term_vocab LIMIT 8192")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {

@@ -559,10 +559,15 @@ pub async fn handle(
         Local::Choices(choices) => {
             r.evidence = "Opciones".into();
             r.goal = "Elegir tarea pendiente".into();
-            let mut lines = vec!["Encontré varias tareas. Dime el número para retomar una.".to_string()];
+            let mut lines =
+                vec!["Encontré varias tareas. Dime el número para retomar una.".to_string()];
             for (i, task) in choices.into_iter().enumerate() {
                 let root = task.origin.as_deref().unwrap_or(&task.prompt);
-                lines.push(format!("{}. {}", i + 1, crate::memory::clip(&crate::memory::clean(root), 140)));
+                lines.push(format!(
+                    "{}. {}",
+                    i + 1,
+                    crate::memory::clip(&crate::memory::clean(root), 140)
+                ));
                 r.choices.push(task.id);
             }
             r.reply = lines.join("\n");

@@ -481,7 +481,9 @@ impl Memory {
                 .map(|s| format!("\"{s}\"*"))
                 .collect::<Vec<_>>()
                 .join(" OR ");
-            let rows = q.query_map([query], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = q.query_map([query], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
             for row in rows {
                 let (id, snippet) = row?;
                 if !hits.iter().any(|(seq, _)| *seq == id) {

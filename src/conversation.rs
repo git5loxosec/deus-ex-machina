@@ -97,9 +97,15 @@ fn assent(q: &str) -> bool {
     {
         return true;
     }
-    if ["adelante", "implementalo", "retomalo", "continua", "reintenta"]
-        .iter()
-        .any(|word| crate::meaning::near(text, word))
+    if [
+        "adelante",
+        "implementalo",
+        "retomalo",
+        "continua",
+        "reintenta",
+    ]
+    .iter()
+    .any(|word| crate::meaning::near(text, word))
     {
         return true;
     }
@@ -196,11 +202,7 @@ fn ordinal(s: &str) -> Option<usize> {
     }
 }
 
-pub fn named(
-    q: &str,
-    mem: &Memory,
-    before: Option<&str>,
-) -> Result<Option<(Intent, Option<Run>)>> {
+pub fn named(q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<(Intent, Option<Run>)>> {
     if !continuity::direct_text(q) || q.len() > 160 || q.contains(['?', '¿', '"', '«', '{']) {
         return Ok(None);
     }
@@ -209,7 +211,10 @@ pub fn named(
     if let Some(number) = ordinal(s) {
         if let Some(last) = continuity::previous(mem, before)? {
             if let Some(id) = last.choices.get(number) {
-                let prior = mem.open_goals()?.into_iter().find(|r| &r.id == id && eligible(r));
+                let prior = mem
+                    .open_goals()?
+                    .into_iter()
+                    .find(|r| &r.id == id && eligible(r));
                 if let Some(r) = prior {
                     return Ok(Some((Intent::Model, Some(r))));
                 }
@@ -218,22 +223,38 @@ pub fn named(
         return Ok(None);
     }
     let Some(subject) = [
-        "retoma lo de ", "retoma lo del ", "retoma el tema de ", "retoma ",
-        "volvamos a ", "volvamos al ", "regresa al tema de ", "sigue con ",
-        "continua con ", "sigamos con ", "retomemos ", "vuelve a lo de ",
+        "retoma lo de ",
+        "retoma lo del ",
+        "retoma el tema de ",
+        "retoma ",
+        "volvamos a ",
+        "volvamos al ",
+        "regresa al tema de ",
+        "sigue con ",
+        "continua con ",
+        "sigamos con ",
+        "retomemos ",
+        "vuelve a lo de ",
     ]
     .iter()
     .find_map(|p| s.strip_prefix(p)) else {
         return Ok(None);
     };
-    if continuity::forbid(&n) || has(&n, "borra|elimina|ejecuta|terminal|cancela|olvida|en vez de|pero|excepto") {
+    if continuity::forbid(&n)
+        || has(
+            &n,
+            "borra|elimina|ejecuta|terminal|cancela|olvida|en vez de|pero|excepto",
+        )
+    {
         return Ok(None);
     }
     let query = crate::meaning::terms(subject);
     if query.is_empty() || query.len() > 6 {
         return Ok(None);
     }
-    let mut ranked: Vec<_> = mem.open_goals()?.into_iter()
+    let mut ranked: Vec<_> = mem
+        .open_goals()?
+        .into_iter()
         .filter(eligible)
         .filter_map(|r| {
             let score = crate::meaning::topic(&query, r.origin.as_deref().unwrap_or(&r.prompt));
