@@ -29,6 +29,16 @@ fn schema(db: &Connection) -> Result<()> {
     CREATE TRIGGER IF NOT EXISTS workspace_ad AFTER DELETE ON workspace_pages BEGIN
       INSERT INTO workspace_fts(workspace_fts,rowid,title,body) VALUES('delete',old.id,old.title,old.body);
     END;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS workspace_history(
+      page INTEGER NOT NULL, revision INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(page,revision));
+      CREATE TABLE IF NOT EXISTS workspace_links(
+      source INTEGER NOT NULL, target INTEGER NOT NULL, kind TEXT NOT NULL,
+      PRIMARY KEY(source,target,kind), CHECK(source<>target));
+      CREATE INDEX IF NOT EXISTS workspace_links_target ON workspace_links(target);
+      CREATE TRIGGER IF NOT EXISTS workspace_history_update BEFORE UPDATE ON workspace_pages BEGIN
+      INSERT INTO workspace_history(page,revision,title,body) VALUES(old.id,old.revision,old.title,old.body);
+      END;")?;
     let indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_index_meta WHERE version=1)", [], |r| r.get(0))?;
     if !indexed {
         let tx = db.unchecked_transaction()?;
@@ -118,6 +128,35 @@ pub fn list(db: &Connection, after: i64) -> Result<Vec<(i64,String,i64)>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+pub fn history(db: &Connection, id: i64, before: i64) -> Result<Vec<(i64,String)>> {
+    schema(db)?;
+    let mut stmt = db.prepare("SELECT revision,title FROM workspace_history WHERE page=?1 AND revision<?2 ORDER BY revision DESC LIMIT 50")?;
+    let rows = stmt.query_map(params![id,before], |r| Ok((r.get(0)?,r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn restore(db: &Connection, id: i64, current: i64, old: i64) -> Result<Page> {
+    schema(db)?;
+    let (title,body):(String,String) = db.query_row("SELECT title,body FROM workspace_history WHERE page=?1 AND revision=?2",params![id,old],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    update(db,id,current,&title,&body)?;
+    get(db,id)
+}
+
+pub fn link(db: &Connection, source: i64, target: i64, kind: &str) -> Result<()> {
+    schema(db)?;
+    ensure!(source!=target && matches!(kind,"related"|"supports"|"contradicts"),"Relación inválida");
+    ensure!(db.execute("INSERT OR IGNORE INTO workspace_links(source,target,kind) SELECT a.id,b.id,?3 FROM workspace_pages a,workspace_pages b WHERE a.id=?1 AND b.id=?2",params![source,target,kind])? == 1
+      || db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_links WHERE source=?1 AND target=?2 AND kind=?3)",params![source,target,kind],|r|r.get::<_,bool>(0))?, "Página inexistente");
+    Ok(())
+}
+
+pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64,i64,String)>> {
+    schema(db)?;
+    let mut stmt = db.prepare("SELECT source,target,kind FROM workspace_links WHERE source=?1 OR target=?1 ORDER BY source,target,kind LIMIT 100")?;
+    let rows = stmt.query_map([id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +171,21 @@ mod tests {
         assert_eq!(task_context(&db,"Rust")?.len(),1);
         set_context(&db,false)?;
         assert!(task_context(&db,"Rust")?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn history_and_links() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let a = create(&db,"A","Original")?;
+        let b = create(&db,"B","Referencia")?;
+        update(&db,a,1,"A","Nuevo")?;
+        assert_eq!(history(&db,a,i64::MAX)?[0].0,1);
+        assert_eq!(restore(&db,a,2,1)?.body,"Original");
+        assert_eq!(get(&db,a)?.revision,3);
+        assert!(restore(&db,a,2,1).is_err());
+        link(&db,a,b,"supports")?;
+        assert_eq!(links(&db,b)?.len(),1);
+        assert!(link(&db,a,999,"related").is_err());
         Ok(())
     }
     #[test]
