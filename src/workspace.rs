@@ -213,58 +213,6 @@ pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64, i64, String)>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn context_requires_consent() -> Result<()> {
-        let db = Connection::open_in_memory()?;
-        db.execute(
-            "CREATE TABLE prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
-            [],
-        )?;
-        create(&db, "Rust", "Rust compilador")?;
-        assert!(task_context(&db, "Rust")?.is_empty());
-        set_context(&db, true)?;
-        assert!(context_enabled(&db)?);
-        assert_eq!(task_context(&db, "Rust")?.len(), 1);
-        set_context(&db, false)?;
-        assert!(task_context(&db, "Rust")?.is_empty());
-        Ok(())
-    }
-    #[test]
-    fn history_and_links() -> Result<()> {
-        let db = Connection::open_in_memory()?;
-        let a = create(&db, "A", "Original")?;
-        let b = create(&db, "B", "Referencia")?;
-        update(&db, a, 1, "A", "Nuevo")?;
-        assert_eq!(history(&db, a, i64::MAX)?[0].0, 1);
-        assert_eq!(restore(&db, a, 2, 1)?.body, "Original");
-        assert_eq!(get(&db, a)?.revision, 3);
-        assert!(restore(&db, a, 2, 1).is_err());
-        link(&db, a, b, "supports")?;
-        assert_eq!(links(&db, b)?.len(), 1);
-        assert!(link(&db, a, 999, "related").is_err());
-        Ok(())
-    }
-    #[test]
-    fn revisions_and_isolation() -> Result<()> {
-        let a = Connection::open_in_memory()?;
-        let b = Connection::open_in_memory()?;
-        let id = create(&a, "Ideas", "Primera")?;
-        assert!(list(&b, 0)?.is_empty());
-        update(&a, id, 1, "Ideas", "Segunda")?;
-        assert!(update(&a, id, 1, "Ideas", "Obsoleta").is_err());
-        assert_eq!(get(&a, id)?.body, "Segunda");
-        assert_eq!(get(&a, id)?.revision, 2);
-        assert!(create(&a, "", "").is_err());
-        assert_eq!(search(&a, "Segunda")?[0].id, id);
-        assert!(search(&a, "Primera")?.is_empty());
-        assert!(search(&b, "Segunda")?.is_empty());
-        Ok(())
-    }
-}
-
 // Explicit conversational operations; document contents are never parsed as commands.
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let raw = raw.trim();
@@ -353,4 +301,56 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
         format!("Relación #{} → #{} guardada y comprobada.", a, b)
     };
     Ok(Some(reply))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn context_requires_consent() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute(
+            "CREATE TABLE prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+            [],
+        )?;
+        create(&db, "Rust", "Rust compilador")?;
+        assert!(task_context(&db, "Rust")?.is_empty());
+        set_context(&db, true)?;
+        assert!(context_enabled(&db)?);
+        assert_eq!(task_context(&db, "Rust")?.len(), 1);
+        set_context(&db, false)?;
+        assert!(task_context(&db, "Rust")?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn history_and_links() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let a = create(&db, "A", "Original")?;
+        let b = create(&db, "B", "Referencia")?;
+        update(&db, a, 1, "A", "Nuevo")?;
+        assert_eq!(history(&db, a, i64::MAX)?[0].0, 1);
+        assert_eq!(restore(&db, a, 2, 1)?.body, "Original");
+        assert_eq!(get(&db, a)?.revision, 3);
+        assert!(restore(&db, a, 2, 1).is_err());
+        link(&db, a, b, "supports")?;
+        assert_eq!(links(&db, b)?.len(), 1);
+        assert!(link(&db, a, 999, "related").is_err());
+        Ok(())
+    }
+    #[test]
+    fn revisions_and_isolation() -> Result<()> {
+        let a = Connection::open_in_memory()?;
+        let b = Connection::open_in_memory()?;
+        let id = create(&a, "Ideas", "Primera")?;
+        assert!(list(&b, 0)?.is_empty());
+        update(&a, id, 1, "Ideas", "Segunda")?;
+        assert!(update(&a, id, 1, "Ideas", "Obsoleta").is_err());
+        assert_eq!(get(&a, id)?.body, "Segunda");
+        assert_eq!(get(&a, id)?.revision, 2);
+        assert!(create(&a, "", "").is_err());
+        assert_eq!(search(&a, "Segunda")?[0].id, id);
+        assert!(search(&a, "Primera")?.is_empty());
+        assert!(search(&b, "Segunda")?.is_empty());
+        Ok(())
+    }
 }
