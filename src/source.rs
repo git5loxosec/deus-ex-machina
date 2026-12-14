@@ -212,10 +212,11 @@ fn previous_studio(text: &str) -> bool {
 }
 const BEFORE_VOICE: &str = include_str!("pre_voice.sha256");
 fn original_studio(text: &str) -> bool {
-    BEFORE_VOICE
-        .lines()
-        .filter_map(|s| s.split_once(' '))
-        .any(|(hash, file)| file == "studio/studio.js" && projects::hash(text) == hash)
+    text != include_str!("../studio/studio.js")
+        && BEFORE_VOICE
+            .lines()
+            .filter_map(|s| s.split_once(' '))
+            .any(|(hash, file)| file == "studio/studio.js" && projects::hash(text) == hash)
 }
 
 const PLUGINS: &str = include_str!("pre_audit.sha256");
@@ -236,8 +237,9 @@ fn study_studio(text: &str) -> bool {
 }
 pub fn legacy_studio(dir: &std::path::Path) -> bool {
     !dir.join("android.js").is_file()
-        || projects::read_text(dir, "studio.js")
-            .is_ok_and(|s| plugins_studio(&s) || study_studio(&s) || previous_studio(&s))
+        || projects::read_text(dir, "studio.js").is_ok_and(|s| {
+            original_studio(&s) || plugins_studio(&s) || study_studio(&s) || previous_studio(&s)
+        })
         || projects::read_text(dir, "universe.js").is_ok_and(|s| previous_renderer(&s))
         || !dir.join("progress.js").is_file()
         || !dir.join("agenda.js").is_file()
@@ -472,6 +474,19 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     let Ok(_guard) = guard.writable() else {
         return Ok(());
     };
+    if studio && voice {
+        // Solo cambió studio.js. No restablecer el resto de archivos personalizados.
+        let old = projects::read_text(dir, "studio.js")?;
+        if original_studio(&old) {
+            let edit = (
+                "studio.js".to_string(),
+                Some(include_str!("../studio/studio.js").to_string()),
+                projects::hash(&old),
+            );
+            projects::apply(dir, &[edit])?;
+        }
+        return Ok(());
+    }
     let expected: Vec<_> = legacy
         .lines()
         .filter_map(|l| l.split_once(' '))

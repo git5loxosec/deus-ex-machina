@@ -74,8 +74,11 @@ def terminal():
             return r
 
         try:
-            assert "Biblioteca de estudio" in query("¿Sabes estudiar libros?")["reply"]
-            assert query("¿Puedes hablarme por voz?")["goal"] == "Live Mode"
+            books = query("¿Sabes estudiar libros?")
+            assert "Biblioteca de estudio" in books["reply"]
+            voice = query("¿Puedes hablarme por voz?")
+            assert voice["goal"] == "Live Mode"
+            print("Tiempo interno en el entorno de prueba (ms)", books["elapsed_ms"], voice["elapsed_ms"])
             root = query("¿Puedes crear un feature llamado Live Mode para hablar contigo?")
             assert root["goal"] == "Live Mode"
             prev = root
@@ -90,6 +93,7 @@ def terminal():
 
             failed = query("Identifica el capítulo donde aparece la brújula", status="failed")
             assert len(requests) == 1 and "503" in failed["reply"]
+            query(":status")
             ok = query("Reintenta")
             assert ok["resume_id"] == failed["id"] and requests[-1]["reanudacion"]["objetivo"] == failed["prompt"]
             assert ok["evidence"] == "Respondida" and len(requests) == 2
@@ -161,7 +165,7 @@ def browser(engine):
                 assert p.evaluate("turns.length") == i
                 assert ("Biblioteca" if i == 1 else "Live Mode") in p.evaluate("spoken.at(-1).text")
                 p.evaluate("spoken.at(-1).onend()")
-            p.wait_for_function("turns.length===3", timeout=5000)
+            p.wait_for_function("() => turns.length===3", timeout=5000)
             q("#liveVoice").tap()
             expect(q("#liveVoice")).to_have_attribute("aria-pressed", "false")
             assert p.evaluate("turns.at(-1).cancelled")

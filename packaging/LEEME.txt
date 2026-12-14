@@ -1,4 +1,18 @@
 DEM v2.0.0 para Termux en Android ARM64
+Compilación de prueba · Continuidad y Live Mode
+
+En Studio, toca el icono de onda junto a Enviar y concede acceso al micrófono.
+Habla cuando veas «Escuchando». DEM espera a que termines, responde en voz
+alta y vuelve a escuchar. Para salir, toca Detener Live Mode o di «Apaga
+el modo de voz». Si cambias de proyecto o sales de la pestaña, se apaga.
+El navegador gestiona la voz y puede enviar audio a su servicio de
+reconocimiento. La conversación por voz requiere un navegador compatible.
+El texto, incluido el dictado, sigue las reglas normales del chat. Los
+cambios de archivos y comandos que requieren revisión se aprueban en pantalla.
+
+Para comprobar la continuidad, pide un cambio y responde «Adelante» a una
+propuesta. Si el proveedor falla y ves HTTP 503, pulsa Retomar. Las consultas
+sobre la biblioteca y el uso de la voz funcionan sin un modelo configurado.
 
 Guarda DEM-v2.0.0-Termux-Android.zip en Descargas. Sal de la instancia anterior con exit.
 Si Termux no puede leer Descargas, ejecuta termux-setup-storage y

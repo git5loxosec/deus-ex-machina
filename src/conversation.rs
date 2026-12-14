@@ -49,6 +49,8 @@ pub fn guide(id: &str, q: &str) -> Option<Guide> {
                     | "analizar libros"
                     | "estudiar un libro"
                     | "leer un libro"
+                    | "leer un pdf"
+                    | "leer un epub"
                     | "leer pdf"
                     | "leer archivos pdf"
                     | "leer epub"
@@ -62,7 +64,7 @@ pub fn guide(id: &str, q: &str) -> Option<Guide> {
     if (!matches!(id, DEFAULT | STUDIO) && !own)
         || continuity::project(&n)
         || continuity::forbid(&n)
-        || has(&n, "desactiva|apaga|elimina|quita|borra|cambia|modifica|mejora|arregla|error|falla|deten|para de|terminal|codigo|api|archivo|html|css|javascript|graba|grabacion|elevenlabs|cartesia|personalizada|boton|menu|color|velocidad|acento|masculina|femenina|traducir|traduce")
+        || has(&n, "desactiva|apaga|elimina|quita|borra|cambia|cambiar|modifica|modificar|mejora|arregla|error|falla|deten|para de|terminal|codigo|api|archivo|html|css|javascript|graba|grabacion|elevenlabs|cartesia|personalizada|boton|menu|color|velocidad|acento|masculina|femenina|traducir|traduce|temporizador|atajo|subtitulos|idioma|efecto|panel|opciones|interruptor|exportar|prototipo|ejemplo|editar|configurar|configura|guardar")
     {
         return None;
     }
@@ -109,6 +111,14 @@ fn assent(q: &str) -> bool {
             | "solo hazlo"
             | "si hazlo"
             | "si adelante"
+            | "si dale"
+            | "si continua"
+            | "ok adelante"
+            | "ok hazlo"
+            | "hazlo ya"
+            | "sigue adelante"
+            | "retomalo"
+            | "retoma eso"
             | "si lo confirmo"
             | "si confirmo"
             | "lo confirmo"
@@ -162,7 +172,16 @@ pub fn follow(
     if !assent(q) && !reminder && !flag {
         return Ok(None);
     }
-    let Some(prior) = Memory::latest(&m.db()?, 1, before)?.pop() else {
+    // Los informes de lectura y la antigua pregunta genérica no sustituyen el objetivo.
+    // Un mensaje normal, una cancelación y un cambio de tema sí detienen esta búsqueda.
+    let recent = Memory::latest(&m.db()?, 8, before)?;
+    let Some(prior) = recent.into_iter().find(|r| {
+        let report = matches!(r.prompt.trim(), ":status" | ":contexto" | ":objetivos");
+        let legacy = r.goal == "Retomar la conversación"
+            && r.need == Some(Need::Details)
+            && assent(&r.prompt);
+        !report && !legacy
+    }) else {
         return Ok(None);
     };
     if !untouched(&prior)
@@ -178,10 +197,14 @@ pub fn follow(
         return Ok(None);
     }
     let root = prior.origin.as_deref().unwrap_or(&prior.prompt);
-    if guide(id, root) == Some(Guide::Voice)
+    let topic = guide(id, root);
+    if topic == Some(Guide::Voice)
         && (!reminder || (!continuity::forbid(&n) && !continuity::project(&n)))
     {
         return Ok(Some((Intent::Local(Local::Guide(Guide::Voice)), prior)));
+    }
+    if topic == Some(Guide::Books) && !reminder && !flag {
+        return Ok(Some((Intent::Local(Local::Guide(Guide::Books)), prior)));
     }
     if flag || reminder || root.starts_with(':') || assent(root) || root.len() > 24000 {
         return Ok(None);
