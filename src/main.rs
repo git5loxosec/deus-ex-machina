@@ -41,7 +41,7 @@ mod visual;
 mod web_server;
 mod workspace;
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use clap::Parser;
 use config::Config;
 use memory::{clean, Run};
@@ -81,7 +81,7 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":pagina-contexto [si/no] · :pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior · :pagina-vincular origen destino tipo · :pagina-relaciones ID\n:pagina-contexto [si/no] · :pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
 :outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
 :estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
@@ -286,6 +286,34 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":restaurar-memoria" => {
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
+        }
+        ":pagina-historial" => {
+            let mut args = arg.split_whitespace();
+            let page: i64 = args.next().context("Falta ID")?.parse()?;
+            let before: i64 = args.next().map(str::parse).transpose()?.unwrap_or(i64::MAX);
+            ensure!(args.next().is_none(),"Usa ID [antes de revisión]");
+            for (rev,title) in workspace::history(&m.db()?,page,before)? {
+                println!("v{} {}",rev,clean(&title));
+            }
+        }
+        ":pagina-restaurar" => {
+            let parts = arg.split_whitespace().map(str::parse::<i64>).collect::<std::result::Result<Vec<_>,_>>()?;
+            ensure!(parts.len()==3,"Usa ID revisión-actual revisión-anterior");
+            let _guard = m.writable()?;
+            let p = workspace::restore(&m.db()?,parts[0],parts[1],parts[2])?;
+            println!("Página #{} restaurada como v{}",p.id,p.revision);
+        }
+        ":pagina-vincular" => {
+            let parts = arg.split_whitespace().collect::<Vec<_>>();
+            ensure!(parts.len()==3,"Usa origen destino related|supports|contradicts");
+            let _guard = m.writable()?;
+            workspace::link(&m.db()?,parts[0].parse()?,parts[1].parse()?,parts[2])?;
+            println!("Relación guardada");
+        }
+        ":pagina-relaciones" => {
+            for (a,b,kind) in workspace::links(&m.db()?,arg.parse()?)? {
+                println!("#{} → #{} · {}",a,b,kind);
+            }
         }
         ":pagina-contexto" => {
             let db = m.db()?;
