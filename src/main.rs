@@ -81,7 +81,7 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+const HELP:&str=":pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
 :outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
 :estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
@@ -286,6 +286,11 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":restaurar-memoria" => {
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
+        }
+        ":pagina-buscar" => {
+            for hit in workspace::search(&m.db()?,arg)? {
+                println!("#{} v{} {}\n{}",hit.id,hit.revision,clean(&hit.title),clean(&hit.excerpt));
+            }
         }
         ":paginas" => {
             let after = if arg.is_empty() { 0 } else { arg.parse::<i64>()? };
