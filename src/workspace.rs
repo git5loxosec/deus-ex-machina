@@ -59,6 +59,31 @@ pub fn search(db: &Connection, query: &str) -> Result<Vec<Hit>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+pub fn context_enabled(db: &Connection) -> Result<bool> {
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM prefs WHERE key='workspace_context' AND value='yes')", [], |r| r.get(0))?)
+}
+
+pub fn set_context(db: &Connection, enabled: bool) -> Result<()> {
+    db.execute("INSERT INTO prefs(key,value) VALUES('workspace_context',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [if enabled {"yes"} else {"no"}])?;
+    Ok(())
+}
+
+pub fn task_context(db: &Connection, query: &str) -> Result<Vec<Hit>> {
+    if !context_enabled(db)? { return Ok(vec![]); }
+    let mut hits = search(db, query)?;
+    let terms = crate::meaning::terms(query);
+    hits.retain(|hit| {
+        !crate::memory::sensitive(&hit.title) && !crate::memory::sensitive(&hit.excerpt)
+        && crate::meaning::topic(&terms, &format!("{} {}",hit.title,hit.excerpt)) >= crate::meaning::MIN_SCORE
+    });
+    hits.truncate(3);
+    for hit in &mut hits {
+        hit.title = crate::memory::clip(&crate::memory::clean(&hit.title),200);
+        hit.excerpt = crate::memory::clip(&crate::memory::clean(&hit.excerpt),700);
+    }
+    Ok(hits)
+}
+
 fn validate(title: &str, body: &str) -> Result<()> {
     ensure!(!title.trim().is_empty() && title.chars().count() <= 200, "Título inválido");
     ensure!(body.len() <= 262144, "Documento demasiado grande");
