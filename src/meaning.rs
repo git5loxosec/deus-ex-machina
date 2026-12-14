@@ -442,9 +442,9 @@ mod tests {
     fn context_beats_word_overlap() {
         let q = terms("control de gastos");
         assert_eq!(rank(&build(&q, false), "botón de volumen"), 0);
-        let password = terms("clave de acceso");
-        assert!(rank(&build(&password, false), "contraseña") > 0);
-        assert_eq!(rank(&build(&password, false), "clave de sol"), 0);
+        let access = terms("clave de acceso");
+        assert!(rank(&build(&access, false), "contraseña") > 0);
+        assert_eq!(rank(&build(&access, false), "clave de sol"), 0);
         assert_eq!(topic(&terms("control"), "cambiar un botón"), 0.0);
         assert_eq!(topic(&terms("clave de sol"), "contraseña olvidada"), 0.0);
         assert!(topic(&terms("directorio azul"), "carpeta azul") > 0.7);
