@@ -205,3 +205,43 @@ mod tests {
         Ok(())
     }
 }
+
+ // Explicit conversational operations; document contents are never parsed as commands.
+pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
+    let raw = raw.trim();
+    let lower = raw.to_lowercase();
+    let input = if lower.starts_with("dem, ") { &raw[5..] } else { raw };
+    let lower = input.to_lowercase();
+    let prefixes = ["busca en mis documentos ", "crea una página ", "crea una pagina ", "lee la página ", "lee la pagina ", "relaciona las páginas ", "relaciona las paginas "];
+    let Some(prefix) = prefixes.iter().find(|p| lower.starts_with(**p)) else { return Ok(None); };
+    // The prefixes are fixed Spanish strings; use character offsets for Unicode.
+    let offset = input.char_indices().nth(prefix.chars().count()).map(|(i,_)|i).unwrap_or(input.len());
+    let arg = input[offset..].trim();
+    let reply = if prefix.starts_with("busca") {
+        let hits = search(db,arg)?;
+        if hits.is_empty() { "No encontré documentos coincidentes.".into() }
+        else { hits.iter().take(5).map(|h| format!("#{} v{} · {}\n{}",h.id,h.revision,crate::memory::clean(&h.title),crate::memory::clean(&h.excerpt))).collect::<Vec<_>>().join("\n\n") }
+    } else if prefix.starts_with("crea") {
+        let Some((title,body)) = arg.split_once('|') else {
+            return Ok(Some("Indica el título y el contenido separados por |. Ejemplo: crea una página Ideas | Mis notas.".into()));
+        };
+        let id = create(db,title,body.trim())?;
+        let p = get(db,id)?;
+        ensure!(p.title==title.trim() && p.body==body.trim(),"No se pudo verificar la página");
+        format!("Página #{} · {} · v{} guardada y comprobada.",p.id,crate::memory::clean(&p.title),p.revision)
+    } else if prefix.starts_with("lee") {
+        let id:i64 = arg.trim_start_matches('#').parse()?;
+        let p = get(db,id)?;
+        format!("#{} v{} · {}\n{}",p.id,p.revision,crate::memory::clean(&p.title),crate::memory::clip(&crate::memory::clean(&p.body),6000))
+    } else {
+        let parts:Vec<_> = arg.split_whitespace().collect();
+        ensure!(parts.len()==3 && parts[1]=="y","Usa: relaciona las páginas 1 y 2");
+        let a:i64=parts[0].trim_start_matches('#').parse()?;
+        let b:i64=parts[2].trim_start_matches('#').parse()?;
+        link(db,a,b,"related")?;
+        let verified:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_links WHERE source=?1 AND target=?2 AND kind='related')",params![a,b],|r|r.get(0))?;
+        ensure!(verified,"No se pudo verificar la relación");
+        format!("Relación #{} → #{} guardada y comprobada.",a,b)
+    };
+    Ok(Some(reply))
+}
