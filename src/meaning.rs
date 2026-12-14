@@ -112,7 +112,8 @@ fn letters(s: &str) -> bool {
 
 fn useful(s: &str) -> bool {
     const COMMON: &str = "dem del los las por para con una unos unas este esta eso ese esa esos esas esto estos estas algo que cual cuales cuando donde como quien desde hasta sobre entre hay mas muy sin son era fue sea ser han hemos todo todos tengo tiene dicho haga tal vez bien gracias antes favor porfa quiero querria necesito puedes puede podrias seria dime cuentame saber sabes recuerdas recordar recuerda recuerdame hablamos habiamos acerca respecto tema retoma volvamos continua sigue ahora hacer hazlo solo usuario objetivo respuesta respondida memoria proyecto decision anote notas datos local aquel aquella aquello acerca esa asi te pedi conte dime mencionaste hablado contaste guardaste acordamos hicimos dijimos pendiente anteriormente recuerdo done waiting partial failed modelo anteriormente peticion aclaracion";
-    matches!(s, "ui" | "pc" | "ia" | "js") || (3..32).contains(&s.len()) && !COMMON.split_ascii_whitespace().any(|word| word == s)
+    matches!(s, "ui" | "pc" | "ia" | "js")
+        || (3..32).contains(&s.len()) && !COMMON.split_ascii_whitespace().any(|word| word == s)
 }
 
 pub fn terms(text: &str) -> Vec<String> {
@@ -165,7 +166,11 @@ fn families() -> &'static HashMap<&'static str, Family> {
                 cues: parts.next().unwrap_or_default(),
                 exclude: parts.next().unwrap_or_default(),
             };
-            for word in family.direct.split_whitespace().chain(family.ambiguous.split_whitespace()) {
+            for word in family
+                .direct
+                .split_whitespace()
+                .chain(family.ambiguous.split_whitespace())
+            {
                 entries.insert(word, family);
             }
         }
@@ -198,7 +203,8 @@ impl<'a> Term<'a> {
             weak = contains(f.ambiguous, key);
             let unambiguous = overlaps(f.cues, words);
             // Una palabra ambigua suelta da pistas para recordar, no para reanudar.
-            if !overlaps(f.exclude, words) && (!weak || unambiguous || !resume && words.len() == 1) {
+            if !overlaps(f.exclude, words) && (!weak || unambiguous || !resume && words.len() == 1)
+            {
                 forms.extend(f.direct.split_whitespace());
                 if !resume || unambiguous {
                     forms.extend(f.ambiguous.split_whitespace());
@@ -206,7 +212,13 @@ impl<'a> Term<'a> {
                 forms.retain(|w| *w != key);
             }
         }
-        Self { key, forms, family, weak, related: None }
+        Self {
+            key,
+            forms,
+            family,
+            weak,
+            related: None,
+        }
     }
 
     fn expression(&self) -> String {
@@ -227,7 +239,11 @@ impl<'a> Term<'a> {
                 return 0;
             }
             if self.forms.iter().any(|w| words.contains(w)) {
-                return if self.weak || overlaps(f.ambiguous, words) { 72 } else { 88 };
+                return if self.weak || overlaps(f.ambiguous, words) {
+                    72
+                } else {
+                    88
+                };
             }
         }
         if self.related.as_deref().is_some_and(|w| words.contains(&w)) {
@@ -258,8 +274,13 @@ pub fn topic(query: &[String], goal: &str) -> f32 {
             return 0.0;
         }
         let v = vector(term.key);
-        let best = parts.iter()
-            .filter(|w| !families().get(**w).is_some_and(|f| contains(f.ambiguous, w)))
+        let best = parts
+            .iter()
+            .filter(|w| {
+                !families()
+                    .get(**w)
+                    .is_some_and(|f| contains(f.ambiguous, w))
+            })
             .map(|w| similarity(term.key, v.as_ref(), w, vector(w).as_ref()))
             .fold(0.0f32, f32::max);
         // Un sustantivo coincidente no debe anular otro dato contradictorio.
@@ -274,7 +295,8 @@ pub fn topic(query: &[String], goal: &str) -> f32 {
 // Solo los términos sin coincidencias necesitan recorrer el léxico del proyecto.
 // Las búsquedas directas y el vocabulario se resuelven en todo el índice FTS.
 fn expand(c: &Connection, terms: &mut [Term<'_>], pins: &[Pin]) -> rusqlite::Result<()> {
-    let mut exists = c.prepare("SELECT EXISTS(SELECT 1 FROM recall WHERE recall MATCH ? LIMIT 1)")?;
+    let mut exists =
+        c.prepare("SELECT EXISTS(SELECT 1 FROM recall WHERE recall MATCH ? LIMIT 1)")?;
     let mut missing = Vec::new();
     for term in terms {
         if !letters(term.key) || term.weak || term.family.is_some() && term.forms.is_empty() {
@@ -327,7 +349,8 @@ fn rank(query: &[Term<'_>], text: &str) -> usize {
     let weights: Vec<_> = query.iter().map(|t| t.weight(&words)).collect();
     let matched = weights.iter().filter(|w| **w > 0).count();
     // «Control de gastos» no se resuelve solo por la palabra «control».
-    if query.len() > 1 && matched == 1 && query.iter().zip(&weights).any(|(t, w)| t.weak && *w != 0) {
+    if query.len() > 1 && matched == 1 && query.iter().zip(&weights).any(|(t, w)| t.weak && *w != 0)
+    {
         return 0;
     }
     matched * 2000 + weights.iter().sum::<usize>()
@@ -336,9 +359,12 @@ fn rank(query: &[Term<'_>], text: &str) -> usize {
 pub fn search(c: &Connection, text: &str, pins: &[Pin]) -> rusqlite::Result<Vec<(i64, String)>> {
     let mut words = terms(text);
     if words.is_empty() {
-        words = normalize(text).split(|c: char| !c.is_alphanumeric())
+        words = normalize(text)
+            .split(|c: char| !c.is_alphanumeric())
             .filter(|w| (3..=48).contains(&w.len()))
-            .take(14).map(str::to_owned).collect();
+            .take(14)
+            .map(str::to_owned)
+            .collect();
     }
     if words.is_empty() {
         return Ok(Vec::new());
@@ -350,11 +376,18 @@ pub fn search(c: &Connection, text: &str, pins: &[Pin]) -> rusqlite::Result<Vec<
     for pin in pins {
         results.push((rank(&query, &pin.text), -pin.id, pin.text.clone()));
     }
-    let clauses: Vec<_> = query.iter().map(|term| format!("({})", term.expression())).collect();
+    let clauses: Vec<_> = query
+        .iter()
+        .map(|term| format!("({})", term.expression()))
+        .collect();
     let mut q = c.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 32")?;
     // La consulta conjunta rescata combinaciones raras aunque un término sea muy común.
     let mut seen = std::collections::HashSet::new();
-    for op in if clauses.len() > 1 { &[" AND ", " OR "][..] } else { &[" OR "][..] } {
+    for op in if clauses.len() > 1 {
+        &[" AND ", " OR "][..]
+    } else {
+        &[" OR "][..]
+    } {
         let mut rows = q.query([clauses.join(op)])?;
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
@@ -372,7 +405,11 @@ pub fn search(c: &Connection, text: &str, pins: &[Pin]) -> rusqlite::Result<Vec<
     };
     results.retain(|(score, _, _)| *score >= cutoff);
     results.sort_by_key(|(score, _, _)| std::cmp::Reverse(*score));
-    Ok(results.into_iter().take(8).map(|(_, id, text)| (id, text)).collect())
+    Ok(results
+        .into_iter()
+        .take(8)
+        .map(|(_, id, text)| (id, text))
+        .collect())
 }
 
 #[cfg(test)]
@@ -382,7 +419,10 @@ mod tests {
     #[test]
     fn glossary_is_unambiguous() {
         let mut seen = std::collections::HashSet::new();
-        for line in include_str!("conceptos.txt").lines().filter(|line| !line.starts_with('#')) {
+        for line in include_str!("conceptos.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+        {
             let parts: Vec<_> = line.split('|').collect();
             assert!(matches!(parts.len(), 1 | 4));
             for key in parts.iter().take(2).flat_map(|s| s.split_whitespace()) {
