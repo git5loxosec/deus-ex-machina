@@ -1422,10 +1422,27 @@ if(!demo && $('study')){
       const result=await api(base,payload);
       if(current()){fill(result.page);status.textContent='Guardado · revisión '+result.page.revision;await load(true)}
     }),'primary');
+    const query=el('input'); query.type='search'; query.placeholder='Buscar en documentos'; query.setAttribute('aria-label','Buscar documentos');
+    const searchButton=btn('Buscar',()=>perform(async()=>{
+      const result=await api(base+'?q='+encodeURIComponent(query.value));
+      if(!current())return;
+      list.replaceChildren(); more.hidden=true;
+      for(const hit of result.matches){
+        const item=el('div');
+        item.append(btn(hit.title+' · v'+hit.revision,()=>perform(async()=>{
+          if(changed()&&!confirm('¿Descartar los cambios sin guardar?'))return;
+          const result=await api(base+'/'+hit.id);
+          if(current())fill(result.page);
+        }),'secondary'),el('p',hit.excerpt));
+        list.append(item);
+      }
+      if(!result.matches.length)list.append(el('p','Sin coincidencias'));
+    }));
+    const all=btn('Ver todas',()=>perform(()=>load(true)));
     const more=btn('Más páginas',()=>perform(()=>load(false)));
     const fresh=btn('Nueva página',()=>{if(!busy&&current()&&(!changed()||confirm('¿Descartar los cambios sin guardar?')))fill(null)},'secondary');
     list.style.cssText='display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto';
-    sheet('Documentos · '+project,fresh,list,more,title,body,save,status);
+    sheet('Documentos · '+project,fresh,row(query,searchButton),all,list,more,title,body,save,status);
     fill(null); await perform(()=>load(true));
   }
 }
