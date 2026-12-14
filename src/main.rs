@@ -339,7 +339,7 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             println!("Nota eliminada.");
         }
         ":clear" => {
-            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar notas, tareas, historial, biblioteca, avisos, conexiones de plugins, registros de aplicación y directorio guardado de este proyecto.");
+            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar notas, tareas, historial, biblioteca, páginas del Workspace, avisos, conexiones de plugins, registros de aplicación y directorio guardado de este proyecto.");
             let _g = m.writable()?;
             app.android.disable(&m).await?;
             m.clear()?;
