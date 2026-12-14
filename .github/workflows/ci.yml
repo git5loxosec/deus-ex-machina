@@ -18,6 +18,27 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
+  idioma:
+    name: Vectores para búsqueda en el dispositivo
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/prueba/continuidad-live'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Generar vocabulario a partir de datos verificados
+        run: |
+          python3 scripts/vectores.py
+          cp docs/IDIOMA-LICENSE.txt bin/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEM-idioma
+          path: |
+            bin/dem-idioma.dmv
+            bin/IDIOMA-LICENSE.txt
+          if-no-files-found: error
+          retention-days: 1
   core:
     name: Rust, CLI y paquetes
     runs-on: ubuntu-24.04

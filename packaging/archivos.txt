@@ -20,6 +20,7 @@ docs/AUDITORIA.md
 docs/DOT.md
 docs/ESTUDIO.md
 docs/GUIA.md
+docs/IDIOMA-LICENSE.txt
 docs/PLAN-ANDROID.md
 docs/PLUGINS.md
 docs/PUBLICAR.md
@@ -47,6 +48,7 @@ scripts/navegadores.sh
 scripts/probar_paquete.py
 scripts/probar_plan_android.py
 scripts/probar_reinicio.py
+scripts/vectores.py
 src/agenda.rs
 src/agent.rs
 src/android.rs
