@@ -94,7 +94,7 @@ function fillPrompt(text){go('presence');$('prompt').value=text;grow();$('prompt
 async function go(dest){
   if(!pages.includes(dest))return;
   if(demo && dest!=='presence'){toast('Diseño en vista previa');return}
-  if(page!==dest){show('toast',false)}
+  if(page!==dest){window.DemVoice?.stop();show('toast',false)}
   if(page==='preview' && dest!=='preview'){$('frame').src='about:blank';inspect=false;}
   if(dest!=='code')window.Lab?.hide();
   page=dest;
@@ -129,6 +129,7 @@ function clearEditor(){
 function canDiscard(){return !dirty||confirm('¿Descartar los cambios sin guardar de '+currentFile+'?')}
 async function switchTo(target,submitted=false,restore=true){
   if(!canDiscard())return;
+  window.DemVoice?.stop();
   window.DemAndroid?.release();
   window.DemProgress?.leave(id,submitted);
   closeSheet();cancelState();generation++;
@@ -308,6 +309,10 @@ function renderRun(r,resolved){
       block.append(answer);
     }
   }
+  if(r.status==='done'&&r.rounds===0&&r===runs.at(-1)){
+    if(r.goal==='Live Mode'&&window.DemVoice)block.append(btn('Live Mode',()=>window.DemVoice.toggle(),'secondary'));
+    if(r.goal==='Biblioteca de estudio')block.append(btn('Abrir biblioteca',()=>openStudy(''),'secondary'));
+  }
   if(r.portrait && r.status==='done')DemPortrait.mount(block,r.portrait);
   if(r.status==='pending')review(r,block);
   if(!working(r)){
@@ -326,7 +331,7 @@ function renderRun(r,resolved){
     if(r.goal==='Plan del proyecto'||r.task_id)foot.append(btn('Ver plan',()=>Agenda.board()));
     if(concise)infoBox.append(foot);
     if(r.reply)foot.append(btn('Copiar',async()=>{await navigator.clipboard.writeText(r.reply);toast('Copiado')}));
-    if(r===runs.at(-1)&&['interrupted','expired','failed','stopped'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
+    if(r===runs.at(-1)&&['interrupted','expired','failed','stopped','partial'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
     if(!concise)block.append(foot);
     window.DemProgress?.attach(r,block);
   }
@@ -398,6 +403,7 @@ async function sync(force=false){
       if(hasChanges&&page==='preview')await loadPreview();
     }
     show('pair',false);
+    window.DemVoice?.update();
   }catch(e){
     if(!request.signal.aborted&&g===generation&&n===refreshCount)throw e;
   }finally{
@@ -410,7 +416,8 @@ $('older').onclick=()=>DemHistory.older().catch(e=>toast(e.message));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelState();else if($('pair').hidden)sync().catch(e=>toast(e.message))});
 function grow(){const x=$('prompt');x.style.height='auto';x.style.height=Math.max(45,x.scrollHeight)+'px'}
 $('prompt').oninput=grow;
-async function submit(text){
+async function submit(text,voiceActive=null){
+  if(!voiceActive)window.DemVoice?.stop();
   if(!text.trim()||sending||connecting)return;
   let routed=false,reaction=false;
   const sendingText=$('prompt').value,originalAttachment=attachment,originalCommand=$('command').value;
@@ -437,7 +444,11 @@ async function submit(text){
     let action;
     sending=true;controls();
     try{action=await api(P('/intent'),{query:text})}finally{sending=false;controls()}
-    if(gen!==generation)return;
+    if(gen!==generation||voiceActive&&!voiceActive())return;
+    if(voiceActive&&(action.target!==id||!['model','direct','dialogue','local','studio','snippet','reaction'].includes(action.kind))){
+      if(!$('prompt').value&&!attachment){$('prompt').value=text;grow()}
+      toast('Revisa el dictado antes de abrir otro destino.');return;
+    }
     if(typed&&($('prompt').value!==sendingText||attachment!==originalAttachment)){
       toast('Tu mensaje cambió. Revisa el borrador antes de enviarlo.');return;
     }
@@ -512,11 +523,12 @@ async function submit(text){
   sending=true;controls();
   try{
     await go('presence');if(!reaction)await window.DEM?.feedback();
-    if(g!==generation)return;
+    if(g!==generation||voiceActive&&!voiceActive())return;
     await api(P('/chat'),{query:text.trim(),client:window.DEM?.client});
     if(g!==generation)return;
     clearSent();if(!typed&&$('command').value===originalCommand)$('command').value='';
     await sync(true);
+    return true;
   }finally{sending=false;controls()}
 }
 $('send').onclick=async()=>{
@@ -1186,3 +1198,177 @@ window.DemPlugins=(()=>{
   }
   return {open};
 })();
+
+
+// Live Mode. Un turno de voz usa el mismo proyecto y circuito de revisión del chat.
+function liveConversation(host) {
+  let turn=null, input=null, output=null, timer=null;
+  function clear(){clearTimeout(timer);timer=null}
+  function stop(reason=''){
+    if(!turn)return;
+    turn=null;
+    clear();
+    const rec=input;
+    input=null;
+    if(rec){try{rec.abort()}catch{}}
+    if(output){output=null;host.synth.cancel()}
+    host.display('');
+    if(reason)host.notice(reason);
+  }
+  function current(session){
+    if(turn!==session)return false;
+    if(!host.visible()||session.project!==host.project()){stop();return false}
+    return true;
+  }
+  function later(fn,ms){clear();timer=setTimeout(fn,ms)}
+  function listen(session){
+    if(!current(session))return;
+    if(!host.ready()){stop('Live Mode en pausa. Revisa el chat.');return}
+    session.phase='listen';
+    session.previous=host.last()?.id;
+    host.display('Escuchando…');
+    let text='';
+    try{
+      const rec=input=new host.Recognition();
+      rec.lang=host.lang;
+      rec.continuous=false;
+      rec.interimResults=false;
+      rec.maxAlternatives=1;
+      rec.onresult=e=>{
+        if(input!==rec||!current(session)||text)return;
+        const words=Array.from(e.results).filter(part=>part.isFinal).map(part=>part[0].transcript.trim());
+        text=words.join(' ').trim();
+        if(text){
+          host.display('Procesando…');
+          later(()=>stop('El micrófono no se cerró a tiempo. Inténtalo de nuevo.'),4000);
+          try{rec.stop()}catch{}
+        }
+      };
+      rec.onerror=e=>{
+        if(input!==rec||!current(session))return;
+        const errors={'not-allowed':'Autoriza el micrófono de este sitio para conversar.',
+          'service-not-allowed':'El navegador bloqueó el reconocimiento de voz.',
+          'audio-capture':'El micrófono no está disponible.',
+          'no-speech':'No escuché nada. Toca Live Mode para volver a hablar.',
+          'network':'El servicio de voz perdió la conexión.'};
+        stop(errors[e.error]||'Se interrumpió el reconocimiento de voz.');
+      };
+      rec.onend=()=>{
+        if(input!==rec||!current(session))return;
+        input=null;
+        clear();
+        if(!text){stop('No recibí voz. Puedes tocar Live Mode para volver a hablar.');return}
+        if(/^(?:det[eé]n|termina|para|sal de|apaga|cierra) (?:el )?(?:modo (?:de )?voz|live mode|modo en vivo)[.?!]*$/i.test(text)){
+          stop('Live Mode apagado.');return;
+        }
+        if(text.startsWith(':')||text.length>16000){
+          stop('Usa el teclado para los comandos y los mensajes largos.');return;
+        }
+        if(!host.ready()||session.previous!==host.last()?.id){
+          stop('Cambió la conversación. No envié el dictado.');return;
+        }
+        session.text=text;
+        session.phase='send';
+        host.display('Esperando a DEM…');
+        later(()=>stop('Consulta el chat para ver el resultado.'),120000);
+        host.submit(text,()=>current(session)).then(sent=>{
+          if(!current(session))return;
+          if(!sent){stop();return}
+          session.phase='wait';
+          update();
+        }).catch(err=>{if(current(session))stop(err.message||'No pude enviar la voz.')});
+      };
+      later(()=>stop('Live Mode se apagó por inactividad.'),45000);
+      rec.start();
+    }catch{stop('El navegador no pudo iniciar el reconocimiento de voz.')}
+  }
+  function speak(session,text){
+    session.phase='speak';
+    host.display('Hablando…');
+    try{
+      const utterance=output=new host.Utterance(text);
+      utterance.lang=host.lang;
+      utterance.onend=()=>{
+        if(output!==utterance||!current(session))return;
+        output=null;
+        later(()=>listen(session),350);
+      };
+      utterance.onerror=()=>{
+        if(output===utterance&&current(session))stop('La respuesta está en el chat. Revisa la voz del dispositivo.');
+      };
+      later(()=>stop('Live Mode pausado. La respuesta sigue en el chat.'),120000);
+      host.synth.speak(utterance);
+    }catch{stop('No pude reproducir la respuesta. Puedes leerla en el chat.')}
+  }
+  function update(){
+    const s=turn;
+    if(!s||!current(s))return;
+    const r=host.last();
+    if(s.phase==='listen'&&(!host.ready()||r?.id!==s.previous)){stop();return}
+    if(s.phase!=='wait'||!r||r.id===s.previous)return;
+    if(r.client!==host.client()||r.prompt!==s.text||(s.run&&s.run!==r.id)){
+      stop('La conversación cambió. Live Mode quedó apagado.');return;
+    }
+    s.run=r.id;
+    if(['running','planning','verifying'].includes(r.status))return;
+    if(r.status==='pending'){stop('Hay una propuesta para revisar en pantalla.');return}
+    if(!['done','waiting'].includes(r.status)){stop('Live Mode en pausa. Revisa el último mensaje.');return}
+    const text=(r.reply||'').replace(/```[\s\S]*?(?:```|$)/g,' Código en pantalla. ')
+      .replace(/https?:\/\/\S+/g,'enlace en pantalla').replace(/[\*_`#]+/g,'').replace(/\s+/g,' ').trim();
+    if(!text){stop();return}
+    speak(s,text.length>900?text.slice(0,860)+'… Puedes leer el resto en pantalla.':text);
+  }
+  function toggle(){
+    if(turn){stop();return}
+    if(!host.Recognition||!host.synth||!host.Utterance){
+      host.notice('Este navegador no admite conversación por voz. Puedes usar el teclado o :dictar en Android.');return;
+    }
+    if(!host.ready()||!host.visible()){host.notice('Termina la tarea o el borrador antes de hablar.');return}
+    turn={project:host.project()};
+    listen(turn);
+  }
+  return {toggle,update,stop};
+}
+
+if(!demo&&$('send')){
+  const button=btn('',()=>voice.toggle()), state=el('small');
+  button.id='liveVoice';
+  state.id='liveVoiceState';
+  state.setAttribute('role','status');
+  state.hidden=true;
+  button.title='Live Mode · El reconocimiento del navegador puede procesar audio en línea';
+  button.style.cssText='padding:0 8px;flex:none;border:1px solid var(--line);border-radius:22px;gap:5px';
+  state.style.cssText='color:var(--green);padding:2px 6px';
+  const mode=$('mode').parentElement;
+  mode.style.overflow='hidden';
+  $('mode').style.cssText='max-width:100%;text-overflow:ellipsis';
+  $('send').before(button);
+  $('prompt').before(state);
+  function display(status){
+    state.textContent=status?'Live Mode · '+status:'';
+    state.hidden=!status;
+    button.setAttribute('aria-pressed',String(!!status));
+    button.setAttribute('aria-label',status?'Detener Live Mode':'Iniciar Live Mode');
+    button.style.color=status?'var(--green)':'var(--accent)';
+    button.replaceChildren(icon(status?'stop':'voice'));
+  }
+  display('');
+  const voice=window.DemVoice=liveConversation({
+    Recognition:window.SpeechRecognition||window.webkitSpeechRecognition,
+    Utterance:window.SpeechSynthesisUtterance,synth:window.speechSynthesis,
+    lang:navigator.languages?.find(l=>/^es(-|$)/i.test(l))||'es-PR',
+    project:()=>id, client:()=>window.DEM?.client, last:()=>runs.at(-1),
+    visible:()=>!document.hidden&&page==='presence'&&$('pair').hidden&&!$('sheet').open,
+    ready:()=>!!sessionKey&&!!window.DEM?.client&&!active&&!pending&&!connecting&&!sending&&
+      !attachment&&!$('prompt').value.trim(),
+    submit,display,notice:toast
+  });
+  window.addEventListener('pagehide',()=>voice.stop());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)voice.stop()});
+  $('prompt').addEventListener('input',()=>voice.stop());
+  $('send').addEventListener('click',()=>voice.stop(),true);
+  document.addEventListener('dem:view',()=>voice.update());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')voice.stop()});
+  new MutationObserver(()=>{if(document.querySelector('dialog[open]'))voice.stop()})
+    .observe(document.body,{attributes:true,attributeFilter:['open'],subtree:true});
+}

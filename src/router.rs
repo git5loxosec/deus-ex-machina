@@ -204,7 +204,15 @@ impl Router {
         for m in &self.models {
             match m.plan(&self.client, system, input).await {
                 Ok(p) => return Ok((m.label(), p)),
-                Err(e) => errors.push(format!("{} · {e}", m.family)),
+                Err(e) => {
+                    let message = e.to_string();
+                    let label = format!("{} · ", m.family);
+                    errors.push(if message.starts_with(&label) {
+                        message
+                    } else {
+                        format!("{label}{message}")
+                    });
+                }
             }
             if mode == "single" {
                 break;

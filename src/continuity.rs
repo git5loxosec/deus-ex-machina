@@ -20,6 +20,7 @@ pub enum Need {
 #[derive(Debug)]
 pub enum Local {
     Visual(crate::visual::Reply),
+    Guide(crate::conversation::Guide),
     Thanks,
     Status,
     Files,
@@ -35,7 +36,7 @@ pub enum Local {
     Clarify,
 }
 
-fn direct_text(q: &str) -> bool {
+pub(crate) fn direct_text(q: &str) -> bool {
     !q.trim().is_empty()
         && q.len() <= 520
         && !q.starts_with(':')
@@ -270,6 +271,9 @@ pub fn standalone(id: &str, q: &str) -> Option<Intent> {
         }
         return None;
     }
+    if let Some(tip) = crate::conversation::guide(id, q) {
+        return Some(Intent::Local(Local::Guide(tip)));
+    }
     if let Some(action) = crate::resolution::local(id, q) {
         return Some(action);
     }
@@ -466,6 +470,9 @@ pub fn resolve(
     infer: bool,
 ) -> Result<(Intent, Option<Run>)> {
     if infer {
+        if let Some((next, prior)) = crate::conversation::follow(id, q, mem, before)? {
+            return Ok((next, Some(prior)));
+        }
         if let Some(next) = crate::portrait::follow(q, mem, before)? {
             return Ok(next);
         }
@@ -524,6 +531,7 @@ pub async fn handle(
     r.goal = "Memoria del proyecto".into();
     match action {
         Local::Visual(action) => crate::visual::respond(action, live, id, r).await?,
+        Local::Guide(tip) => tip.respond(r),
         Local::Thanks => {
             r.goal = "Conversación".into();
             r.reply = "De nada. Aquí sigo.".into();

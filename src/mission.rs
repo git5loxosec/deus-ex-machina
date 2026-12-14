@@ -189,7 +189,7 @@ pub fn checkpoint(m: &Memory, r: &Run) -> Result<Value> {
         }
     }
     Ok(
-        json!({"objetivo":r.origin.as_ref().unwrap_or(&r.prompt),"hilo":crate::journal::related(m,&r.id)?,"estado":r.status,"pregunta":(r.status=="waiting").then(||clip(&r.reply,600)),"version":r.version,"avance":prior,"restricciones":r.criteria,"instruccion":"Verifica lo que ya existe y continúa solo lo pendiente. No repitas acciones anteriores. Las autorizaciones caducan."}),
+        json!({"objetivo":r.origin.as_ref().unwrap_or(&r.prompt),"hilo":crate::journal::related(m,&r.id)?,"estado":r.status,"propuesta_previa":(r.status=="done" && r.steps.is_empty()).then(||clip(&clean(&r.reply),800)),"pregunta":(r.status=="waiting").then(||clip(&r.reply,600)),"version":r.version,"avance":prior,"restricciones":r.criteria,"instruccion":"Verifica lo que ya existe y continúa solo lo pendiente. No repitas acciones anteriores. Las autorizaciones caducan."}),
     )
 }
 // El código CSS que declara la misma propiedad que En vivo debe poder ganar sin

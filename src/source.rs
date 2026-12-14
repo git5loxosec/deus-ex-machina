@@ -6,6 +6,8 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/pre_voice.sha256",
+    "src/conversation.rs",
     "src/pre_audit.sha256",
     "tests/flow.py",
     "src/oauth.rs",
@@ -146,7 +148,7 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
     if version == env!("CARGO_PKG_VERSION") && !dir.join("src/agenda.rs").is_file() {
         return Some("El borrador de DEM Core es anterior a la agenda. Se conservó tu código. Revisa los cambios antes de compilar.");
     }
-    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_audit.sha256").is_file() {
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_voice.sha256").is_file() {
         return Some("Tu copia de DEM Core conserva cambios propios. Compara las fuentes de v2.0.0 antes de recompilar.");
     }
     (version!=env!("CARGO_PKG_VERSION")).then_some("El código editable de DEM Core tiene otra versión. Se conservó tu borrador. Revisa Cargo.toml y el historial antes de compilar.")
@@ -155,7 +157,7 @@ pub fn open(store: &Store) -> Result<ProjectMeta> {
     let _catalog = store.catalog_lock()?;
     if store.root.join("dem-core").try_exists()? {
         let dir = store.dir("dem-core")?;
-        if !dir.join("src/pre_audit.sha256").exists() {
+        if !dir.join("src/pre_voice.sha256").exists() {
             // Una versión anterior permitía crear un proyecto vacío con este nombre.
             if projects::files(&dir)?.is_empty() && !dir.join(".versions").try_exists()? {
                 write_base(&dir, false)?;
@@ -208,6 +210,14 @@ fn previous_studio(text: &str) -> bool {
             .filter_map(|s| s.split_once(' '))
             .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
 }
+const BEFORE_VOICE: &str = include_str!("pre_voice.sha256");
+fn original_studio(text: &str) -> bool {
+    BEFORE_VOICE
+        .lines()
+        .filter_map(|s| s.split_once(' '))
+        .any(|(hash, file)| file == "studio/studio.js" && projects::hash(text) == hash)
+}
+
 const PLUGINS: &str = include_str!("pre_audit.sha256");
 fn plugins_studio(text: &str) -> bool {
     text != include_str!("../studio/studio.js")
@@ -239,6 +249,10 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 // Reconocer el paquete completo antes de servir un recurso. Si solo se añadieron
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
+    // Actualiza solo el recurso distribuido intacto. Conserva los módulos y el CSS propio.
+    if let Some(js) = data.get_mut("studio.js").filter(|s| original_studio(s)) {
+        *js = include_str!("../studio/studio.js").into();
+    }
     let plus = data.contains_key("progress.js")
         && data.get("agenda.js").is_some_and(|s| previous_agenda(s));
     let release = !plus && data.contains_key("progress.js") && !data.contains_key("android.js");
@@ -342,7 +356,14 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     } else {
         dir.join("src/pre_plugins.sha256").is_file()
     };
-    let legacy = if plugins {
+    let voice = if studio {
+        projects::read_text(dir, "studio.js").is_ok_and(|s| original_studio(&s))
+    } else {
+        dir.join("src/pre_audit.sha256").is_file()
+    };
+    let legacy = if voice {
+        BEFORE_VOICE
+    } else if plugins {
         PLUGINS
     } else if study {
         STUDY

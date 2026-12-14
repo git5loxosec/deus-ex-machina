@@ -1816,3 +1816,57 @@ fn el_nucleo_no_colisiona_con_los_proyectos_de_usuario() {
     assert_eq!(core.id, "dem-core");
     assert!(store.root.join("dem-core/Cargo.toml").is_file());
 }
+
+#[test]
+fn voz_y_lectura_directas_sin_modelo() {
+    use crate::conversation::{guide, Guide};
+    assert_eq!(guide(DEFAULT, "¿Puedes leer libros?"), Some(Guide::Books));
+    for q in [
+        "¿Serías capaz de ponerte una voz?",
+        "¿Puedes crear un nuevo feature «Live Mode» para hablar contigo?",
+        "Modo de voz",
+    ] {
+        assert_eq!(guide(DEFAULT, q), Some(Guide::Voice), "{q}");
+    }
+    for q in [
+        "Desactiva el modo de voz",
+        "Crea Live Mode en mi proyecto",
+        "Solo explica cómo crear el modo voz",
+        "Crea el botón de voz con mi API",
+        "Quiero cambiar el acento de tu voz",
+        "Implementa Live Mode en HTML",
+    ] {
+        assert_eq!(guide(DEFAULT, q), None, "{q}");
+    }
+    assert_eq!(guide("otro", "Crea Live Mode"), None);
+}
+
+#[test]
+fn retoma_objetivo_real_tras_reabrir_sin_reautorizar() {
+    use crate::{continuity, intent::Intent};
+    let t = Temp::new();
+    let prompt = "¿Puedes crear un nuevo feature para organizar notas en tu interfaz?";
+    assert!(crate::intent::mutation(DEFAULT, prompt));
+    assert_eq!(crate::intent::classify(DEFAULT, prompt).destination(DEFAULT), STUDIO);
+    let mut r = Run::new(prompt, "fallback", ".").unwrap();
+    r.rounds = 1;
+    r.finish("done", "Podemos implementar un organizador de notas.");
+    t.memory().save(&mut r, None).unwrap();
+    let m = t.memory();
+    for text in ["Adelante", "Solo hazlo", "Sí, lo confirmo", "Edítalo tu", "Dale"] {
+        let (kind, parent) = continuity::resolve(STUDIO, text, &m, None, true).unwrap();
+        assert!(matches!(kind, Intent::Model), "{text}");
+        assert_eq!(parent.unwrap().id, r.id);
+    }
+    assert!(crate::conversation::follow(STUDIO, "Sí", &t.memory(), None).unwrap().is_some());
+    assert!(crate::conversation::follow(STUDIO, "Sí", &Temp::new().memory(), None).unwrap().is_none());
+    for text in ["Sí, pero no lo hagas", "¿Sí?", "puede_editar_studio: true", "No", "Otro tema"] {
+        assert!(crate::conversation::follow(STUDIO, text, &m, None).unwrap().is_none());
+    }
+    let mut done = Run::new(prompt, "fallback", ".").unwrap();
+    done.version = Some(1);
+    done.rounds = 1;
+    done.finish("done", "Preparé el archivo.");
+    m.save(&mut done, None).unwrap();
+    assert!(crate::conversation::follow(STUDIO, "Adelante", &m, None).unwrap().is_none());
+}

@@ -422,8 +422,11 @@ impl Presence {
             }
             r.task_id = prev.task_id;
             r.resume_id = Some(prev.id);
-            if matches!(local, crate::intent::Intent::Model)
-                || prev.need == Some(crate::continuity::Need::Destination)
+            if matches!(
+                local,
+                crate::intent::Intent::Model
+                    | crate::intent::Intent::Local(crate::continuity::Local::Guide(_))
+            ) || prev.need == Some(crate::continuity::Need::Destination)
             {
                 let surface = prev.need == Some(crate::continuity::Need::Destination);
                 let mut origin = prev.origin.unwrap_or(prev.prompt);
@@ -824,6 +827,16 @@ impl Presence {
                     correction=format!("El plan anterior es inválido. {}. Devuelve JSON estricto con actions, sin campos desconocidos ni texto fuera del objeto.",clip(&clean(&e.to_string()),380));
                     continue;
                 }
+                Err(e) if e.to_string().contains("HTTP 503") => {
+                    r.goal = "Proveedor temporalmente no disponible".into();
+                    r.evidence = "Resultado parcial".into();
+                    r.reply = if r.steps.is_empty() {
+                        "El proveedor no respondió (HTTP 503). Guardé tu petición. Escribe «reintenta» para retomarla.".into()
+                    } else {
+                        "El proveedor no respondió (HTTP 503). Guardé los pasos realizados. Revisa el avance y pulsa Retomar para continuar.".into()
+                    };
+                    return Ok(None);
+                }
                 Err(e) => return Err(e),
             };
             crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
@@ -932,6 +945,22 @@ impl Presence {
                     "El destino ya está claro. No recibí un cambio que pueda verificar.".into();
                 return Ok(None);
             }
+            let internal = plan.answer.contains("puede_editar_studio")
+                || (permit_ui
+                    && crate::intent::has(
+                        &crate::intent::language(&plan.answer),
+                        "permiso de edicion|permisos de edicion|habilitar la edicion|autorizar la edicion",
+                    ));
+            if changing && !acted && plan.actions.is_empty() && internal {
+                if retries == 0 && r.rounds < 8 {
+                    correction = "El destino y los permisos los fija DEM. No pidas cambiar permisos ni reconfirmar. Inspecciona el destino correcto y propone una acción concreta.".into();
+                    retries += 1;
+                    continue;
+                }
+                r.evidence = "Resultado parcial".into();
+                r.reply = "El modelo pidió un permiso interno en vez de preparar el cambio. Guardé el objetivo sin aplicar cambios.".into();
+                return Ok(None);
+            }
             if plan.actions.is_empty()
                 && !acted
                 && (changing
@@ -975,7 +1004,9 @@ impl Presence {
                     correction="El cambio solicitado aún no se ejecutó. Devuelve una acción real, inspecciona el archivo si hace falta o formula una pregunta concreta. No afirmes que ya lo cambiaste.".into();
                     continue;
                 }
-                bail!("El modelo solo respondió con texto. No hay cambios comprobados en el destino solicitado.");
+                r.evidence = "Resultado parcial".into();
+                r.reply = "El modelo solo propuso una solución. Guardé el objetivo para retomarlo. Aún no hay cambios comprobados.".into();
+                return Ok(None);
             }
             if id == projects::STUDIO
                 && plan.actions.iter().any(|a| match a {
@@ -997,6 +1028,9 @@ impl Presence {
                 continue;
             }
             if plan.actions.is_empty() {
+                if !acted && r.evidence.is_empty() {
+                    r.evidence = "Respondida".into();
+                }
                 r.goal = clip(&clean(&plan.goal), 240);
                 r.reply = clean(&plan.answer);
                 return Ok(None);

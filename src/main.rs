@@ -8,6 +8,7 @@ mod commands;
 mod component;
 mod config;
 mod continuity;
+mod conversation;
 mod defense;
 mod dialogue;
 mod intent;
