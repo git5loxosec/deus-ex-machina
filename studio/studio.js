@@ -1375,3 +1375,57 @@ if(!demo&&$('send')){
   new MutationObserver(()=>{if(document.querySelector('dialog[open]'))voice.stop()})
     .observe(document.body,{attributes:true,attributeFilter:['open'],subtree:true});
 }
+
+/* DEM Workspace: local project documents. */
+if(!demo && $('study')){
+  const launch=btn('Documentos del proyecto',()=>openWorkspace(),'secondary');
+  launch.id='workspaceOpen';
+  $('study').before(launch);
+  async function openWorkspace(){
+    const project=id, base='/api/projects/'+encodeURIComponent(project)+'/workspace';
+    const list=el('div'), status=el('p'), title=el('input'), body=el('textarea');
+    title.placeholder='Título'; title.maxLength=200; title.setAttribute('aria-label','Título');
+    body.placeholder='Escribe tu documento…'; body.rows=12; body.setAttribute('aria-label','Contenido');
+    body.style.cssText='width:100%;min-height:220px;resize:vertical';
+    title.style.width='100%';
+    status.setAttribute('role','status');
+    let selected=null, baseline=['',''], after=0, busy=false;
+    const current=()=>id===project && $('sheet').open && list.isConnected;
+    const changed=()=>title.value!==baseline[0]||body.value!==baseline[1];
+    function fill(p){
+      selected=p; title.value=p?.title||''; body.value=p?.body||'';
+      baseline=[title.value,body.value]; status.textContent=p?'Revisión '+p.revision:'Documento nuevo';
+    }
+    async function perform(fn){
+      if(busy||!current())return;
+      busy=true; save.disabled=true; title.disabled=true; body.disabled=true;
+      try{await fn()}catch(e){if(current())status.textContent=e.message}
+      finally{busy=false;save.disabled=false;title.disabled=false;body.disabled=false}
+    }
+    async function load(reset){
+      if(reset){after=0;list.replaceChildren()}
+      const data=await api(base+'?after='+after);
+      if(!current())return;
+      for(const [key,name,rev] of data.pages){
+        list.append(btn(name+' · v'+rev,()=>perform(async()=>{
+          if(changed()&&!confirm('¿Descartar los cambios sin guardar?'))return;
+          const result=await api(base+'/'+key);
+          if(current())fill(result.page);
+        }),'secondary'));
+        after=key;
+      }
+      more.hidden=data.pages.length<50;
+    }
+    const save=btn('Guardar',()=>perform(async()=>{
+      const payload={title:title.value,body:body.value};
+      if(selected){payload.id=selected.id;payload.revision=selected.revision}
+      const result=await api(base,payload);
+      if(current()){fill(result.page);status.textContent='Guardado · revisión '+result.page.revision;await load(true)}
+    }),'primary');
+    const more=btn('Más páginas',()=>perform(()=>load(false)));
+    const fresh=btn('Nueva página',()=>{if(!busy&&current()&&(!changed()||confirm('¿Descartar los cambios sin guardar?')))fill(null)},'secondary');
+    list.style.cssText='display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto';
+    sheet('Documentos · '+project,fresh,list,more,title,body,save,status);
+    fill(null); await perform(()=>load(true));
+  }
+}
