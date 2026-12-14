@@ -55,6 +55,18 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           python3 "dist/DEM-v$version-Pruebas.zip" --dem "$DEM_TEST_BIN" --salida dist
 
+      - name: Preparar la CLI para comprobar la actualización en un entorno aislado
+        if: github.ref == 'refs/heads/prueba/continuidad-live'
+        run: strip -o "$RUNNER_TEMP/dem" target/debug/deus-ex-machina
+      - name: Conservar la CLI de prueba durante un día
+        if: github.ref == 'refs/heads/prueba/continuidad-live'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEM-CLI-prueba
+          path: ${{ runner.temp }}/dem
+          if-no-files-found: error
+          retention-days: 1
+
   web:
     name: Studio · ${{ matrix.motor }}
     needs: core
