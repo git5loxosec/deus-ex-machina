@@ -81,7 +81,7 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+const HELP:&str=":pagina-contexto [si/no] · :pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
 :outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
 :estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
@@ -286,6 +286,15 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":restaurar-memoria" => {
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
+        }
+        ":pagina-contexto" => {
+            let db = m.db()?;
+            if !arg.is_empty() {
+                ensure!(matches!(arg,"si"|"no"),"Usa :pagina-contexto si o no");
+                let _guard = m.writable()?;
+                workspace::set_context(&db,arg=="si")?;
+            }
+            println!("Compartir fragmentos con el modelo: {}",if workspace::context_enabled(&db)? {"sí"} else {"no"});
         }
         ":pagina-buscar" => {
             for hit in workspace::search(&m.db()?,arg)? {
