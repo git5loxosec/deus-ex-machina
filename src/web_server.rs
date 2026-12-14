@@ -174,6 +174,8 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/projects/:id/chat", post(chat))
         .route("/projects/:id/decision", post(decision))
         .route("/projects/:id/stop", post(stop))
+        .route("/projects/:id/workspace", get(workspace_list).post(workspace_save))
+        .route("/projects/:id/workspace/:page", get(workspace_get))
         .route("/projects/:id/memory", post(memory))
         .route("/projects/:id/journal", get(journal))
         .route("/projects/:id/search", get(search))
@@ -1020,4 +1022,40 @@ async fn routine(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Rou
         _ => return Err(Error(anyhow::anyhow!("Acción de rutina desconocida"))),
     }
     ok(json!({"saved":true}))
+}
+
+#[derive(Deserialize)]
+struct WorkspaceQuery { after: Option<i64> }
+#[derive(Deserialize)]
+struct WorkspaceSave { id: Option<i64>, revision: Option<i64>, title: String, body: String }
+async fn workspace_list(State(w): State<Web>, Path(id): Path<String>, Query(q): Query<WorkspaceQuery>) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        Ok(json!({"pages":crate::workspace::list(&m.db()?,q.after.unwrap_or(0))?}))
+    }).await.map_err(anyhow::Error::from)??;
+    ok(data)
+}
+async fn workspace_get(State(w): State<Web>, Path((id,page)): Path<(String,i64)>) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        Ok(json!({"page":crate::workspace::get(&m.db()?,page)?}))
+    }).await.map_err(anyhow::Error::from)??;
+    ok(data)
+}
+async fn workspace_save(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<WorkspaceSave>) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        let _guard = m.writable()?;
+        let db = m.db()?;
+        let page = match (b.id,b.revision) {
+            (None,None) => crate::workspace::create(&db,&b.title,&b.body)?,
+            (Some(id),Some(rev)) => { crate::workspace::update(&db,id,rev,&b.title,&b.body)?; id },
+            _ => bail!("Falta ID o revisión"),
+        };
+        Ok(json!({"page":crate::workspace::get(&db,page)?}))
+    }).await.map_err(anyhow::Error::from)??;
+    ok(data)
 }
