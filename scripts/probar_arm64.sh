@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Ejecuta el ELF del ZIP con QEMU en modo usuario y las bibliotecas de Android.
+# Aísla los proyectos y el directorio de configuración de todas las pruebas.
+set -euo pipefail
+: "${ANDROID_HOME:?Hace falta el SDK de Android}"
+archive=$(realpath "$1")
+area=$(mktemp -d)
+trap 'rm -rf -- "$area"' EXIT
+runtime="$area/runtime"
+mkdir -p "$runtime/system/bin" "$runtime/system/lib64" "$area/home"
+sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+"$sdk" --install "system-images;android-24;default;arm64-v8a" >/dev/null
+img="$ANDROID_HOME/system-images/android-24/default/arm64-v8a/system.img"
+if file "$img" | grep -qi 'sparse image'; then
+    simg2img "$img" "$area/system.img"
+    img="$area/system.img"
+fi
+# La imagen del SDK no se monta ni se redistribuye.
+for path in bin/linker64 lib64/libc.so lib64/libdl.so lib64/libm.so; do
+    dest="$runtime/system/$path"
+    debugfs -R "dump /$path $dest" "$img"
+    if [[ ! -s "$dest" ]]; then
+        debugfs -R "dump /system/$path $dest" "$img"
+    fi
+    test -s "$dest"
+done
+chmod +x "$runtime/system/bin/linker64"
+unzip -q "$archive" -d "$area/pkg"
+(cd "$area/pkg" && sha256sum -c --quiet SHA256SUMS.txt)
+app="$area/pkg/bin/android-arm64/dem"
+cd "$area/home"
+export HOME="$PWD" XDG_CONFIG_HOME="$PWD/cfg" DEM_WORKSPACE="$PWD/work" TMPDIR="$PWD"
+run_dem() {
+    timeout 40 qemu-aarch64 -L "$runtime" -E LD_LIBRARY_PATH="$runtime/system/lib64" "$app" "$@"
+}
+run_dem --version
+run_dem -q ':status' | tee estado.txt
+grep -q 'Model2Vec' estado.txt
+run_dem -q 'Recuerda que el presupuesto del taller es 4700'
+run_dem -q '¿Qué recuerdas sobre los costos?' | tee respuesta.txt
+grep -q '4700' respuesta.txt
+echo 'OK · consultas locales en el ejecutable de Android ARM64'

@@ -3,7 +3,7 @@ bdb94ea0e8d8d6e435d6adcf2e34e68cca528600038f9d5235c6adad5ee4f0a6  ./.editorconfi
 8e568283a63c7d81415363bae8062c6806a34b12894b6b5343e434ad17c67060  ./.github/ISSUE_TEMPLATE/fallo.yml
 8a41ca0458cb0b6e98eebe57613e916af2419daa65451c8abd4c3d275f945b86  ./.github/ISSUE_TEMPLATE/mejora.yml
 9137a0ed2fb48614766d249966052458341d0ff94c1dd699bcc680c6f0c8a9f8  ./.github/pull_request_template.md
-804b86d09b1e53ed1d97377dc8987fcb9bb7f42c53f94126c0b39dc7907bc316  ./.github/workflows/ci.yml
+c389d1ffa519330bc9c223fa942a7af71a9ac9778ccfea4be610eed3f57f93b5  ./.github/workflows/ci.yml
 ec50ffe6f24c32bf807060e3cb979ccf7be903a9e1d53c23e13813f0420f6de4  ./.gitignore
 631d18cd94a4b2164cd34d5b7697939f7d6b6fe63c0ef3597799b69f06266697  ./CHANGELOG.md
 f4c0ff2264a3fe2841d10ec0e70be853bb0af15ad3e7072ac1ff80536f558cf7  ./CONTRIBUTING.md
@@ -30,7 +30,7 @@ a499f57ff94caf33bf80dc37a516d58aac32131c91a27eda0ac21c3222d4b3fb  ./docs/media/d
 fd90d4252c66fa4d749d5483aa29215c390714be54c3e6aa70f7a577eef84e82  ./install.sh
 d1ef0dbfff7886ee85e5e42eac80a6015294c76214085ff98ba444156507f1e3  ./packaging/LEEME.txt
 f21f2766e9df207181296cd3f653b948ceb0191d0f62467f2371db6cb8ce1213  ./packaging/abrir.sh
-ecdd9461b21ffd3b6a8940265035b9ffea82554c411432e0d3dc46b34e8bb6df  ./packaging/archivos.txt
+4ff5fc4a2e6cd065404aaa192e0ea0e76090d283b3ba5f7a63dd91a9469853e6  ./packaging/archivos.txt
 d623dee9b785cbc184ded134ba41b2953f6a584e44fed00104c64d6c19f7f1be  ./qa/ANDROID.html
 f0c77e4f636a25e1d010995514686b538f825d4192ce3156d6b088034f77be43  ./qa/__main__.py
 d58513fcec0f3c56c84e81dff64b2e38fcffdb8e7e408c2b946da72daaf959d1  ./qa/casos.py
@@ -45,6 +45,7 @@ d0abb61c2e4ccba7f70425626a359c20d0539781c2cefd71491dbf05cfa45836  ./qa/visuales.
 f641654c41887b2e000e870845b3663c46199ca209c6ebf5228bc322c3bea1d5  ./scripts/build-android.sh
 2e7bb5232c0b1f767cf69f785c65585a1e74e770d5f5855f0a1bbe5480340b8a  ./scripts/empaquetar.py
 511215de34ae9d4d96cece2faa307ab04e8697aaa7120accda3cfe8151125a8c  ./scripts/navegadores.sh
+256802a6f24b135f9cab30b0cb7bfc244d11a361ee560631b0bf40a910408b5c  ./scripts/probar_arm64.sh
 05d9c601b2faaebd1eaef5bd3d9a52945bbc85d7136a9279a0be47fd1851a399  ./scripts/probar_paquete.py
 e3b546eea43c88b0a1f7b87a40e775ed0c2d86a01b3c6b7f79b2dff642c39bfd  ./scripts/probar_plan_android.py
 fcde4b64743148dcc249d89c5c683bcea564e74539d7b7cf01da66ae697b8d68  ./scripts/probar_reinicio.py

@@ -45,6 +45,7 @@ scripts/bench.py
 scripts/build-android.sh
 scripts/empaquetar.py
 scripts/navegadores.sh
+scripts/probar_arm64.sh
 scripts/probar_paquete.py
 scripts/probar_plan_android.py
 scripts/probar_reinicio.py
