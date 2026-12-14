@@ -103,7 +103,8 @@ def provider():
             detail = plan("aclaracion", "Indica el año que deseas comparar.")
             replies.extend([detail, detail, plan()])
             vehicle = query("Compara el vehículo azul", "waiting")
-            query("Compara el alquiler del taller", "waiting")
+            separate = query("Compara el alquiler del taller", "waiting")
+            assert not separate["resume_id"]
             query(":status")
             resumed = query("Volvamos al automóvil")
             assert resumed["resume_id"] == vehicle["id"] and resumed["origin"] == vehicle["prompt"]

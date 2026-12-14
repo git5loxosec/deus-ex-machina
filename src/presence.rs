@@ -1003,11 +1003,7 @@ impl Presence {
                 }
                 r.evidence = "Prueba del proyecto realizada".into()
             }
-            if changing
-                && plan.actions.is_empty()
-                && !acted
-                && !plan.answer.trim_end().ends_with('?')
-            {
+            if changing && plan.actions.is_empty() && !acted {
                 if retries == 0 && r.rounds < 8 {
                     retries += 1;
                     correction="El cambio solicitado aún no se ejecutó. Devuelve una acción real, inspecciona el archivo si hace falta o formula una pregunta concreta. No afirmes que ya lo cambiaste.".into();

@@ -420,7 +420,7 @@ fn link(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<
         }
         return Ok(None);
     }
-    if waiting && need==Some(Need::Details) && !action(&n) && !has(&n,"hola|saludos|ayuda|gracias|adios|dime|busca|analiza|revisa|lee|olvida|resume|muestra|donde|nuevo|otra cosa|cambiando de tema|por cierto|crea|haz|borra|quita|agrega|edita|deshaz|ejecuta|instala|compila|bash|shell|prueba|test|comando|verifica|directorio") && q.split_whitespace().count()<=42 && !n.trim().is_empty(){
+    if waiting && need==Some(Need::Details) && !action(&n) && !has(&n,"hola|saludos|ayuda|gracias|adios|dime|busca|analiza|revisa|lee|olvida|resume|compara|contrasta|localiza|identifica|calcula|clasifica|enumera|redacta|traduce|investiga|examina|retoma|volvamos|retomemos|sigamos con|continua con|sigue con|muestra|donde|nuevo|otra cosa|cambiando de tema|por cierto|crea|haz|borra|quita|agrega|edita|deshaz|ejecuta|instala|compila|bash|shell|prueba|test|comando|verifica|directorio") && q.split_whitespace().count()<=42 && !n.trim().is_empty(){
         return Ok(Some((Intent::Model,prior)))
     }
     Ok(None)

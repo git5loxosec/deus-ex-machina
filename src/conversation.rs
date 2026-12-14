@@ -105,7 +105,7 @@ fn assent(q: &str) -> bool {
         "reintenta",
     ]
     .iter()
-    .any(|word| crate::meaning::near(text, word))
+    .any(|word| crate::meaning::swapped(text, word))
     {
         return true;
     }

@@ -51,7 +51,7 @@ fn lookup(data: &[u8], word: &str) -> Option<Vector> {
             std::cmp::Ordering::Equal => {
                 let mut vector = [0.0; WIDTH];
                 let mut norm = 0.0;
-                for (v, packed) in vector.chunks_exact_mut(2).zip(&row[32..]) {
+                for (v, packed) in vector.as_chunks_mut::<2>().0.iter_mut().zip(&row[32..]) {
                     v[0] = (packed & 15) as f32 - 8.0;
                     v[1] = (packed >> 4) as f32 - 8.0;
                     norm += v[0] * v[0] + v[1] * v[1];
@@ -100,12 +100,18 @@ pub fn near(a: &str, b: &str) -> bool {
                 && a[i + 2..] == b[i + 2..]))
 }
 
+pub fn swapped(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && near(a, b)
+        && a.bytes().zip(b.bytes()).filter(|(x, y)| x != y).count() == 2
+}
+
 fn letters(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_lowercase())
 }
 
 fn useful(s: &str) -> bool {
-    const COMMON: &str = "dem del los las por para con una unos unas este esta eso ese esa esos esas esto estos estas algo que cual cuales cuando donde como quien desde hasta sobre entre hay mas muy sin son era fue sea ser han hemos todo todos esta tengo tiene hemos dicho haga tal vez bien gracias antes favor porfa quiero querria necesito puedes puede podrias seria dime cuentame saber sabes recuerdas recordar recuerda recuerdame hablamos habiamos acerca respecto tema retoma volvamos continua sigue ahora hacer hazlo solo hacer usuario objetivo respuesta respondida memoria proyecto decision anote notas datos local done waiting partial failed modelo anteriormente peticion aclaracion";
+    const COMMON: &str = "dem del los las por para con una unos unas este esta eso ese esa esos esas esto estos estas algo que cual cuales cuando donde como quien desde hasta sobre entre hay mas muy sin son era fue sea ser han hemos todo todos tengo tiene dicho haga tal vez bien gracias antes favor porfa quiero querria necesito puedes puede podrias seria dime cuentame saber sabes recuerdas recordar recuerda recuerdame hablamos habiamos acerca respecto tema retoma volvamos continua sigue ahora hacer hazlo solo usuario objetivo respuesta respondida memoria proyecto decision anote notas datos local done waiting partial failed modelo anteriormente peticion aclaracion";
     (3..32).contains(&s.len()) && !COMMON.split_ascii_whitespace().any(|word| word == s)
 }
 
@@ -195,6 +201,8 @@ mod tests {
     #[test]
     fn spelling_is_bounded() {
         assert!(near("presupuetso", "presupuesto"));
+        assert!(swapped("adelatne", "adelante"));
+        assert!(!swapped("adelanto", "adelante"));
         assert!(near("adelante", "adelane"));
         assert!(!near("maria1", "maria2"));
         assert!(!near("hola", "ola"));
