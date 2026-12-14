@@ -291,74 +291,117 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let mut args = arg.split_whitespace();
             let page: i64 = args.next().context("Falta ID")?.parse()?;
             let before: i64 = args.next().map(str::parse).transpose()?.unwrap_or(i64::MAX);
-            ensure!(args.next().is_none(),"Usa ID [antes de revisión]");
-            for (rev,title) in workspace::history(&m.db()?,page,before)? {
-                println!("v{} {}",rev,clean(&title));
+            ensure!(args.next().is_none(), "Usa ID [antes de revisión]");
+            for (rev, title) in workspace::history(&m.db()?, page, before)? {
+                println!("v{} {}", rev, clean(&title));
             }
         }
         ":pagina-restaurar" => {
-            let parts = arg.split_whitespace().map(str::parse::<i64>).collect::<std::result::Result<Vec<_>,_>>()?;
-            ensure!(parts.len()==3,"Usa ID revisión-actual revisión-anterior");
+            let parts = arg
+                .split_whitespace()
+                .map(str::parse::<i64>)
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            ensure!(parts.len() == 3, "Usa ID revisión-actual revisión-anterior");
             let _guard = m.writable()?;
-            let p = workspace::restore(&m.db()?,parts[0],parts[1],parts[2])?;
-            println!("Página #{} restaurada como v{}",p.id,p.revision);
+            let p = workspace::restore(&m.db()?, parts[0], parts[1], parts[2])?;
+            println!("Página #{} restaurada como v{}", p.id, p.revision);
         }
         ":pagina-vincular" => {
             let parts = arg.split_whitespace().collect::<Vec<_>>();
-            ensure!(parts.len()==3,"Usa origen destino related|supports|contradicts");
+            ensure!(
+                parts.len() == 3,
+                "Usa origen destino related|supports|contradicts"
+            );
             let _guard = m.writable()?;
-            workspace::link(&m.db()?,parts[0].parse()?,parts[1].parse()?,parts[2])?;
+            workspace::link(&m.db()?, parts[0].parse()?, parts[1].parse()?, parts[2])?;
             println!("Relación guardada");
         }
         ":pagina-relaciones" => {
-            for (a,b,kind) in workspace::links(&m.db()?,arg.parse()?)? {
-                println!("#{} → #{} · {}",a,b,kind);
+            for (a, b, kind) in workspace::links(&m.db()?, arg.parse()?)? {
+                println!("#{} → #{} · {}", a, b, kind);
             }
         }
         ":pagina-contexto" => {
             let db = m.db()?;
             if !arg.is_empty() {
-                ensure!(matches!(arg,"si"|"no"),"Usa :pagina-contexto si o no");
+                ensure!(matches!(arg, "si" | "no"), "Usa :pagina-contexto si o no");
                 let _guard = m.writable()?;
-                workspace::set_context(&db,arg=="si")?;
+                workspace::set_context(&db, arg == "si")?;
             }
-            println!("Compartir fragmentos con el modelo: {}",if workspace::context_enabled(&db)? {"sí"} else {"no"});
+            println!(
+                "Compartir fragmentos con el modelo: {}",
+                if workspace::context_enabled(&db)? {
+                    "sí"
+                } else {
+                    "no"
+                }
+            );
         }
         ":pagina-buscar" => {
-            for hit in workspace::search(&m.db()?,arg)? {
-                println!("#{} v{} {}\n{}",hit.id,hit.revision,clean(&hit.title),clean(&hit.excerpt));
+            for hit in workspace::search(&m.db()?, arg)? {
+                println!(
+                    "#{} v{} {}\n{}",
+                    hit.id,
+                    hit.revision,
+                    clean(&hit.title),
+                    clean(&hit.excerpt)
+                );
             }
         }
         ":paginas" => {
-            let after = if arg.is_empty() { 0 } else { arg.parse::<i64>()? };
-            for (id,title,rev) in workspace::list(&m.db()?,after)? {
-                println!("#{} v{} {}",id,rev,clean(&title));
+            let after = if arg.is_empty() {
+                0
+            } else {
+                arg.parse::<i64>()?
+            };
+            for (id, title, rev) in workspace::list(&m.db()?, after)? {
+                println!("#{} v{} {}", id, rev, clean(&title));
             }
         }
         ":pagina" => {
-            let page = workspace::get(&m.db()?,arg.parse()?)?;
-            println!("#{} v{} {}\n{}",page.id,page.revision,clean(&page.title),clean(&page.body));
+            let page = workspace::get(&m.db()?, arg.parse()?)?;
+            println!(
+                "#{} v{} {}\n{}",
+                page.id,
+                page.revision,
+                clean(&page.title),
+                clean(&page.body)
+            );
         }
         ":pagina-nueva" => {
-            let (title,body) = arg.split_once('|').unwrap_or((arg,""));
+            let (title, body) = arg.split_once('|').unwrap_or((arg, ""));
             let _guard = m.writable()?;
             let db = m.db()?;
-            let id = workspace::create(&db,title,body.trim())?;
-            let page = workspace::get(&db,id)?;
-            println!("Página #{} v{} guardada",page.id,page.revision);
+            let id = workspace::create(&db, title, body.trim())?;
+            let page = workspace::get(&db, id)?;
+            println!("Página #{} v{} guardada", page.id, page.revision);
         }
         ":pagina-editar" => {
-            let mut parts = arg.splitn(3,'|');
+            let mut parts = arg.splitn(3, '|');
             let mut key = parts.next().unwrap_or_default().split_whitespace();
-            let id: i64 = key.next().ok_or_else(|| anyhow::anyhow!("Falta ID"))?.parse()?;
-            let revision: i64 = key.next().ok_or_else(|| anyhow::anyhow!("Falta revisión"))?.parse()?;
-            ensure!(key.next().is_none(),"Usa ID revisión | título | contenido");
-            let title = parts.next().ok_or_else(|| anyhow::anyhow!("Falta título"))?;
-            let body = parts.next().ok_or_else(|| anyhow::anyhow!("Falta contenido"))?;
+            let id: i64 = key
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta ID"))?
+                .parse()?;
+            let revision: i64 = key
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta revisión"))?
+                .parse()?;
+            ensure!(key.next().is_none(), "Usa ID revisión | título | contenido");
+            let title = parts
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta título"))?;
+            let body = parts
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta contenido"))?;
             let _guard = m.writable()?;
             let db = m.db()?;
-            workspace::update(&db,id,revision,title,body.trim())?;
-            println!("Página #{} v{} guardada",id,workspace::get(&db,id)?.revision);
+            workspace::update(&db, id, revision, title, body.trim())?;
+            println!(
+                "Página #{} v{} guardada",
+                id,
+                workspace::get(&db, id)?.revision
+            );
         }
         ":remember" => {
             let _guard = m.writable()?;
