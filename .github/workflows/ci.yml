@@ -112,6 +112,28 @@ jobs:
           "$RUNNER_TEMP/pw/bin/playwright" install --with-deps ${{ matrix.motor }}
       - run: bash scripts/navegadores.sh ${{ matrix.motor }}
 
+  interpretacion:
+    name: Significado, continuidad e intención
+    needs: [core, idioma]
+    if: github.ref == 'refs/heads/prueba/continuidad-live'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-CLI-prueba
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-idioma
+          path: bin
+      - run: |
+          chmod 755 bin/dem
+          DEM_TEST_BIN="$PWD/bin/dem" python3 tests/interpretacion.py
+
   android:
     name: Android ARM64
     needs: [core, idioma]

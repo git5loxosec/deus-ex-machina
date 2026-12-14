@@ -558,7 +558,7 @@ pub async fn run(
             p.build = build;
             p.serial += 1;
             r.status = "verifying".into();
-            let plan=Plan{actions,goal:"Revisar el cambio comprobado".into(),answer:format!("Pruebas superadas en el intento {attempt}. Revisa el cambio completo antes de guardarlo. La versión activa sigue intacta."),more:false};
+            let plan=Plan{intent:None,actions,goal:"Revisar el cambio comprobado".into(),answer:format!("Pruebas superadas en el intento {attempt}. Revisa el cambio completo antes de guardarlo. La versión activa sigue intacta."),more:false};
             return agent::prepare(m, r, plan);
         }
         ensure!(share,"Falló el ensayo. El diagnóstico se quedó en este equipo. Las fuentes originales siguen intactas.");

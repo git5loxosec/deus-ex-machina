@@ -571,6 +571,7 @@ impl Presence {
                 env!("CARGO_PKG_VERSION"),
                 id,
                 r.mode,
+                crate::meaning::label(),
                 if providers.is_empty() {
                     "solo funciones locales".into()
                 } else {
@@ -739,7 +740,7 @@ impl Presence {
                     let info=self.info();
                     let (n,ok,rounds)=m.metrics()?;
                     r.goal="Estado de la presencia".into();
-                    r.reply=format!("DEM v{}\n{} · {} archivos · {} notas\n{} tareas previas · {} completadas · {} rondas de modelo\n{} KiB residentes · {} s en línea\nDirectorio · {}\nProveedores · {}",env!("CARGO_PKG_VERSION"),id,projects::files(&m.dir)?.len(),m.pins()?.len(),n.saturating_sub(1),ok,rounds,info["rss_kb"],info["uptime"],r.cwd,crate::meaning::label(),self.router.read().unwrap().names().join(", "));
+                    r.reply=format!("DEM v{}\n{} · {} archivos · {} notas\n{} tareas previas · {} completadas · {} rondas de modelo\n{} KiB residentes · {} s en línea\nDirectorio · {}\nInterpretación · {}\nProveedores · {}",env!("CARGO_PKG_VERSION"),id,projects::files(&m.dir)?.len(),m.pins()?.len(),n.saturating_sub(1),ok,rounds,info["rss_kb"],info["uptime"],r.cwd,crate::meaning::label(),self.router.read().unwrap().names().join(", "));
                     return Ok(None)
                 },
                 _=>bail!("Comando desconocido. Prueba :status, :files, :read, :search, :run, :cd o :continue."),

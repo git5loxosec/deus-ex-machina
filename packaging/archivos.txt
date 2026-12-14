@@ -150,6 +150,7 @@ tests/dialogue.py
 tests/flow.py
 tests/improve.py
 tests/interpret.py
+tests/interpretacion.py
 tests/lab_core.py
 tests/lab_ui.py
 tests/lecturas.py

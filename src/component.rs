@@ -167,7 +167,7 @@ pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
             format!("Retirar {key}"),
         )
     };
-    Ok(Plan{goal:title,answer:"Preparé el cambio en el código de Studio. El ensayo comprueba el montaje y las pruebas del módulo antes de activarlo.".into(),actions:vec![action],more:false})
+    Ok(Plan{intent:None,goal:title,answer:"Preparé el cambio en el código de Studio. El ensayo comprueba el montaje y las pruebas del módulo antes de activarlo.".into(),actions:vec![action],more:false})
 }
 
 pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
