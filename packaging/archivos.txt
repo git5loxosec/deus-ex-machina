@@ -119,6 +119,7 @@ src/universe.rs
 src/upgrade.rs
 src/visual.rs
 src/web_server.rs
+src/workspace.rs
 studio/agenda.js
 studio/android.js
 studio/audit.js
