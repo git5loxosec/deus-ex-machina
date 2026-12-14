@@ -120,6 +120,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/router.rs",
     "src/safety.rs",
     "src/web_server.rs",
+    "src/workspace.rs",
     "src/tests.rs",
     "studio/index.html",
     "studio/studio.css",
