@@ -176,6 +176,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/projects/:id/stop", post(stop))
         .route("/projects/:id/workspace", get(workspace_list).post(workspace_save))
         .route("/projects/:id/workspace/:page", get(workspace_get))
+        .route("/projects/:id/workspace-context", get(workspace_context_get).post(workspace_context_set))
         .route("/projects/:id/memory", post(memory))
         .route("/projects/:id/journal", get(journal))
         .route("/projects/:id/search", get(search))
@@ -1060,4 +1061,19 @@ async fn workspace_save(State(w): State<Web>, Path(id): Path<String>, Json(b): J
         Ok(json!({"page":crate::workspace::get(&db,page)?}))
     }).await.map_err(anyhow::Error::from)??;
     ok(data)
+}
+
+#[derive(Deserialize)]
+struct WorkspaceContext { enabled: bool }
+async fn workspace_context_get(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    ok(json!({"enabled":crate::workspace::context_enabled(&m.db()?)?}))
+}
+async fn workspace_context_set(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<WorkspaceContext>) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    let _guard = m.writable()?;
+    crate::workspace::set_context(&m.db()?,b.enabled)?;
+    ok(json!({"enabled":b.enabled}))
 }
