@@ -122,6 +122,19 @@ pub fn list(db: &Connection, after: i64) -> Result<Vec<(i64,String,i64)>> {
 mod tests {
     use super::*;
     #[test]
+    fn context_requires_consent() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute("CREATE TABLE prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)", [])?;
+        create(&db,"Rust","Rust compilador")?;
+        assert!(task_context(&db,"Rust")?.is_empty());
+        set_context(&db,true)?;
+        assert!(context_enabled(&db)?);
+        assert_eq!(task_context(&db,"Rust")?.len(),1);
+        set_context(&db,false)?;
+        assert!(task_context(&db,"Rust")?.is_empty());
+        Ok(())
+    }
+    #[test]
     fn revisions_and_isolation() -> Result<()> {
         let a = Connection::open_in_memory()?;
         let b = Connection::open_in_memory()?;
