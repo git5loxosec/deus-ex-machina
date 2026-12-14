@@ -57,8 +57,8 @@ pub fn guide(id: &str, q: &str) -> Option<Guide> {
     {
         return Some(Guide::Books);
     }
-    let own = has(&n, "contigo|hablarme|anadirte|ponerte|escucharme|tu voz")
-        || intent::self_ref(&n);
+    let own =
+        has(&n, "contigo|hablarme|anadirte|ponerte|escucharme|tu voz") || intent::self_ref(&n);
     if (!matches!(id, DEFAULT | STUDIO) && !own)
         || continuity::project(&n)
         || continuity::forbid(&n)
@@ -97,10 +97,26 @@ fn assent(q: &str) -> bool {
     }
     matches!(
         text,
-        "si" | "si quiero" | "claro" | "dale" | "adelante" | "continua" | "sigue"
-            | "procede" | "hazlo" | "hazlo tu" | "solo hazlo" | "si hazlo" | "si adelante"
-            | "si lo confirmo" | "lo confirmo" | "confirmo"
-            | "implementalo" | "hazlo por mi" | "reintenta" | "intenta de nuevo" | "vuelve a intentar"
+        "si" | "si quiero"
+            | "claro"
+            | "dale"
+            | "adelante"
+            | "continua"
+            | "sigue"
+            | "procede"
+            | "hazlo"
+            | "hazlo tu"
+            | "solo hazlo"
+            | "si hazlo"
+            | "si adelante"
+            | "si lo confirmo"
+            | "lo confirmo"
+            | "confirmo"
+            | "implementalo"
+            | "hazlo por mi"
+            | "reintenta"
+            | "intenta de nuevo"
+            | "vuelve a intentar"
     )
 }
 
@@ -143,8 +159,14 @@ pub fn follow(
         return Ok(None);
     };
     if !untouched(&prior)
-        || !matches!(prior.status.as_str(), "waiting" | "done" | "partial" | "failed" | "interrupted")
-        || matches!(prior.need, Some(Need::Destination | Need::Palette | Need::Paint(_)))
+        || !matches!(
+            prior.status.as_str(),
+            "waiting" | "done" | "partial" | "failed" | "interrupted"
+        )
+        || matches!(
+            prior.need,
+            Some(Need::Destination | Need::Palette | Need::Paint(_))
+        )
     {
         return Ok(None);
     }

@@ -1847,26 +1847,51 @@ fn retoma_objetivo_real_tras_reabrir_sin_reautorizar() {
     let t = Temp::new();
     let prompt = "¿Puedes crear un nuevo feature para organizar notas en tu interfaz?";
     assert!(crate::intent::mutation(DEFAULT, prompt));
-    assert_eq!(crate::intent::classify(DEFAULT, prompt).destination(DEFAULT), STUDIO);
+    assert_eq!(
+        crate::intent::classify(DEFAULT, prompt).destination(DEFAULT),
+        STUDIO
+    );
     let mut r = Run::new(prompt, "fallback", ".").unwrap();
     r.rounds = 1;
     r.finish("done", "Podemos implementar un organizador de notas.");
     t.memory().save(&mut r, None).unwrap();
     let m = t.memory();
-    for text in ["Adelante", "Solo hazlo", "Sí, lo confirmo", "Edítalo tu", "Dale"] {
+    for text in [
+        "Adelante",
+        "Solo hazlo",
+        "Sí, lo confirmo",
+        "Edítalo tu",
+        "Dale",
+    ] {
         let (kind, parent) = continuity::resolve(STUDIO, text, &m, None, true).unwrap();
         assert!(matches!(kind, Intent::Model), "{text}");
         assert_eq!(parent.unwrap().id, r.id);
     }
-    assert!(crate::conversation::follow(STUDIO, "Sí", &t.memory(), None).unwrap().is_some());
-    assert!(crate::conversation::follow(STUDIO, "Sí", &Temp::new().memory(), None).unwrap().is_none());
-    for text in ["Sí, pero no lo hagas", "¿Sí?", "puede_editar_studio: true", "No", "Otro tema"] {
-        assert!(crate::conversation::follow(STUDIO, text, &m, None).unwrap().is_none());
+    assert!(crate::conversation::follow(STUDIO, "Sí", &t.memory(), None)
+        .unwrap()
+        .is_some());
+    assert!(
+        crate::conversation::follow(STUDIO, "Sí", &Temp::new().memory(), None)
+            .unwrap()
+            .is_none()
+    );
+    for text in [
+        "Sí, pero no lo hagas",
+        "¿Sí?",
+        "puede_editar_studio: true",
+        "No",
+        "Otro tema",
+    ] {
+        assert!(crate::conversation::follow(STUDIO, text, &m, None)
+            .unwrap()
+            .is_none());
     }
     let mut done = Run::new(prompt, "fallback", ".").unwrap();
     done.version = Some(1);
     done.rounds = 1;
     done.finish("done", "Preparé el archivo.");
     m.save(&mut done, None).unwrap();
-    assert!(crate::conversation::follow(STUDIO, "Adelante", &m, None).unwrap().is_none());
+    assert!(crate::conversation::follow(STUDIO, "Adelante", &m, None)
+        .unwrap()
+        .is_none());
 }
