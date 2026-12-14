@@ -460,41 +460,11 @@ impl Memory {
         Self::search_db(&self.db()?, text)
     }
     fn search_db(c: &Connection, text: &str) -> Result<Vec<(i64, String)>> {
-        let mut words = crate::meaning::terms(text);
-        let extra = crate::meaning::expand(c, &words).unwrap_or_default();
-        if words.is_empty() {
-            words = text
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|s| s.chars().count() >= 3)
-                .take(14)
-                .map(|s| clip(s, 48))
-                .collect();
-        }
-        let mut q=c.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 8")?;
-        let mut hits = Vec::new();
-        for group in [words, extra] {
-            if group.is_empty() || hits.len() >= 8 {
-                continue;
-            }
-            let query = group
-                .iter()
-                .map(|s| format!("\"{s}\"*"))
-                .collect::<Vec<_>>()
-                .join(" OR ");
-            let rows = q.query_map([query], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-            })?;
-            for row in rows {
-                let (id, snippet) = row?;
-                if !hits.iter().any(|(seq, _)| *seq == id) {
-                    hits.push((id, snippet));
-                }
-                if hits.len() == 8 {
-                    break;
-                }
-            }
-        }
-        Ok(hits)
+        Ok(crate::meaning::search(c, text, &[])?)
+    }
+    pub fn recall(&self, text: &str) -> Result<Vec<(i64, String)>> {
+        let c = self.db()?;
+        Ok(crate::meaning::search(&c, text, &Self::read_pins(&c)?)?)
     }
     pub fn context(&self, prompt: &str) -> Result<String> {
         self.task_context(prompt, None)

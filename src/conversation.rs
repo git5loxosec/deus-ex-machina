@@ -258,7 +258,7 @@ pub fn named(q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<(Inte
         .filter(eligible)
         .filter_map(|r| {
             let score = crate::meaning::topic(&query, r.origin.as_deref().unwrap_or(&r.prompt));
-            (score >= 0.415).then_some((score, r))
+            (score >= crate::meaning::MIN_SCORE).then_some((score, r))
         })
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));

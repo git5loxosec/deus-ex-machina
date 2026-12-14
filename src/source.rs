@@ -6,6 +6,8 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/pre_concepts.sha256",
+    "src/conceptos.txt",
     "src/pre_meaning.sha256",
     "src/meaning.rs",
     "src/pre_voice.sha256",
@@ -150,7 +152,7 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
     if version == env!("CARGO_PKG_VERSION") && !dir.join("src/agenda.rs").is_file() {
         return Some("El borrador de DEM Core es anterior a la agenda. Se conservó tu código. Revisa los cambios antes de compilar.");
     }
-    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_meaning.sha256").is_file() {
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_concepts.sha256").is_file() {
         return Some("Tu copia de DEM Core conserva cambios propios. Compara las fuentes de v2.0.0 antes de recompilar.");
     }
     (version!=env!("CARGO_PKG_VERSION")).then_some("El código editable de DEM Core tiene otra versión. Se conservó tu borrador. Revisa Cargo.toml y el historial antes de compilar.")
@@ -159,7 +161,7 @@ pub fn open(store: &Store) -> Result<ProjectMeta> {
     let _catalog = store.catalog_lock()?;
     if store.root.join("dem-core").try_exists()? {
         let dir = store.dir("dem-core")?;
-        if !dir.join("src/pre_meaning.sha256").exists() {
+        if !dir.join("src/pre_concepts.sha256").exists() {
             // Una versión anterior permitía crear un proyecto vacío con este nombre.
             if projects::files(&dir)?.is_empty() && !dir.join(".versions").try_exists()? {
                 write_base(&dir, false)?;
@@ -365,7 +367,9 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     } else {
         dir.join("src/pre_audit.sha256").is_file()
     };
-    let legacy = if !studio && dir.join("src/pre_voice.sha256").is_file() {
+    let legacy = if !studio && dir.join("src/pre_meaning.sha256").is_file() {
+        include_str!("pre_concepts.sha256")
+    } else if !studio && dir.join("src/pre_voice.sha256").is_file() {
         include_str!("pre_meaning.sha256")
     } else if voice {
         BEFORE_VOICE

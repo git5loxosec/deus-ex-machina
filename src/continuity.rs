@@ -604,26 +604,18 @@ pub async fn handle(
         }
         Local::Overview => r.reply = crate::journal::overview(m)?,
         Local::Recall(query) => {
-            let found = m.search(&query)?;
-            let topic = normalize(&query);
-            let notes = m
-                .pins()?
+            let hits: Vec<_> = m
+                .recall(&query)?
                 .into_iter()
-                .filter(|pin| {
-                    let text = normalize(&pin.text);
-                    topic
-                        .split_whitespace()
-                        .filter(|v| v.chars().count() >= 3)
-                        .any(|v| text.contains(v))
+                .take(4)
+                .map(|(seq, text)| {
+                    if seq < 0 {
+                        format!("Nota fijada · {text}")
+                    } else {
+                        format!("Turno {seq}\n{}", crate::memory::clip(&text, 680))
+                    }
                 })
-                .map(|p| format!("Nota fijada · {}", p.text));
-            let mut hits: Vec<String> = notes.collect();
-            hits.extend(
-                found
-                    .iter()
-                    .take(4)
-                    .map(|(seq, s)| format!("Turno {seq}\n{}", crate::memory::clip(s, 680))),
-            );
+                .collect();
             r.reply = if hits.is_empty() {
                 "No encontré esa referencia en las conversaciones de este proyecto.".into()
             } else {

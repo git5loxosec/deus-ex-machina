@@ -54,6 +54,64 @@ def recall(compare=False):
         assert "No encontré" in query(":recordar doctor", project="isla")["reply"]
 
 
+# Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
+CONCEPTS = [
+    ("escuela", "colegio"), ("ordenador", "computadora"), ("ropa", "vestimenta"),
+    ("mar", "océano"), ("correo", "email"), ("empleados", "personal"),
+    ("salario", "sueldo"), ("carpeta", "directorio"), ("teléfono", "celular"),
+    ("lluvia", "tormenta"), ("niños", "infancia"), ("alimentos", "comida"),
+    ("números", "cifras"), ("fondo", "wallpaper"), ("calendario", "agenda"),
+    ("voz", "audio"), ("contraseña", "clave"), ("botón", "control"),
+    ("fotos", "imágenes"), ("archivo", "documento"),
+]
+UNRELATED = ["glaciar", "violín", "elefante", "sándwich", "doctora", "cerámica",
+             "volcanes", "tomate", "partitura", "satélite"]
+
+
+def vocabulary():
+    with tempfile.TemporaryDirectory() as tmp:
+        query = session(tmp)
+        for i, (word, _) in enumerate(CONCEPTS):
+            query(f"Recuerda que la referencia de {word} es registro{i:02}")
+        for i, (word, alias) in enumerate(CONCEPTS):
+            result = query(":recordar "+alias)
+            assert f"registro{i:02}" in result["reply"].split("\n\n")[0], (word, alias, result["reply"])
+            assert result["rounds"] == 0 and not result["steps"] and not result["ticket"]
+        for alias in UNRELATED:
+            result = query(":recordar "+alias)
+            assert "No encontré" in result["reply"], (alias, result["reply"])
+        print("OK · 20 asociaciones y 10 controles sin relación", flush=True)
+
+
+def phrases():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        subprocess.run([BIN, "-q", ":remember La carpeta del taller es la verde"],
+                       env=settings(tmp), cwd=tmp, check=True, capture_output=True)
+        for note in ["El fondo del chat usa la foto nocturna", "El fondo de emergencia es para viajes",
+                     "El botón del volumen es amarillo", "El control de gastos es mensual",
+                     "Hay una contraseña de acceso caducada", "La clave de sol aparece al principio",
+                     "La carpeta de facturas se llama Abril", "El archivo de facturas se llama Total",
+                     "El directorio telefónico se imprimió ayer", "El menú se abre los martes"]:
+            q("Recuerda que "+note)
+        for prompt, want, exclude in [
+            ("¿Qué recuerdas del wallpaper?", "nocturna", "emergencia"),
+            (":recordar control de volumen", "amarillo", "mensual"),
+            (":recordar control de gastos", "mensual", "amarillo"),
+            (":recordar clave de acceso", "caducada", "principio"),
+            (":recordar clave de sol", "principio", "caducada"),
+            (":recordar directorio de facturas", "Abril", "telefónico"),
+            ("¿Recuerdas el documento de facturas?", "Total", "telefónico"),
+            (":recordar directorio del taller", "Nota fijada", "telefónico"),
+            (":recordar mar", "No encontré", "martes"),
+        ]:
+            result = q(prompt)
+            assert want in result["reply"].split("\n\n")[0], (prompt, result["reply"])
+            assert exclude not in result["reply"], (prompt, result["reply"])
+            assert not result["ticket"] and not result["steps"] and not result["rounds"]
+        print("OK · contexto, polisemia, palabras enteras, notas y varias pistas", flush=True)
+
+
 def provider():
     requests = []
     replies = []
@@ -121,6 +179,14 @@ def provider():
             assert not replies
             print("OK · desambiguación por número sin conceder permisos")
 
+            replies.extend([detail, detail, plan()])
+            blue = query("Compara la carpeta azul", "waiting")
+            query("Compara la carpeta roja", "waiting")
+            pick = query("Retoma lo del directorio azul")
+            assert pick["resume_id"] == blue["id"] and pick["origin"] == blue["prompt"]
+            assert not requests[-1][1]["tarea"]["puede_editar_studio"]
+            print("OK · retomar un objetivo por vocabulario y calificativo")
+
             replies.extend([plan("propuesta", "Hay una alternativa con tres columnas."), plan()])
             offer = query("¿Qué alternativas existen para ordenar las fichas?")
             assert query("Haz eso mismo")["resume_id"] == offer["id"]
@@ -150,4 +216,6 @@ def provider():
 
 if __name__ == "__main__":
     recall()
+    vocabulary()
+    phrases()
     provider()

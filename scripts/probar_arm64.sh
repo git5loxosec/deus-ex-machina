@@ -39,4 +39,23 @@ grep -q 'Model2Vec' estado.txt
 run_dem -q 'Recuerda que el presupuesto del taller es 4700'
 run_dem -q '¿Qué recuerdas sobre los costos?' | tee respuesta.txt
 grep -q '4700' respuesta.txt
+run_dem -q 'Recuerda que la carpeta de facturas se llama Abril'
+run_dem -q ':recordar directorio de facturas' | tee respuesta.txt
+grep -q 'Abril' respuesta.txt
+run_dem -q 'Recuerda que el control de gastos es semanal'
+run_dem -q 'Recuerda que el botón de volumen es verde'
+run_dem -q ':recordar control de volumen' | tee respuesta.txt
+grep -q 'verde' respuesta.txt
+if grep -q 'semanal' respuesta.txt; then exit 1; fi
 echo 'OK · consultas locales en el ejecutable de Android ARM64'
+
+# Repetir el corpus completo y la conversación con un servidor de prueba local.
+cat > "$area/arm64" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+base=$(dirname "$0")
+export TMPDIR="$HOME"
+exec qemu-aarch64 -L "$base/runtime" -E LD_LIBRARY_PATH="$base/runtime/system/lib64" "$base/pkg/bin/android-arm64/dem" "$@"
+WRAPPER
+chmod +x "$area/arm64"
+DEM_TEST_BIN="$area/arm64" python3 -Bu "$area/pkg/tests/interpretacion.py"

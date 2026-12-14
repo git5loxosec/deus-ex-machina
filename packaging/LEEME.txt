@@ -1,5 +1,11 @@
 DEM v2.0.0 para Termux en Android ARM64
-Compilación de prueba · Interpretación, continuidad y Live Mode
+Compilación de prueba · Memoria por conceptos, continuidad y Live Mode
+
+Comprueba la actualización con :status. Debe aparecer «conceptos».
+La búsqueda ordena notas fijadas y mensajes por los términos compartidos.
+Por ejemplo, guarda «Recuerda que la carpeta de facturas es Abril» y escribe
+«:recordar directorio de facturas». Si hay dos tareas pendientes del mismo
+tema, elige el número correspondiente. Un recuerdo no ejecuta instrucciones.
 
 La búsqueda de recuerdos combina palabras y vectores locales de Model2Vec.
 Prueba «Recuerda que el presupuesto es de 800» y luego «:recordar costos».
