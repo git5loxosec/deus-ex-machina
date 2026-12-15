@@ -44,7 +44,7 @@ Usa una rama de trabajo de tu clon. Extrae el ZIP en una carpeta nueva y comprue
 )
 ```
 
-Revisa el diff completo. La lista solo copia fuentes, documentación, pruebas y configuración pública. Al integrar cambios sobre una versión anterior, revisa también `git ls-files bin requirements.txt SHA256SUMS.txt`. El binario de una entrega anterior y sus sumas pueden quedar obsoletos. Las dependencias de los ensayos de navegador están en `qa/requirements.txt`. La licencia MIT existente mantiene su atribución original.
+Revisa el diff completo. La lista solo copia fuentes, documentación, pruebas y configuración pública. Al integrar cambios sobre una versión anterior, revisa también `git ls-files bin requirements.txt SHA256SUMS.txt`. El binario de una entrega anterior y sus sumas pueden quedar obsoletos. Las dependencias de los ensayos de navegador están en `qa/requirements.txt`. Incluye el archivo `LICENSE` de la revisión que distribuyes y conserva `THIRD_PARTY_NOTICES.txt`. No reemplaces la licencia de paquetes históricos ya publicados.
 
 ## Generar y verificar los ZIP
 

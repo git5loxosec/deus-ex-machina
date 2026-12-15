@@ -178,4 +178,10 @@ El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir
 - [Arquitectura](docs/ARQUITECTURA.md): motor de tareas, memoria y ciclo de activación de módulos.
 - [Auditoría funcional](docs/AUDITORIA.md) · correcciones, resultados y pruebas pendientes en Android.
 - [Verificación](VERIFICACION.md) · pruebas reproducibles del núcleo, del navegador y de instalación.
-- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia MIT](LICENSE).
+- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md).
+
+## Licencia
+
+El código propio de DEM a partir de este cambio se ofrece bajo [PolyForm Noncommercial 1.0.0](LICENSE). Puedes usarlo, estudiar su código, modificarlo y compartirlo conforme a la licencia. La licencia no concede permiso para vender DEM o sus derivados ni para ofrecerlos como un servicio de pago. Cualquier permiso comercial adicional debe obtenerse por separado del titular de los derechos.
+
+Las copias y versiones ya distribuidas bajo la [licencia MIT anterior](https://github.com/git5loxosec/deus-ex-machina/blob/d7c6cdc9cb5d10915fff9f0aaf4343b3effeef67/LICENSE) conservan sus permisos. Las dependencias y componentes de terceros mantienen [sus propias licencias y avisos](THIRD_PARTY_NOTICES.txt).

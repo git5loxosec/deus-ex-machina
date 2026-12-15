@@ -66,7 +66,10 @@ def sources():
     require(all(not row.get('api_key') for row in sample['providers'].values()), 'Vacía las claves del ejemplo')
     require(VERSION == V, 'La versión del kit de pruebas y Cargo.toml no coincide')
     check_readme(files['README.md'].decode())
-    require('LICENSE' in files and PACKAGE['license'] == 'MIT', 'Revisa la licencia de la distribución')
+    require(PACKAGE.get('license') == 'PolyForm-Noncommercial-1.0.0'
+            and files.get('LICENSE', b'').startswith(b'# PolyForm Noncommercial License 1.0.0\n')
+            and b'Required Notice: Copyright (c) 2026 git5' in files.get('LICENSE', b'')
+            and bool(files.get('THIRD_PARTY_NOTICES.txt')), 'Revisa la licencia y los avisos de terceros')
     require(LEMA.encode() in files['studio/index.html'], 'Revisa la identidad en Studio')
     embedded = files['src/source.rs'].decode().split('= embedded!(',1)[1].split(');',1)[0]
     for path in re.findall(r'"([^"]+)"',embedded):

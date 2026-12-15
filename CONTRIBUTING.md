@@ -2,6 +2,10 @@
 
 [Arquitectura](docs/ARQUITECTURA.md) · [Verificación](VERIFICACION.md) · [Publicación](docs/PUBLICAR.md)
 
+## Licencia de las contribuciones
+
+Las contribuciones están sujetas a la [licencia del repositorio](LICENSE). Si incorporas código de terceros, identifica su procedencia y su licencia y conserva los avisos aplicables.
+
 ## Empezar con una prueba
 
 Describe un resultado que alguien pueda observar. Si el cambio es visual, indica qué vista y controles deben cambiar, cómo comprobar el resultado y qué archivos deben quedar intactos. Usa un proyecto de demostración y datos ficticios.
