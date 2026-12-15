@@ -216,8 +216,29 @@ def provider():
             mock.shutdown()
 
 
+def workspace_continuity():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        created = q("Crea una página Investigación | marcador_workspace_73 Rust")
+        assert "comprobada" in created["reply"], created
+        assert created["rounds"] == 0, created
+        read = q("Lee la página 1")
+        assert "marcador_workspace_73" in read["reply"], read
+        found = q("Busca en mis documentos Rust")
+        assert "marcador_workspace_73" in found["reply"], found
+        q("Crea una página Referencia | compilador")
+        linked = q("Relaciona las páginas 1 y 2")
+        assert "comprobada" in linked["reply"], linked
+        q(":new Isla")
+        isolated = q("Busca en mis documentos Rust", project="isla")
+        assert "No encontré" in isolated["reply"], isolated
+        assert "marcador_workspace_73" not in isolated["reply"]
+        print("OK · Workspace persistente, recuperación local y aislamiento entre procesos", flush=True)
+
+
 if __name__ == "__main__":
     recall()
     vocabulary()
     phrases()
     provider()
+    workspace_continuity()
