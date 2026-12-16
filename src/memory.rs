@@ -646,6 +646,20 @@ fn pin_conflicts(pins: &[Pin]) -> Vec<Vec<i64>> {
         .collect()
 }
 
+fn completed_procedure(run: &Run) -> Vec<String> {
+    run.steps
+        .iter()
+        .filter(|step| {
+            step.state == "done"
+                && !step.label.trim().is_empty()
+                && !sensitive(&step.label)
+                && !matches!(step.tool.as_str(), "run_shell" | "core_check" | "cd")
+        })
+        .take(4)
+        .map(|step| clip(&step.label, 100))
+        .collect()
+}
+
 fn verified_experience(run: &Run) -> Option<serde_json::Value> {
     if run.status != "done"
         || run.goal.trim().is_empty()
@@ -658,7 +672,8 @@ fn verified_experience(run: &Run) -> Option<serde_json::Value> {
     Some(serde_json::json!({
         "id": run.id,
         "objetivo": clip(&run.goal, 180),
-        "evidencia_registrada": clip(&run.evidence, 300)
+        "evidencia_registrada": clip(&run.evidence, 300),
+        "pasos_completados": completed_procedure(run)
     }))
 }
 
@@ -894,7 +909,8 @@ mod context_tests {
         };
         assert!(verified_experience(&run).is_none());
         run.evidence = "Prueba registrada".into();
-        assert!(verified_experience(&run).is_some());
+        let experience = verified_experience(&run).unwrap();
+        assert_eq!(experience["pasos_completados"], serde_json::json!([]));
         run.status = "failed".into();
         assert!(verified_experience(&run).is_none());
     }
