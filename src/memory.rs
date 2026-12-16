@@ -497,15 +497,23 @@ impl Memory {
         rows.reverse();
         let mut ranked = vec![];
         let mut experiences = Vec::new();
+        let mut failures = Vec::new();
         for (id, s) in Self::search_db(&c, prompt)? {
-            if experiences.len() < 3 && id > 0 {
+            if (experiences.len() < 3 || failures.len() < 2) && id > 0 {
                 let data: Option<String> = c
                     .query_row("SELECT data FROM runs WHERE seq=?", [id], |r| r.get(0))
                     .optional()?;
                 if let Some(data) = data {
                     let run: Run = serde_json::from_str(&data)?;
-                    if let Some(experience) = verified_experience(&run) {
-                        experiences.push(experience);
+                    if experiences.len() < 3 {
+                        if let Some(experience) = verified_experience(&run) {
+                            experiences.push(experience);
+                        }
+                    }
+                    if failures.len() < 2 {
+                        if let Some(failure) = previous_failure(&run) {
+                            failures.push(failure);
+                        }
                     }
                 }
             }
@@ -522,7 +530,7 @@ impl Memory {
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -639,6 +647,22 @@ fn verified_experience(run: &Run) -> Option<serde_json::Value> {
     }))
 }
 
+fn previous_failure(run: &Run) -> Option<serde_json::Value> {
+    if run.status != "failed"
+        || run.goal.trim().is_empty()
+        || run.reply.trim().is_empty()
+        || sensitive(&run.goal)
+        || sensitive(&run.reply)
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "id": run.id,
+        "objetivo": clip(&run.goal, 180),
+        "fallo_registrado": clip(&run.reply, 300)
+    }))
+}
+
 fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut recent: Vec<_> = rows
@@ -654,6 +678,22 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn failure_context_requires_a_failed_run() {
+        let mut run = Run {
+            status: "failed".into(),
+            goal: "Compilar proyecto".into(),
+            reply: "Dependencia no disponible".into(),
+            ..Run::default()
+        };
+        assert!(previous_failure(&run).is_some());
+        run.status = "done".into();
+        assert!(previous_failure(&run).is_none());
+        run.status = "failed".into();
+        run.reply.clear();
+        assert!(previous_failure(&run).is_none());
+    }
 
     #[test]
     fn experience_requires_completed_goal_and_evidence() {
