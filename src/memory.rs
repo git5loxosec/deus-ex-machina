@@ -500,8 +500,9 @@ impl Memory {
         let mut failures = Vec::new();
         let mut recoveries = Vec::new();
         let mut patterns = std::collections::BTreeMap::new();
+        let mut inspected = std::collections::HashSet::new();
         for (id, s) in Self::search_db(&c, prompt)? {
-            if (experiences.len() < 3 || failures.len() < 2) && id > 0 {
+            if id > 0 && inspected.insert(id) {
                 let data: Option<String> = c
                     .query_row("SELECT data FROM runs WHERE seq=?", [id], |r| r.get(0))
                     .optional()?;
@@ -702,7 +703,9 @@ fn failure_pattern(run: &Run) -> Option<String> {
     Some(key.to_lowercase())
 }
 
-fn recurring_patterns(patterns: std::collections::BTreeMap<String, usize>) -> Vec<serde_json::Value> {
+fn recurring_patterns(
+    patterns: std::collections::BTreeMap<String, usize>,
+) -> Vec<serde_json::Value> {
     let mut entries: Vec<_> = patterns.into_iter().filter(|(_, n)| *n > 1).collect();
     entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     entries
@@ -727,6 +730,41 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn recovery_requires_indexed_direct_success_with_evidence() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE runs(seq INTEGER PRIMARY KEY,data TEXT);
+             CREATE TABLE journal(seq INTEGER,parent TEXT,state TEXT);
+             CREATE TABLE recall(summary TEXT);",
+        )?;
+        let failed = Run {
+            id: "failed-1".into(),
+            status: "failed".into(),
+            ..Run::default()
+        };
+        let child = Run {
+            id: "child-1".into(),
+            status: "done".into(),
+            goal: "Comprobar compilación".into(),
+            evidence: "Prueba registrada".into(),
+            ..Run::default()
+        };
+        db.execute(
+            "INSERT INTO runs VALUES(1,?1)",
+            [serde_json::to_string(&child)?],
+        )?;
+        db.execute("INSERT INTO journal VALUES(1,'other','done')", [])?;
+        assert!(recovered_failure(&db, &failed)?.is_none());
+        db.execute("UPDATE journal SET parent='failed-1'", [])?;
+        assert!(recovered_failure(&db, &failed)?.is_none());
+        db.execute("INSERT INTO recall(rowid,summary) VALUES(1,'test')", [])?;
+        let result = recovered_failure(&db, &failed)?.unwrap();
+        assert_eq!(result["fallo_id"], "failed-1");
+        assert_eq!(result["continuacion"]["id"], "child-1");
+        Ok(())
+    }
 
     #[test]
     fn recurring_patterns_exclude_single_occurrences() {
