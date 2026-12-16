@@ -93,7 +93,37 @@ pub fn search(db: &Connection, query: &str) -> Result<Vec<Hit>> {
             excerpt: r.get(3)?,
         })
     })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut hits = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    // Bound semantic fallback to recent documents to limit mobile CPU and memory.
+    if hits.len() < 12 {
+        let mut candidates = db.prepare(
+            "SELECT id,title,revision,substr(body,1,4096)
+             FROM workspace_pages ORDER BY id DESC LIMIT 128",
+        )?;
+        let rows = candidates.query_map([], |r| {
+            Ok(Hit {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                revision: r.get(2)?,
+                excerpt: r.get(3)?,
+            })
+        })?;
+        let mut ranked = Vec::new();
+        for row in rows {
+            let hit = row?;
+            if hits.iter().any(|existing| existing.id == hit.id) {
+                continue;
+            }
+            let score = crate::meaning::topic(&terms, &format!("{} {}", hit.title, hit.excerpt));
+            if score >= crate::meaning::MIN_SCORE {
+                ranked.push((score, hit));
+            }
+        }
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.id.cmp(&a.1.id)));
+        let remaining = 12 - hits.len();
+        hits.extend(ranked.into_iter().take(remaining).map(|(_, hit)| hit));
+    }
+    Ok(hits)
 }
 
 pub fn context_enabled(db: &Connection) -> Result<bool> {
@@ -412,6 +442,15 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hybrid_search_keeps_exact_matches_first() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let id = create(&db, "Rust", "Compilador")?;
+        create(&db, "Jardín", "Flores")?;
+        assert_eq!(search(&db, "Rust")?[0].id, id);
+        assert!(search(&db, "")?.is_empty());
+        Ok(())
+    }
     #[test]
     fn hierarchy_rejects_cycles() -> Result<()> {
         let db = Connection::open_in_memory()?;
