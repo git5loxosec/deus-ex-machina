@@ -41,6 +41,8 @@ fn schema(db: &Connection) -> Result<()> {
       id INTEGER PRIMARY KEY AUTOINCREMENT, page INTEGER NOT NULL,
       position INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
       UNIQUE(page,position));
+      CREATE TABLE IF NOT EXISTS workspace_focus(
+      slot INTEGER PRIMARY KEY CHECK(slot=1), page INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS workspace_parents(
       child INTEGER PRIMARY KEY, parent INTEGER NOT NULL, CHECK(child<>parent));
       CREATE INDEX IF NOT EXISTS workspace_parents_parent ON workspace_parents(parent);
@@ -317,6 +319,15 @@ fn children(db: &Connection, parent: i64) -> Result<Vec<(i64, String)>> {
 }
 
 // Explicit conversational operations; document contents are never parsed as commands.
+fn remember_page(db: &Connection, id: i64) -> Result<()> {
+    db.execute(
+        "INSERT INTO workspace_focus(slot,page) VALUES(1,?1)
+         ON CONFLICT(slot) DO UPDATE SET page=excluded.page",
+        [id],
+    )?;
+    Ok(())
+}
+
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let raw = raw.trim();
     let lower = raw.to_lowercase();
@@ -351,6 +362,23 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
                 .unwrap_or(input.len());
             return conversational(db, &format!("{}{}", canonical, &input[offset..]));
         }
+    }
+    if matches!(
+        lower.as_str(),
+        "lee ese documento" | "abre ese documento" | "lee esa página" | "lee esa pagina"
+    ) {
+        schema(db)?;
+        let id: Option<i64> = db.query_row(
+            "SELECT MAX(p.id) FROM workspace_focus f JOIN workspace_pages p ON p.id=f.page",
+            [],
+            |r| r.get(0),
+        )?;
+        return match id {
+            Some(id) => conversational(db, &format!("lee la página {id}")),
+            None => Ok(Some(
+                "¿Qué página quieres consultar? No hay una referencia previa.".into(),
+            )),
+        };
     }
     let prefixes = [
         "busca en mis documentos ",
@@ -491,6 +519,7 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
             page.body == body.trim() && page.revision == old.revision + 1,
             "No se pudo verificar la edición"
         );
+        remember_page(db, id)?;
         format!("Página #{} v{} editada y comprobada.", id, page.revision)
     } else if prefix.starts_with("crea") {
         let Some((title, body)) = arg.split_once('|') else {
@@ -502,6 +531,7 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
             p.title == title.trim() && p.body == body.trim(),
             "No se pudo verificar la página"
         );
+        remember_page(db, p.id)?;
         format!(
             "Página #{} · {} · v{} guardada y comprobada.",
             p.id,
@@ -511,6 +541,7 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     } else if prefix.starts_with("lee") {
         let id: i64 = arg.trim_start_matches('#').parse()?;
         let p = get(db, id)?;
+        remember_page(db, id)?;
         format!(
             "#{} v{} · {}\n{}",
             p.id,
@@ -576,6 +607,23 @@ mod tests {
         move_page(&db, b, None)?;
         assert!(children(&db, a)?.is_empty());
         assert_eq!(children(&db, b)?[0].0, c);
+        Ok(())
+    }
+    #[test]
+    fn conversational_focus_is_project_local() -> Result<()> {
+        let a = Connection::open_in_memory()?;
+        let b = Connection::open_in_memory()?;
+        assert!(conversational(&a, "lee ese documento")?
+            .unwrap()
+            .contains("No hay una referencia"));
+        conversational(&a, "crea una página Ideas | Marcador")?;
+        assert!(conversational(&a, "abre ese documento")?
+            .unwrap()
+            .contains("Marcador"));
+        assert!(conversational(&b, "lee ese documento")?
+            .unwrap()
+            .contains("No hay una referencia"));
+        assert_eq!(get(&a, 1)?.revision, 1);
         Ok(())
     }
     #[test]
