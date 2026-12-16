@@ -485,11 +485,14 @@ impl Memory {
     pub fn task_context(&self, prompt: &str, task_id: Option<u32>) -> Result<String> {
         let db = self.db()?;
         let c = db.unchecked_transaction()?;
+        let (recent_limit, relevant_limit) = context_budget(prompt, task_id);
         let mut q = c.prepare(
-            "SELECT rowid,substr(summary,1,901) FROM recall ORDER BY rowid DESC LIMIT 5",
+            "SELECT rowid,substr(summary,1,901) FROM recall ORDER BY rowid DESC LIMIT ?1",
         )?;
         let mut rows = q
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .query_map([recent_limit], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.reverse();
         let mut ranked = vec![];
@@ -500,7 +503,7 @@ impl Memory {
                     ranked.push(excerpt);
                 }
             }
-            if ranked.len() == 6 {
+            if ranked.len() == relevant_limit {
                 break;
             }
         }
@@ -570,6 +573,16 @@ impl Memory {
     }
 }
 
+// Preserve the full budget for active tasks and short contextual follow-ups.
+fn context_budget(prompt: &str, task_id: Option<u32>) -> (i64, usize) {
+    let words = prompt.split_whitespace().count();
+    if task_id.is_some() || !(12..=24).contains(&words) {
+        (5, 6)
+    } else {
+        (4, 5)
+    }
+}
+
 fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut recent: Vec<_> = rows
@@ -585,6 +598,15 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn context_budget_preserves_active_tasks_and_short_followups() {
+        let normal = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce";
+        assert_eq!(context_budget(normal, None), (4, 5));
+        assert_eq!(context_budget(normal, Some(1)), (5, 6));
+        assert_eq!(context_budget("Continúa", None), (5, 6));
+        assert_eq!(context_budget(&"palabra ".repeat(25), None), (5, 6));
+    }
 
     #[test]
     fn recent_duplicates_keep_latest_chronology() {
