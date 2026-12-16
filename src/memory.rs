@@ -864,6 +864,23 @@ mod context_tests {
     }
 
     #[test]
+    fn strategy_candidates_rank_procedures_and_bound_results() {
+        let experiences = vec![
+            serde_json::json!({"id":"plain"}),
+            serde_json::json!({"id":"procedure","pasos_completados":["a","b","c","d","e"]}),
+            serde_json::json!({"id":"short","pasos_completados":["a"]}),
+            serde_json::json!({"id":"other"}),
+        ];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"recovery"}})];
+        let result = strategy_candidates(&experiences, &recoveries);
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0]["id"], "procedure");
+        assert_eq!(result[0]["prioridad_heuristica"], 4);
+        assert_eq!(result[1]["id"], "recovery");
+        assert_eq!(result[2]["id"], "short");
+    }
+
+    #[test]
     fn strategy_candidates_prioritize_recoveries_without_duplicates() {
         let experiences = vec![serde_json::json!({"id":"a"}), serde_json::json!({"id":"b"})];
         let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
