@@ -325,7 +325,33 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     } else {
         raw
     };
+    // Explicit aliases preserve the original arguments and never infer write permission.
+    let aliases = [
+        ("enséñame mis notas", "lista mis páginas"),
+        ("enseñame mis notas", "lista mis páginas"),
+        ("muéstrame mis documentos", "lista mis páginas"),
+        ("muestrame mis documentos", "lista mis páginas"),
+        ("qué páginas tengo", "lista mis páginas"),
+        ("que paginas tengo", "lista mis páginas"),
+        ("abre la página ", "lee la página "),
+        ("abre la pagina ", "lee la página "),
+        ("consulta la página ", "lee la página "),
+        ("encuentra en mis documentos ", "busca en mis documentos "),
+    ];
     let lower = input.to_lowercase();
+    for (alias, canonical) in aliases {
+        if lower == alias {
+            return conversational(db, canonical);
+        }
+        if alias.ends_with(' ') && lower.starts_with(alias) {
+            let offset = input
+                .char_indices()
+                .nth(alias.chars().count())
+                .map(|(i, _)| i)
+                .unwrap_or(input.len());
+            return conversational(db, &format!("{}{}", canonical, &input[offset..]));
+        }
+    }
     let prefixes = [
         "busca en mis documentos ",
         "añade bloque a ",
@@ -536,6 +562,24 @@ mod tests {
         move_page(&db, b, None)?;
         assert!(children(&db, a)?.is_empty());
         assert_eq!(children(&db, b)?[0].0, c);
+        Ok(())
+    }
+    #[test]
+    fn conversational_read_aliases() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        create(&db, "Ideas", "Marcador")?;
+        for prompt in [
+            "Enséñame mis notas",
+            "Muéstrame mis documentos",
+            "Qué páginas tengo",
+        ] {
+            assert!(conversational(&db, prompt)?.unwrap().contains("Ideas"));
+        }
+        assert!(conversational(&db, "Abre la página 1")?
+            .unwrap()
+            .contains("Marcador"));
+        assert!(conversational(&db, "Enséñame mis notas privadas")?.is_none());
+        assert_eq!(get(&db, 1)?.revision, 1);
         Ok(())
     }
     #[test]
