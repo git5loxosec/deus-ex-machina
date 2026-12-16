@@ -4,13 +4,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      level:
+        description: Nivel de validación
+        type: choice
+        options: [integration, full]
+        default: full
 
 permissions:
   contents: read
 
 concurrency:
-  group: dem-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: dem-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -71,6 +77,12 @@ jobs:
           python3 scripts/bench-agenda.py "$DEM_TEST_BIN"
           python3 scripts/probar_reinicio.py "$DEM_TEST_BIN"
           python3 scripts/probar_plan_android.py "$DEM_TEST_BIN"
+      - name: Validar paquetes de distribución
+        if: github.ref != 'refs/heads/prueba/workspace' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.level == 'full')
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
           python3 scripts/probar_paquete.py
           python3 scripts/empaquetar.py --sin-android
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
@@ -137,7 +149,7 @@ jobs:
   android:
     name: Android ARM64
     needs: [core, idioma]
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+    if: (github.event_name == 'workflow_dispatch' && inputs.level == 'full') || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/prueba/continuidad-live'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -170,7 +182,7 @@ jobs:
 
   prueba-arm64:
     name: Ejecutable ARM64 con bibliotecas de Android
-    if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+    if: github.ref == 'refs/heads/prueba/continuidad-live' || (github.ref == 'refs/heads/prueba/workspace' && github.event_name == 'workflow_dispatch' && inputs.level == 'full')
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 12
