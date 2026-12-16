@@ -498,6 +498,7 @@ impl Memory {
         let mut ranked = vec![];
         let mut experiences = Vec::new();
         let mut failures = Vec::new();
+        let mut recoveries = Vec::new();
         for (id, s) in Self::search_db(&c, prompt)? {
             if (experiences.len() < 3 || failures.len() < 2) && id > 0 {
                 let data: Option<String> = c
@@ -512,6 +513,11 @@ impl Memory {
                     }
                     if failures.len() < 2 {
                         if let Some(failure) = previous_failure(&run) {
+                            if recoveries.len() < 2 {
+                                if let Some(recovery) = recovered_failure(&c, &run)? {
+                                    recoveries.push(recovery);
+                                }
+                            }
                             failures.push(failure);
                         }
                     }
@@ -530,7 +536,7 @@ impl Memory {
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -645,6 +651,24 @@ fn verified_experience(run: &Run) -> Option<serde_json::Value> {
         "objetivo": clip(&run.goal, 180),
         "evidencia_registrada": clip(&run.evidence, 300)
     }))
+}
+
+// A direct continuation is evidence of a relationship, not proof of causality.
+fn recovered_failure(db: &Connection, failed: &Run) -> Result<Option<serde_json::Value>> {
+    let mut stmt = db.prepare(
+        "SELECT r.data FROM journal j JOIN runs r ON r.seq=j.seq JOIN recall m ON m.rowid=j.seq WHERE j.parent=?1 AND j.state='done' ORDER BY j.seq DESC LIMIT 5",
+    )?;
+    let rows = stmt.query_map([&failed.id], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let child: Run = serde_json::from_str(&row?)?;
+        if let Some(experience) = verified_experience(&child) {
+            return Ok(Some(serde_json::json!({
+                "fallo_id": failed.id,
+                "continuacion": experience
+            })));
+        }
+    }
+    Ok(None)
 }
 
 fn previous_failure(run: &Run) -> Option<serde_json::Value> {
