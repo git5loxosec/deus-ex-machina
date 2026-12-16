@@ -380,6 +380,20 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
             lower == **p
         }
     }) else {
+        // Semantic fallback is deliberately limited to an explicit read-only
+        // request shape. Similarity never authorizes mutations.
+        let normalized = crate::intent::normalize(input);
+        let words: Vec<_> = normalized
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        if words.len() == 3 && words[1] == "mis" {
+            let action = crate::meaning::topic(&[words[0].to_owned()], "mostrar listar consultar");
+            let object = crate::meaning::topic(&[words[2].to_owned()], "paginas documentos notas");
+            if action >= 0.75 && object >= 0.75 {
+                return conversational(db, "lista mis páginas");
+            }
+        }
         return Ok(None);
     };
     // The prefixes are fixed Spanish strings; use character offsets for Unicode.
@@ -579,6 +593,8 @@ mod tests {
             .unwrap()
             .contains("Marcador"));
         assert!(conversational(&db, "Enséñame mis notas privadas")?.is_none());
+        assert!(conversational(&db, "Borra mis documentos")?.is_none());
+        assert!(conversational(&db, "No muestres mis documentos")?.is_none());
         assert_eq!(get(&db, 1)?.revision, 1);
         Ok(())
     }
