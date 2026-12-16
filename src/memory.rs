@@ -539,6 +539,7 @@ impl Memory {
             }
         }
         let strategies = strategy_candidates(&experiences, &recoveries);
+        consolidate_experiences(&mut experiences, &recoveries);
         let patterns = recurring_patterns(patterns);
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
@@ -695,6 +696,23 @@ fn previous_failure(run: &Run) -> Option<serde_json::Value> {
 }
 
 // Prefer evidence-bearing continuations, but never treat history as authorization.
+fn consolidate_experiences(
+    experiences: &mut Vec<serde_json::Value>,
+    recoveries: &[serde_json::Value],
+) {
+    let mut seen = std::collections::HashSet::new();
+    for recovery in recoveries {
+        if let Some(id) = recovery["continuacion"]["id"].as_str() {
+            seen.insert(id.to_owned());
+        }
+    }
+    experiences.retain(|experience| {
+        experience["id"]
+            .as_str()
+            .is_some_and(|id| seen.insert(id.to_owned()))
+    });
+}
+
 fn strategy_candidates(
     experiences: &[serde_json::Value],
     recoveries: &[serde_json::Value],
@@ -793,11 +811,21 @@ mod context_tests {
     }
 
     #[test]
-    fn strategy_candidates_prioritize_recoveries_without_duplicates() {
-        let experiences = vec![
+    fn consolidation_preserves_unique_experiences() {
+        let mut experiences = vec![
             serde_json::json!({"id":"a"}),
             serde_json::json!({"id":"b"}),
+            serde_json::json!({"id":"a"}),
         ];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
+        consolidate_experiences(&mut experiences, &recoveries);
+        assert_eq!(experiences.len(), 1);
+        assert_eq!(experiences[0]["id"], "a");
+    }
+
+    #[test]
+    fn strategy_candidates_prioritize_recoveries_without_duplicates() {
+        let experiences = vec![serde_json::json!({"id":"a"}), serde_json::json!({"id":"b"})];
         let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
         let result = strategy_candidates(&experiences, &recoveries);
         assert_eq!(result.len(), 2);
