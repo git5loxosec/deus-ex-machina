@@ -747,23 +747,26 @@ fn strategy_candidates(
     recoveries: &[serde_json::Value],
 ) -> Vec<serde_json::Value> {
     let mut seen = std::collections::HashSet::new();
-    let mut result = Vec::new();
-    for item in recoveries
+    let mut ranked = Vec::new();
+    for (item, origin) in recoveries
         .iter()
         .map(|r| (&r["continuacion"], "continuacion"))
         .chain(experiences.iter().map(|r| (r, "experiencia")))
     {
-        let Some(id) = item.0["id"].as_str() else {
+        let Some(id) = item["id"].as_str() else {
             continue;
         };
         if seen.insert(id) {
-            result.push(serde_json::json!({"id":id,"origen":item.1}));
-        }
-        if result.len() == 3 {
-            break;
+            let steps = item["pasos_completados"].as_array().map_or(0, Vec::len);
+            let score = (if origin == "continuacion" { 2 } else { 0 }) + steps.min(4);
+            ranked.push((
+                score,
+                serde_json::json!({"id":id,"origen":origin,"prioridad_heuristica":score}),
+            ));
         }
     }
-    result
+    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    ranked.into_iter().take(3).map(|(_, item)| item).collect()
 }
 
 fn failure_pattern(run: &Run) -> Option<String> {
