@@ -225,6 +225,12 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let lower = input.to_lowercase();
     let prefixes = [
         "busca en mis documentos ",
+        "lista mis páginas",
+        "lista mis paginas",
+        "muestra mis páginas",
+        "muestra mis paginas",
+        "edita la página ",
+        "edita la pagina ",
         "crea una página ",
         "crea una pagina ",
         "lee la página ",
@@ -232,7 +238,13 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
         "relaciona las páginas ",
         "relaciona las paginas ",
     ];
-    let Some(prefix) = prefixes.iter().find(|p| lower.starts_with(**p)) else {
+    let Some(prefix) = prefixes.iter().find(|p| {
+        if p.ends_with(' ') {
+            lower.starts_with(**p)
+        } else {
+            lower == **p
+        }
+    }) else {
         return Ok(None);
     };
     // The prefixes are fixed Spanish strings; use character offsets for Unicode.
@@ -261,6 +273,32 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
                 .collect::<Vec<_>>()
                 .join("\n\n")
         }
+    } else if prefix.starts_with("lista") || prefix.starts_with("muestra") {
+        let pages = list(db, 0)?;
+        if pages.is_empty() {
+            "No hay páginas en este proyecto.".into()
+        } else {
+            pages
+                .iter()
+                .map(|(id, title, revision)| {
+                    format!("#{} v{} · {}", id, revision, crate::memory::clean(title))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    } else if prefix.starts_with("edita") {
+        let Some((reference, body)) = arg.split_once('|') else {
+            return Ok(Some("Usa: edita la página 1 | Nuevo contenido.".into()));
+        };
+        let id: i64 = reference.trim().trim_start_matches('#').parse()?;
+        let old = get(db, id)?;
+        update(db, id, old.revision, &old.title, body.trim())?;
+        let page = get(db, id)?;
+        ensure!(
+            page.body == body.trim() && page.revision == old.revision + 1,
+            "No se pudo verificar la edición"
+        );
+        format!("Página #{} v{} editada y comprobada.", id, page.revision)
     } else if prefix.starts_with("crea") {
         let Some((title, body)) = arg.split_once('|') else {
             return Ok(Some("Indica el título y el contenido separados por |. Ejemplo: crea una página Ideas | Mis notas.".into()));
@@ -306,6 +344,24 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn conversational_edit_and_list() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        assert!(conversational(&db, "lista mis páginas")?
+            .unwrap()
+            .contains("No hay"));
+        let id = create(&db, "Ideas", "Original")?;
+        assert!(conversational(&db, "DEM, muestra mis páginas")?
+            .unwrap()
+            .contains("Ideas"));
+        assert!(conversational(&db, "lista mis páginas privadas")?.is_none());
+        assert!(conversational(&db, "Edita la página 1 | Nuevo")?
+            .unwrap()
+            .contains("comprobada"));
+        assert_eq!(get(&db, id)?.body, "Nuevo");
+        assert_eq!(restore(&db, id, 2, 1)?.body, "Original");
+        Ok(())
+    }
     #[test]
     fn context_requires_consent() -> Result<()> {
         let db = Connection::open_in_memory()?;
