@@ -504,15 +504,9 @@ impl Memory {
                 break;
             }
         }
-        let mut seen = std::collections::HashSet::new();
-        let recent: Vec<_> = rows
-            .iter()
-            .rev()
-            .map(|x| clip(&x.1, 900))
-            .filter(|text| seen.insert(text.clone()))
-            .collect();
+        let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
-        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent.iter().rev().collect::<Vec<_>>()});
+        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -573,5 +567,41 @@ impl Memory {
             "La rutina ya no existe"
         );
         Ok(())
+    }
+}
+
+fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut recent: Vec<_> = rows
+        .iter()
+        .rev()
+        .filter(|(_, text)| seen.insert(text.as_str()))
+        .map(|(_, text)| clip(text, 900))
+        .collect();
+    recent.reverse();
+    recent
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+
+    #[test]
+    fn recent_duplicates_keep_latest_chronology() {
+        let rows = vec![
+            (1, "A".into()),
+            (2, "B".into()),
+            (3, "A".into()),
+            (4, "C".into()),
+        ];
+        assert_eq!(unique_recent(&rows), vec!["B", "A", "C"]);
+        assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn recent_distinct_suffixes_are_not_deduplicated() {
+        let prefix = "a".repeat(900);
+        let rows = vec![(1, format!("{prefix}x")), (2, format!("{prefix}y"))];
+        assert_eq!(unique_recent(&rows).len(), 2);
     }
 }
