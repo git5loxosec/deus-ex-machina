@@ -3,6 +3,7 @@ import json
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from conversation import BIN, settings, last
@@ -236,9 +237,55 @@ def workspace_continuity():
         print("OK · Workspace persistente, recuperación local y aislamiento entre procesos", flush=True)
 
 
+def operational_benchmark():
+    """Fixed synthetic cases; measures local CLI end-to-end, not general intelligence."""
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        cases = [
+            ("Crea una página Atlas | marcador_atlas_81", "comprobada"),
+            ("Crea una página Brújula | marcador_brujula_82", "comprobada"),
+            ("DEM, muestra mis páginas", "Atlas"),
+            ("Lee la página 2", "marcador_brujula_82"),
+            ("Edita la página 1 | marcador_atlas_83", "comprobada"),
+            ("Busca en mis documentos marcador_atlas_83", "marcador_atlas_83"),
+            ("Mueve la página 2 a 1", "actualizada"),
+            ("Subpáginas de 1", "Brújula"),
+            ("Añade bloque a 1 | heading | marcador_bloque_84", "guardado"),
+            ("Bloques de 1", "marcador_bloque_84"),
+            ("Mueve la página 2 a raíz", "actualizada"),
+            ("Subpáginas de 1", "No hay"),
+            ("Lee la página 1", "marcador_atlas_83"),
+        ]
+        results = []
+        for prompt, expected in cases:
+            start = time.perf_counter()
+            try:
+                result = q(prompt)
+                ok = expected in result["reply"]
+                local = result["rounds"] == 0
+            except (AssertionError, subprocess.TimeoutExpired) as error:
+                print("FALLO", prompt, str(error)[:300], flush=True)
+                ok = local = False
+            results.append(dict(prompt=prompt, success=ok, local=local,
+                                latency_ms=round((time.perf_counter()-start)*1000, 2)))
+        latencies = sorted(r["latency_ms"] for r in results)
+        total = len(results)
+        passed = sum(r["success"] for r in results)
+        local = sum(r["success"] and r["local"] for r in results)
+        print("DEM_BENCHMARK "+json.dumps(dict(
+            suite="workspace_local_v1", total=total, passed=passed,
+            successful_local=local, success_pct=round(100*passed/total, 2),
+            local_success_pct=round(100*local/total, 2),
+            median_ms=latencies[total//2],
+            p95_ms=latencies[(95*total+99)//100-1],
+            cases=results), ensure_ascii=False), flush=True)
+        assert passed == total and local == total, results
+
+
 if __name__ == "__main__":
     recall()
     vocabulary()
     phrases()
     provider()
     workspace_continuity()
+    operational_benchmark()
