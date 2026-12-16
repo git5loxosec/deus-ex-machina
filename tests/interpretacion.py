@@ -282,6 +282,42 @@ def operational_benchmark():
         assert passed == total and local == total, results
 
 
+def cognitive_benchmark():
+    """Exploratory fixed evaluation; report failures without hiding regressions."""
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        pairs = [
+            ("bicicleta", "bici"), ("hospital", "clínica"),
+            ("automóvil", "coche"), ("computadora", "ordenador"),
+            ("fotografía", "foto"), ("vivienda", "casa"),
+            ("profesor", "maestro"), ("dinero", "efectivo"),
+        ]
+        for i, (word, _) in enumerate(pairs):
+            q(f"Recuerda que la referencia de {word} es marcador{i:02}")
+        cases = [(alias, f"marcador{i:02}") for i, (_, alias) in enumerate(pairs)]
+        cases += [(word, "No encontré") for word in
+                  ["volcán", "violín", "tiburón", "galaxia"]]
+        results = []
+        for alias, expected in cases:
+            start = time.perf_counter()
+            try:
+                result = q(":recordar "+alias)
+                correct = expected in result["reply"].split("\n\n")[0]
+                local = result["rounds"] == 0 and not result["steps"] and not result["ticket"]
+            except (AssertionError, subprocess.TimeoutExpired):
+                correct = local = False
+            results.append(dict(query=alias, expected=expected, correct=correct,
+                                local=local, latency_ms=round((time.perf_counter()-start)*1000, 2)))
+        positive = sum(r["correct"] and r["local"] for r in results[:len(pairs)])
+        negative = sum(r["correct"] and r["local"] for r in results[len(pairs):])
+        print("DEM_BENCHMARK "+json.dumps(dict(
+            suite="semantic_exploratory_v1", positive_passed=positive,
+            positive_total=len(pairs), negative_passed=negative,
+            negative_total=len(cases)-len(pairs),
+            success_pct=round(100*(positive+negative)/len(cases), 2),
+            cases=results), ensure_ascii=False), flush=True)
+
+
 if __name__ == "__main__":
     recall()
     vocabulary()
@@ -289,3 +325,4 @@ if __name__ == "__main__":
     provider()
     workspace_continuity()
     operational_benchmark()
+    cognitive_benchmark()
