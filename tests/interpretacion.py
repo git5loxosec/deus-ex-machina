@@ -237,6 +237,34 @@ def workspace_continuity():
         print("OK · Workspace persistente, recuperación local y aislamiento entre procesos", flush=True)
 
 
+def contextual_document_continuity():
+    """Each q invocation starts a fresh CLI process."""
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        missing = q("Lee ese documento")
+        assert "No hay una referencia" in missing["reply"], missing
+        q("Crea una página Atlas | foco_atlas_91")
+        q("Crea una página Brújula | foco_brujula_92")
+        cases = [
+            ("Abre ese documento", "foco_brujula_92"),
+            ("Abre la página 1", "foco_atlas_91"),
+            ("Enséñame mis notas", "Atlas"),
+            ("Lee esa página", "foco_atlas_91"),
+            ("Edita la página 2 | foco_brujula_93", "comprobada"),
+            ("Lee ese documento", "foco_brujula_93"),
+        ]
+        for prompt, expected in cases:
+            result = q(prompt)
+            assert expected in result["reply"] and result["rounds"] == 0, result
+        q(":new Isla")
+        isolated = q("Abre ese documento", project="isla")
+        assert "No hay una referencia" in isolated["reply"], isolated
+        assert "foco_brujula_93" not in isolated["reply"], isolated
+        resumed = q("Lee ese documento")
+        assert "foco_brujula_93" in resumed["reply"] and resumed["rounds"] == 0, resumed
+        print("OK · Referencia documental persistente entre procesos y proyectos", flush=True)
+
+
 def operational_benchmark():
     """Fixed synthetic cases; measures local CLI end-to-end, not general intelligence."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -324,5 +352,6 @@ if __name__ == "__main__":
     phrases()
     provider()
     workspace_continuity()
+    contextual_document_continuity()
     operational_benchmark()
     cognitive_benchmark()
