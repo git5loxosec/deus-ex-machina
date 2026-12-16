@@ -538,13 +538,14 @@ impl Memory {
                 break;
             }
         }
+        let evaluation = operational_sample(&experiences, &failures, &recoveries);
         let strategies = strategy_candidates(&experiences, &recoveries);
         consolidate_experiences(&mut experiences, &recoveries);
         let patterns = recurring_patterns(patterns);
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"evaluacion_muestra":evaluation,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -696,6 +697,19 @@ fn previous_failure(run: &Run) -> Option<serde_json::Value> {
 }
 
 // Prefer evidence-bearing continuations, but never treat history as authorization.
+fn operational_sample(
+    experiences: &[serde_json::Value],
+    failures: &[serde_json::Value],
+    recoveries: &[serde_json::Value],
+) -> serde_json::Value {
+    serde_json::json!({
+        "exitos_con_evidencia": experiences.len(),
+        "fallos_recuperados_del_historial": failures.len(),
+        "fallos_con_continuacion_exitosa": recoveries.len(),
+        "alcance": "muestra relevante limitada; no representa una tasa global"
+    })
+}
+
 fn consolidate_experiences(
     experiences: &mut Vec<serde_json::Value>,
     recoveries: &[serde_json::Value],
@@ -808,6 +822,14 @@ mod context_tests {
         assert_eq!(result["fallo_id"], "failed-1");
         assert_eq!(result["continuacion"]["id"], "child-1");
         Ok(())
+    }
+
+    #[test]
+    fn operational_sample_reports_empty_history_without_claiming_success() {
+        let result = operational_sample(&[], &[], &[]);
+        assert_eq!(result["exitos_con_evidencia"], 0);
+        assert_eq!(result["fallos_recuperados_del_historial"], 0);
+        assert_eq!(result["fallos_con_continuacion_exitosa"], 0);
     }
 
     #[test]
