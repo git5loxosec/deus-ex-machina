@@ -37,6 +37,9 @@ fn schema(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS workspace_links(
       source INTEGER NOT NULL, target INTEGER NOT NULL, kind TEXT NOT NULL,
       PRIMARY KEY(source,target,kind), CHECK(source<>target));
+      CREATE TABLE IF NOT EXISTS workspace_parents(
+      child INTEGER PRIMARY KEY, parent INTEGER NOT NULL, CHECK(child<>parent));
+      CREATE INDEX IF NOT EXISTS workspace_parents_parent ON workspace_parents(parent);
       CREATE INDEX IF NOT EXISTS workspace_links_target ON workspace_links(target);
       CREATE TRIGGER IF NOT EXISTS workspace_history_update BEFORE UPDATE ON workspace_pages BEGIN
       INSERT INTO workspace_history(page,revision,title,body) VALUES(old.id,old.revision,old.title,old.body);
@@ -213,6 +216,44 @@ pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64, i64, String)>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+// Hierarchy is independent of document revisions and preserves existing pages.
+fn move_page(db: &Connection, child: i64, parent: Option<i64>) -> Result<()> {
+    schema(db)?;
+    let tx = db.unchecked_transaction()?;
+    get(&tx, child)?;
+    if let Some(parent) = parent {
+        get(&tx, parent)?;
+        let cycle: bool = tx.query_row(
+            "WITH RECURSIVE ancestors(id) AS (SELECT ?1 UNION SELECT p.parent
+             FROM workspace_parents p JOIN ancestors a ON p.child=a.id)
+             SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?2)",
+            params![parent, child],
+            |r| r.get(0),
+        )?;
+        ensure!(!cycle, "Jerarquía circular");
+        tx.execute(
+            "INSERT INTO workspace_parents(child,parent) VALUES(?1,?2)
+             ON CONFLICT(child) DO UPDATE SET parent=excluded.parent",
+            params![child, parent],
+        )?;
+    } else {
+        tx.execute("DELETE FROM workspace_parents WHERE child=?1", [child])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn children(db: &Connection, parent: i64) -> Result<Vec<(i64, String)>> {
+    schema(db)?;
+    get(db, parent)?;
+    let mut stmt = db.prepare(
+        "SELECT p.id,p.title FROM workspace_pages p JOIN workspace_parents h
+         ON p.id=h.child WHERE h.parent=?1 ORDER BY p.id LIMIT 50",
+    )?;
+    let rows = stmt.query_map([parent], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 // Explicit conversational operations; document contents are never parsed as commands.
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let raw = raw.trim();
@@ -225,6 +266,10 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let lower = input.to_lowercase();
     let prefixes = [
         "busca en mis documentos ",
+        "mueve la página ",
+        "mueve la pagina ",
+        "subpáginas de ",
+        "subpaginas de ",
         "lista mis páginas",
         "lista mis paginas",
         "muestra mis páginas",
@@ -272,6 +317,29 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n")
+        }
+    } else if prefix.starts_with("mueve") {
+        let (child, parent) = arg
+            .split_once(" a ")
+            .ok_or_else(|| anyhow::anyhow!("Usa: mueve la página 2 a 1 (o a raíz)"))?;
+        let child: i64 = child.trim().trim_start_matches('#').parse()?;
+        let parent = match parent.trim().to_lowercase().as_str() {
+            "raíz" | "raiz" => None,
+            value => Some(value.trim_start_matches('#').parse::<i64>()?),
+        };
+        move_page(db, child, parent)?;
+        format!("Jerarquía de página #{} actualizada.", child)
+    } else if prefix.starts_with("sub") {
+        let id: i64 = arg.trim_start_matches('#').parse()?;
+        let pages = children(db, id)?;
+        if pages.is_empty() {
+            "No hay subpáginas.".into()
+        } else {
+            pages
+                .iter()
+                .map(|(id, title)| format!("#{} · {}", id, crate::memory::clean(title)))
+                .collect::<Vec<_>>()
+                .join("\n")
         }
     } else if prefix.starts_with("lista") || prefix.starts_with("muestra") {
         let pages = list(db, 0)?;
@@ -344,6 +412,24 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hierarchy_rejects_cycles() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let a = create(&db, "A", "")?;
+        let b = create(&db, "B", "")?;
+        let c = create(&db, "C", "")?;
+        move_page(&db, b, Some(a))?;
+        move_page(&db, c, Some(b))?;
+        assert!(move_page(&db, a, Some(c)).is_err());
+        assert!(move_page(&db, a, Some(a)).is_err());
+        assert!(move_page(&db, a, Some(999)).is_err());
+        assert_eq!(children(&db, a)?[0].0, b);
+        assert_eq!(children(&db, b)?[0].0, c);
+        move_page(&db, b, None)?;
+        assert!(children(&db, a)?.is_empty());
+        assert_eq!(children(&db, b)?[0].0, c);
+        Ok(())
+    }
     #[test]
     fn conversational_edit_and_list() -> Result<()> {
         let db = Connection::open_in_memory()?;
