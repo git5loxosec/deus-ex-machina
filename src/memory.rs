@@ -499,6 +499,7 @@ impl Memory {
         let mut experiences = Vec::new();
         let mut failures = Vec::new();
         let mut recoveries = Vec::new();
+        let mut patterns = std::collections::BTreeMap::new();
         for (id, s) in Self::search_db(&c, prompt)? {
             if (experiences.len() < 3 || failures.len() < 2) && id > 0 {
                 let data: Option<String> = c
@@ -510,6 +511,9 @@ impl Memory {
                         if let Some(experience) = verified_experience(&run) {
                             experiences.push(experience);
                         }
+                    }
+                    if let Some(key) = failure_pattern(&run) {
+                        *patterns.entry(key).or_insert(0usize) += 1;
                     }
                     if failures.len() < 2 {
                         if let Some(failure) = previous_failure(&run) {
@@ -533,10 +537,11 @@ impl Memory {
                 break;
             }
         }
+        let patterns = recurring_patterns(patterns);
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -687,6 +692,26 @@ fn previous_failure(run: &Run) -> Option<serde_json::Value> {
     }))
 }
 
+fn failure_pattern(run: &Run) -> Option<String> {
+    previous_failure(run)?;
+    // Group exact normalized errors only, without guessing a root cause.
+    let key = run.reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    if key.chars().count() > 300 {
+        return None;
+    }
+    Some(key.to_lowercase())
+}
+
+fn recurring_patterns(patterns: std::collections::BTreeMap<String, usize>) -> Vec<serde_json::Value> {
+    let mut entries: Vec<_> = patterns.into_iter().filter(|(_, n)| *n > 1).collect();
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    entries
+        .into_iter()
+        .take(2)
+        .map(|(error, count)| serde_json::json!({"error":error,"coincidencias":count}))
+        .collect()
+}
+
 fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut recent: Vec<_> = rows
@@ -702,6 +727,19 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn recurring_patterns_exclude_single_occurrences() {
+        let patterns = std::collections::BTreeMap::from([
+            ("error a".into(), 2),
+            ("error b".into(), 1),
+            ("error c".into(), 3),
+        ]);
+        let result = recurring_patterns(patterns);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["error"], "error c");
+        assert_eq!(result[0]["coincidencias"], 3);
+    }
 
     #[test]
     fn failure_context_requires_a_failed_run() {
