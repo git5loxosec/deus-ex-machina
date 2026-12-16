@@ -538,11 +538,12 @@ impl Memory {
                 break;
             }
         }
+        let strategies = strategy_candidates(&experiences, &recoveries);
         let patterns = recurring_patterns(patterns);
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -693,6 +694,31 @@ fn previous_failure(run: &Run) -> Option<serde_json::Value> {
     }))
 }
 
+// Prefer evidence-bearing continuations, but never treat history as authorization.
+fn strategy_candidates(
+    experiences: &[serde_json::Value],
+    recoveries: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for item in recoveries
+        .iter()
+        .map(|r| (&r["continuacion"], "continuacion"))
+        .chain(experiences.iter().map(|r| (r, "experiencia")))
+    {
+        let Some(id) = item.0["id"].as_str() else {
+            continue;
+        };
+        if seen.insert(id) {
+            result.push(serde_json::json!({"id":id,"origen":item.1}));
+        }
+        if result.len() == 3 {
+            break;
+        }
+    }
+    result
+}
+
 fn failure_pattern(run: &Run) -> Option<String> {
     previous_failure(run)?;
     // Group exact normalized errors only, without guessing a root cause.
@@ -764,6 +790,20 @@ mod context_tests {
         assert_eq!(result["fallo_id"], "failed-1");
         assert_eq!(result["continuacion"]["id"], "child-1");
         Ok(())
+    }
+
+    #[test]
+    fn strategy_candidates_prioritize_recoveries_without_duplicates() {
+        let experiences = vec![
+            serde_json::json!({"id":"a"}),
+            serde_json::json!({"id":"b"}),
+        ];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
+        let result = strategy_candidates(&experiences, &recoveries);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["id"], "b");
+        assert_eq!(result[0]["origen"], "continuacion");
+        assert_eq!(result[1]["id"], "a");
     }
 
     #[test]
