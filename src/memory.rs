@@ -496,7 +496,19 @@ impl Memory {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.reverse();
         let mut ranked = vec![];
+        let mut experiences = Vec::new();
         for (id, s) in Self::search_db(&c, prompt)? {
+            if experiences.len() < 3 && id > 0 {
+                let data: Option<String> = c
+                    .query_row("SELECT data FROM runs WHERE seq=?", [id], |r| r.get(0))
+                    .optional()?;
+                if let Some(data) = data {
+                    let run: Run = serde_json::from_str(&data)?;
+                    if let Some(experience) = verified_experience(&run) {
+                        experiences.push(experience);
+                    }
+                }
+            }
             if !rows.iter().any(|x| x.0 == id && x.1.chars().count() <= 900) {
                 let excerpt = clip(&s, 800);
                 if !ranked.contains(&excerpt) {
@@ -510,7 +522,7 @@ impl Memory {
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
-        let data = serde_json::json!({"conflictos_notas":conflicts,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -579,7 +591,10 @@ fn context_budget(prompt: &str, task_id: Option<u32>) -> (i64, usize) {
     let words = prompt.split_whitespace().count();
     let normalized = crate::intent::normalize(prompt);
     let followup = normalized.split_whitespace().any(|word| {
-        matches!(word, "continua" | "retoma" | "anterior" | "pendiente" | "recuerda")
+        matches!(
+            word,
+            "continua" | "retoma" | "anterior" | "pendiente" | "recuerda"
+        )
     });
     if task_id.is_some() || followup || !(12..=24).contains(&words) {
         (5, 6)
@@ -608,6 +623,22 @@ fn pin_conflicts(pins: &[Pin]) -> Vec<Vec<i64>> {
         .collect()
 }
 
+fn verified_experience(run: &Run) -> Option<serde_json::Value> {
+    if run.status != "done"
+        || run.goal.trim().is_empty()
+        || run.evidence.trim().is_empty()
+        || sensitive(&run.goal)
+        || sensitive(&run.evidence)
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "id": run.id,
+        "objetivo": clip(&run.goal, 180),
+        "evidencia_registrada": clip(&run.evidence, 300)
+    }))
+}
+
 fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let mut recent: Vec<_> = rows
@@ -623,6 +654,20 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn experience_requires_completed_goal_and_evidence() {
+        let mut run = Run {
+            status: "done".into(),
+            goal: "Comprobar compilación".into(),
+            ..Run::default()
+        };
+        assert!(verified_experience(&run).is_none());
+        run.evidence = "Prueba registrada".into();
+        assert!(verified_experience(&run).is_some());
+        run.status = "failed".into();
+        assert!(verified_experience(&run).is_none());
+    }
 
     #[test]
     fn explicit_pin_conflicts_preserve_both_references() {
