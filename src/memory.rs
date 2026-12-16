@@ -495,14 +495,24 @@ impl Memory {
         let mut ranked = vec![];
         for (id, s) in Self::search_db(&c, prompt)? {
             if !rows.iter().any(|x| x.0 == id && x.1.chars().count() <= 900) {
-                ranked.push(clip(&s, 800));
+                let excerpt = clip(&s, 800);
+                if !ranked.contains(&excerpt) {
+                    ranked.push(excerpt);
+                }
             }
             if ranked.len() == 6 {
                 break;
             }
         }
+        let mut seen = std::collections::HashSet::new();
+        let recent: Vec<_> = rows
+            .iter()
+            .rev()
+            .map(|x| clip(&x.1, 900))
+            .filter(|text| seen.insert(text.clone()))
+            .collect();
         let pins = Self::read_pins(&c)?;
-        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":rows.iter().map(|x|clip(&x.1,900)).collect::<Vec<_>>()});
+        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent.iter().rev().collect::<Vec<_>>()});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
