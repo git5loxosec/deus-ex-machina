@@ -37,6 +37,10 @@ fn schema(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS workspace_links(
       source INTEGER NOT NULL, target INTEGER NOT NULL, kind TEXT NOT NULL,
       PRIMARY KEY(source,target,kind), CHECK(source<>target));
+      CREATE TABLE IF NOT EXISTS workspace_blocks(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, page INTEGER NOT NULL,
+      position INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
+      UNIQUE(page,position));
       CREATE TABLE IF NOT EXISTS workspace_parents(
       child INTEGER PRIMARY KEY, parent INTEGER NOT NULL, CHECK(child<>parent));
       CREATE INDEX IF NOT EXISTS workspace_parents_parent ON workspace_parents(parent);
@@ -246,6 +250,34 @@ pub fn links(db: &Connection, id: i64) -> Result<Vec<(i64, i64, String)>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+// Blocks are stored separately until Studio supports structured editing.
+fn append_block(db: &Connection, page: i64, kind: &str, body: &str) -> Result<i64> {
+    schema(db)?;
+    ensure!(
+        matches!(kind, "text" | "heading" | "code" | "todo" | "quote"),
+        "Tipo de bloque inválido"
+    );
+    ensure!(body.len() <= 65536, "Bloque demasiado grande");
+    get(db, page)?;
+    db.execute(
+        "INSERT INTO workspace_blocks(page,position,kind,body)
+         SELECT ?1,COALESCE(MAX(position),0)+1,?2,?3
+         FROM workspace_blocks WHERE page=?1",
+        params![page, kind, body],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+fn blocks(db: &Connection, page: i64) -> Result<Vec<(i64, String, String)>> {
+    schema(db)?;
+    get(db, page)?;
+    let mut stmt = db.prepare(
+        "SELECT id,kind,body FROM workspace_blocks WHERE page=?1 ORDER BY position LIMIT 100",
+    )?;
+    let rows = stmt.query_map([page], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 // Hierarchy is independent of document revisions and preserves existing pages.
 fn move_page(db: &Connection, child: i64, parent: Option<i64>) -> Result<()> {
     schema(db)?;
@@ -296,6 +328,8 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let lower = input.to_lowercase();
     let prefixes = [
         "busca en mis documentos ",
+        "añade bloque a ",
+        "bloques de ",
         "mueve la página ",
         "mueve la pagina ",
         "subpáginas de ",
@@ -347,6 +381,27 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n")
+        }
+    } else if prefix.starts_with("añade") {
+        let parts: Vec<_> = arg.splitn(3, '|').map(str::trim).collect();
+        ensure!(parts.len() == 3, "Usa: añade bloque a 1 | text | Contenido");
+        let page: i64 = parts[0].trim_start_matches('#').parse()?;
+        let id = append_block(db, page, parts[1], parts[2])?;
+        format!("Bloque #{} guardado en página #{}.", id, page)
+    } else if prefix.starts_with("bloques") {
+        let page: i64 = arg.trim_start_matches('#').parse()?;
+        let items = blocks(db, page)?;
+        if items.is_empty() {
+            "No hay bloques.".into()
+        } else {
+            items
+                .iter()
+                .take(20)
+                .map(|(id, kind, body)| {
+                    format!("#{} [{}] {}", id, kind, crate::memory::clip(body, 500))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
         }
     } else if prefix.starts_with("mueve") {
         let (child, parent) = arg
@@ -442,6 +497,20 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn structured_blocks_preserve_legacy_body() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let page = create(&db, "Notas", "Original")?;
+        let first = append_block(&db, page, "heading", "Título")?;
+        let second = append_block(&db, page, "todo", "Revisar")?;
+        let items = blocks(&db, page)?;
+        assert_eq!(items[0].0, first);
+        assert_eq!(items[1].0, second);
+        assert_eq!(get(&db, page)?.body, "Original");
+        assert!(append_block(&db, page, "invalid", "").is_err());
+        assert!(append_block(&db, 999, "text", "").is_err());
+        Ok(())
+    }
     #[test]
     fn hybrid_search_keeps_exact_matches_first() -> Result<()> {
         let db = Connection::open_in_memory()?;
