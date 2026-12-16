@@ -509,7 +509,8 @@ impl Memory {
         }
         let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
-        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        let conflicts = pin_conflicts(&pins);
+        let data = serde_json::json!({"conflictos_notas":conflicts,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
         Ok(data.to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
@@ -576,11 +577,35 @@ impl Memory {
 // Preserve the full budget for active tasks and short contextual follow-ups.
 fn context_budget(prompt: &str, task_id: Option<u32>) -> (i64, usize) {
     let words = prompt.split_whitespace().count();
-    if task_id.is_some() || !(12..=24).contains(&words) {
+    let normalized = crate::intent::normalize(prompt);
+    let followup = normalized.split_whitespace().any(|word| {
+        matches!(word, "continua" | "retoma" | "anterior" | "pendiente" | "recuerda")
+    });
+    if task_id.is_some() || followup || !(12..=24).contains(&words) {
         (5, 6)
     } else {
         (4, 5)
     }
+}
+
+// Only flag explicit key/value disagreements; never resolve them automatically.
+fn pin_conflicts(pins: &[Pin]) -> Vec<Vec<i64>> {
+    let mut groups = std::collections::BTreeMap::<String, Vec<(&Pin, String)>>::new();
+    for pin in pins {
+        let Some((key, value)) = pin.text.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_lowercase();
+        let value = value.trim().to_lowercase();
+        if !key.is_empty() && !value.is_empty() && !sensitive(&pin.text) {
+            groups.entry(key).or_default().push((pin, value));
+        }
+    }
+    groups
+        .values()
+        .filter(|group| group.iter().any(|(_, value)| value != &group[0].1))
+        .map(|group| group.iter().map(|(pin, _)| pin.id).collect())
+        .collect()
 }
 
 fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
@@ -600,10 +625,38 @@ mod context_tests {
     use super::*;
 
     #[test]
+    fn explicit_pin_conflicts_preserve_both_references() {
+        let pins = vec![
+            Pin {
+                id: 1,
+                text: "Tema = cian".into(),
+            },
+            Pin {
+                id: 2,
+                text: "tema = violeta".into(),
+            },
+            Pin {
+                id: 3,
+                text: "Idioma = español".into(),
+            },
+            Pin {
+                id: 4,
+                text: "idioma = ESPAÑOL".into(),
+            },
+            Pin {
+                id: 5,
+                text: "Una nota libre".into(),
+            },
+        ];
+        assert_eq!(pin_conflicts(&pins), vec![vec![1, 2]]);
+    }
+
+    #[test]
     fn context_budget_preserves_active_tasks_and_short_followups() {
         let normal = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce";
         assert_eq!(context_budget(normal, None), (4, 5));
         assert_eq!(context_budget(normal, Some(1)), (5, 6));
+        assert_eq!(context_budget(&format!("retoma {normal}"), None), (5, 6));
         assert_eq!(context_budget("Continúa", None), (5, 6));
         assert_eq!(context_budget(&"palabra ".repeat(25), None), (5, 6));
     }
