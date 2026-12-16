@@ -26,7 +26,7 @@ env:
 jobs:
   idioma:
     name: Vectores para búsqueda en el dispositivo
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -78,7 +78,7 @@ jobs:
           python3 scripts/probar_reinicio.py "$DEM_TEST_BIN"
           python3 scripts/probar_plan_android.py "$DEM_TEST_BIN"
       - name: Validar paquetes de distribución
-        if: github.ref != 'refs/heads/prueba/workspace' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.level == 'full')
+        if: (github.ref != 'refs/heads/prueba/workspace' && github.ref != 'refs/heads/prueba/interpretacion-adaptativa') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.level == 'full')
         shell: bash
         run: |
           set -euo pipefail
@@ -89,10 +89,10 @@ jobs:
           python3 "dist/DEM-v$version-Pruebas.zip" --dem "$DEM_TEST_BIN" --salida dist
 
       - name: Preparar la CLI para comprobar la actualización en un entorno aislado
-        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
         run: strip -o "$RUNNER_TEMP/dem" target/debug/deus-ex-machina
       - name: Conservar la CLI de prueba durante un día
-        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
         uses: actions/upload-artifact@v4
         with:
           name: DEM-CLI-prueba
@@ -127,7 +127,7 @@ jobs:
   interpretacion:
     name: Significado, continuidad e intención
     needs: [core, idioma]
-    if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace')
+    if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -182,7 +182,7 @@ jobs:
 
   prueba-arm64:
     name: Ejecutable ARM64 con bibliotecas de Android
-    if: github.ref == 'refs/heads/prueba/continuidad-live' || (github.ref == 'refs/heads/prueba/workspace' && github.event_name == 'workflow_dispatch' && inputs.level == 'full')
+    if: github.ref == 'refs/heads/prueba/continuidad-live' || ((github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa') && github.event_name == 'workflow_dispatch' && inputs.level == 'full')
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 12
