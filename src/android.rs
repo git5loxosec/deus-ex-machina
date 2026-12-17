@@ -28,6 +28,7 @@ use tokio::{
 
 const CLIENTS: &[&str] = &[
     "battery-status",
+    "camera-info",
     "notification",
     "notification-remove",
     "speech-to-text",
@@ -38,7 +39,6 @@ const CLIENTS: &[&str] = &[
 // Discovery only: installed clients do not imply permission or execution support.
 const PLANNED_CLIENTS: &[(&str, &str)] = &[
     ("camera-photo", "vision"),
-    ("camera-info", "vision"),
     ("location", "android"),
     ("sensor", "android"),
     ("sms-list", "android"),
@@ -348,6 +348,13 @@ impl Device {
             condition.label()
         );
         Ok(())
+    }
+    async fn camera_info(&self) -> Result<Value> {
+        let result = invoke("camera-info", &[], 8)
+            .await
+            .and_then(|raw| parse_camera_info(&raw));
+        self.record("camera-info", &result);
+        result
     }
     async fn action(&self, name: &str, args: &[&str]) -> Result<String> {
         let r = invoke(name, args, 7).await;
@@ -694,6 +701,7 @@ pub fn intent(raw: &str) -> Option<&'static str> {
         return match q {
             ":android" => Some("status"),
             ":bateria" | ":batería" => Some("battery"),
+            ":camaras" | ":cámaras" => Some("camera_info"),
             ":dictar" => Some("dictate"),
             ":leer-agenda" => Some("summary"),
             ":fondo-telefono" => Some("wallpaper"),
@@ -769,6 +777,7 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
     }
     match intent(q).unwrap_or("status"){
         "battery"=>{let b=d.read(true).await?;println!("{}",b.summary());}
+        "camera_info"=>println!("{}",d.camera_info().await?),
         "summary"=>println!("{}",agenda::read(&m.db()?)?.spoken()),
         "status"=>{
             let data=d.report(&m)?;
@@ -796,6 +805,7 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    CameraInfo,
     Dismiss {
         task: u32,
     },
@@ -824,6 +834,28 @@ pub enum Request {
         confirmation: String,
     },
 }
+fn parse_camera_info(raw: &str) -> Result<Value> {
+    let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
+    let cameras = value.as_array().context(BAD_FORMAT)?;
+    ensure!(cameras.len() <= 32, BAD_FORMAT);
+    let mut result = Vec::new();
+    for camera in cameras {
+        let id = camera["id"].as_str().context(BAD_FORMAT)?;
+        ensure!(
+            !id.is_empty() && id.len() <= 64 && !id.chars().any(char::is_control),
+            BAD_FORMAT
+        );
+        let facing = match camera["facing"].as_str() {
+            Some("front") => "front",
+            Some("back") => "back",
+            Some("external") => "external",
+            _ => "unknown",
+        };
+        result.push(json!({"id":id,"facing":facing}));
+    }
+    Ok(json!({"cameras":result,"capture_enabled":false}))
+}
+
 fn decode(jpeg: &str) -> Result<Vec<u8>> {
     let data = jpeg
         .strip_prefix("data:image/jpeg;base64,")
@@ -855,6 +887,7 @@ impl Device {
         use Request::*;
         match req {
             Status => self.report(&m),
+            CameraInfo => self.camera_info().await,
             Dismiss { task } => {
                 let _guard = event_lock(&m)?;
                 let mut events = ledger(&m)?;
@@ -976,6 +1009,12 @@ mod tests {
     }
     #[test]
     fn inputs() {
+        assert_eq!(intent(":camaras"), Some("camera_info"));
+        assert!(parse_camera_info("{}").is_err());
+        assert!(parse_camera_info(r#"[{}]"#).is_err());
+        let info = parse_camera_info(r#"[{"id":"0","facing":"back","extra":"ignored"}]"#).unwrap();
+        assert_eq!(info["cameras"][0], json!({"id":"0","facing":"back"}));
+        assert_eq!(info["capture_enabled"], false);
         for &(name, _) in PLANNED_CLIENTS {
             assert!(binary(name).is_none());
             assert_eq!(planned_capabilities()[name]["execution_enabled"], false);
