@@ -35,18 +35,17 @@ const CLIENTS: &[&str] = &[
     "vibrate",
     "wallpaper",
 ];
-const UNAVAILABLE: &str =
-    "Cliente ausente. En Termux comprueba el paquete termux-api y el complemento compatible.";
-const BAD_FORMAT: &str = "Respuesta del dispositivo en formato desconocido.";
-const DENIED: &str = "Permiso denegado por Android. Revisa los permisos de Termux:API.";
-const CANCELLED: &str = "Solicitud cancelada.";
-const EMPTY: &str = "Respuesta vacía del dispositivo.";
-const TIMEOUT: &str = "Tiempo de espera agotado. Comprueba el complemento de Termux:API.";
+// Discovery only: installed clients do not imply permission or execution support.
+const PLANNED_CLIENTS: &[(&str, &str)] = &[
+    ("camera-photo", "vision"),
+    ("camera-info", "vision"),
+    ("location", "android"),
+    ("sensor", "android"),
+    ("sms-list", "android"),
+    ("sms-send", "android"),
+];
 
-fn binary(name: &str) -> Option<PathBuf> {
-    if !CLIENTS.contains(&name) {
-        return None;
-    }
+fn client_path(name: &str) -> Option<PathBuf> {
     let base = if cfg!(target_os = "android") {
         PathBuf::from(
             std::env::var_os("PREFIX").unwrap_or_else(|| "/data/data/com.termux/files/usr".into()),
@@ -63,6 +62,35 @@ fn binary(name: &str) -> Option<PathBuf> {
             .metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
     .then_some(path)
+}
+
+fn planned_capabilities() -> Value {
+    let entries: BTreeMap<_, _> = PLANNED_CLIENTS
+        .iter()
+        .map(|&(name, subsystem)| {
+            (
+                name,
+                json!({"subsystem":subsystem,"installed":client_path(name).is_some(),
+                       "execution_enabled":false,"permission_verified":false}),
+            )
+        })
+        .collect();
+    json!(entries)
+}
+
+const UNAVAILABLE: &str =
+    "Cliente ausente. En Termux comprueba el paquete termux-api y el complemento compatible.";
+const BAD_FORMAT: &str = "Respuesta del dispositivo en formato desconocido.";
+const DENIED: &str = "Permiso denegado por Android. Revisa los permisos de Termux:API.";
+const CANCELLED: &str = "Solicitud cancelada.";
+const EMPTY: &str = "Respuesta vacía del dispositivo.";
+const TIMEOUT: &str = "Tiempo de espera agotado. Comprueba el complemento de Termux:API.";
+
+fn binary(name: &str) -> Option<PathBuf> {
+    if !CLIENTS.contains(&name) {
+        return None;
+    }
+    client_path(name)
 }
 
 fn interpret(raw: &str, err: &str, success: bool) -> Result<()> {
@@ -651,7 +679,7 @@ impl Device {
             )
             .optional()?;
         Ok(
-            json!({"clients":clients,"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper}),
+            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper}),
         )
     }
 }
@@ -747,6 +775,9 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
             println!("Android · {id} · {}",code(&m));
             for (name,v) in data["clients"].as_object().context(BAD_FORMAT)?{
                 println!("termux-{name} · {}",v["state"].as_str().unwrap_or("—"));
+            }
+            for (name, v) in data["planned_capabilities"].as_object().context(BAD_FORMAT)? {
+                println!("termux-{name} · detección: {} · ejecución no habilitada", v["installed"]);
             }
             let opts=Options::load(&m)?;
             let mark=|v:bool|if v{"sí"}else{"no"};
@@ -945,6 +976,10 @@ mod tests {
     }
     #[test]
     fn inputs() {
+        for &(name, _) in PLANNED_CLIENTS {
+            assert!(binary(name).is_none());
+            assert_eq!(planned_capabilities()[name]["execution_enabled"], false);
+        }
         assert_eq!(intent("¿Cuánta batería me queda?"), Some("battery"));
         assert_eq!(
             intent("Pon esa foto como fondo del móvil"),
