@@ -254,7 +254,13 @@ impl Board {
         &self,
         battery: Option<&Battery>,
     ) -> std::collections::BTreeMap<u32, &'static str> {
-        let stamp = now();
+        self.events_at(battery, now())
+    }
+    fn events_at(
+        &self,
+        battery: Option<&Battery>,
+        stamp: u64,
+    ) -> std::collections::BTreeMap<u32, &'static str> {
         self.items
             .iter()
             .filter_map(|t| {
@@ -1545,6 +1551,22 @@ mod tests {
         assert!(recognized("¿Puedes añadir una tarea para hoy?"));
         assert!(recognized("¿Qué tengo pendiente?"));
         assert!(recognized("Recuérdame revisar la web mañana"));
+    }
+
+    #[test]
+    fn reminder_events_respect_deadline_and_completion() {
+        let mut board = Board::default();
+        let mut item = Item::new("Revisar proyecto");
+        item.reminder = true;
+        item.due = Some(100);
+        let id = board.add(item).unwrap();
+        assert!(board.events_at(None, 99).is_empty());
+        assert_eq!(board.events_at(None, 100).get(&id), Some(&"Aviso vencido"));
+        board.items[0].stage = Hecha;
+        assert_eq!(
+            board.events_at(None, 101).get(&id),
+            Some(&"Tarea terminada")
+        );
     }
 
     #[test]
