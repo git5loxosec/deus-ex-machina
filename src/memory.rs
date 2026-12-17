@@ -765,7 +765,7 @@ fn strategy_candidates(
             ));
         }
     }
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    ranked.sort_by_key(|item| std::cmp::Reverse(item.0));
     ranked.into_iter().take(3).map(|(_, item)| item).collect()
 }
 
