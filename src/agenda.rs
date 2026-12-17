@@ -1311,6 +1311,7 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 }
                 "due" => {
                     t.due = if fold(detail) == "quitar" {
+                        t.repeat_seconds = None;
                         None
                     } else {
                         Some(due(&db, detail)?)
