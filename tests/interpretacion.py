@@ -346,6 +346,46 @@ def cognitive_benchmark():
             cases=results), ensure_ascii=False), flush=True)
 
 
+def continuity_benchmark():
+    """Measure cross-process reference resolution and project isolation."""
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        cases = [
+            ("principal", "Lee ese documento", "No hay una referencia", None),
+            ("principal", "Crea una página Norte | norte_91", "comprobada", None),
+            ("principal", "Crea una página Sur | sur_92", "comprobada", None),
+            ("principal", "Abre ese documento", "sur_92", "norte_91"),
+            ("principal", "Consulta la página 1", "norte_91", "sur_92"),
+            ("principal", "Lee esa página", "norte_91", "sur_92"),
+            ("isla", "Lee ese documento", "No hay una referencia", "norte_91"),
+            ("isla", "Crea una página Este | este_93", "comprobada", None),
+            ("isla", "Abre ese documento", "este_93", "norte_91"),
+            ("principal", "Lee ese documento", "norte_91", "este_93"),
+        ]
+        results = []
+        for project, prompt, expected, forbidden in cases:
+            if project == "isla" and not any(r["project"] == "isla" for r in results):
+                q(":new Isla")
+            start = time.perf_counter()
+            try:
+                run = q(prompt, project=project)
+                reply = run["reply"]
+                ok = expected in reply and (forbidden is None or forbidden not in reply)
+                local = run["rounds"] == 0
+            except (AssertionError, subprocess.TimeoutExpired):
+                ok = local = False
+            results.append(dict(project=project, prompt=prompt, correct=ok, local=local,
+                                latency_ms=round((time.perf_counter()-start)*1000, 2)))
+        passed = sum(r["correct"] and r["local"] for r in results)
+        times = sorted(r["latency_ms"] for r in results)
+        print("DEM_BENCHMARK "+json.dumps(dict(
+            suite="continuity_isolation_v1", total=len(results), passed=passed,
+            success_pct=round(100*passed/len(results), 2),
+            median_ms=(times[4]+times[5])/2, p95_ms=times[-1],
+            cases=results), ensure_ascii=False), flush=True)
+        assert passed == len(results), results
+
+
 if __name__ == "__main__":
     recall()
     vocabulary()
@@ -355,3 +395,4 @@ if __name__ == "__main__":
     contextual_document_continuity()
     operational_benchmark()
     cognitive_benchmark()
+    continuity_benchmark()
