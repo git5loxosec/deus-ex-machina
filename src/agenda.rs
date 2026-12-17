@@ -1321,6 +1321,8 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
             b.changed(id);
             if let Some(next) = next {
                 let next_id = b.add(next)?;
+                // Only the successor owns the recurrence, even if the old item is reopened.
+                b.items[id as usize - 1].repeat_seconds = None;
                 r.reply.push_str(&format!(
                     "\nPróximo aviso · {}",
                     b.get(next_id)?.describe(&db)?
