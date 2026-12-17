@@ -546,7 +546,7 @@ impl Memory {
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
         let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"evaluacion_muestra":evaluation,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
-        Ok(data.to_string())
+        Ok(compact_task_context(data).to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
         let data: String =
@@ -712,6 +712,29 @@ fn previous_failure(run: &Run) -> Option<serde_json::Value> {
 }
 
 // Prefer evidence-bearing continuations, but never treat history as authorization.
+// Preserve core context fields; omit optional cognitive arrays when empty.
+fn compact_task_context(mut data: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = data.as_object_mut() {
+        for key in [
+            "conflictos_notas",
+            "experiencias_verificadas",
+            "fallos_anteriores",
+            "recuperaciones",
+            "patrones_recurrentes",
+            "estrategias_candidatas",
+        ] {
+            if object
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
+                object.remove(key);
+            }
+        }
+    }
+    data
+}
+
 fn operational_sample(
     experiences: &[serde_json::Value],
     failures: &[serde_json::Value],
@@ -806,6 +829,20 @@ fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
 #[cfg(test)]
 mod context_tests {
     use super::*;
+
+    #[test]
+    fn compact_context_preserves_core_and_nonempty_evidence() {
+        let original = serde_json::json!({"notas":[],"recientes":[],"recuperaciones":[],"estrategias_candidatas":[{"id":"a"}]});
+        let compact = compact_task_context(original.clone());
+        assert!(compact.get("recuperaciones").is_none());
+        assert_eq!(compact["notas"], original["notas"]);
+        assert_eq!(compact["recientes"], original["recientes"]);
+        assert_eq!(
+            compact["estrategias_candidatas"],
+            original["estrategias_candidatas"]
+        );
+        assert!(compact.to_string().len() < original.to_string().len());
+    }
 
     #[test]
     fn recovery_requires_indexed_direct_success_with_evidence() -> Result<()> {
