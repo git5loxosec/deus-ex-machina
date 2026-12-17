@@ -133,13 +133,16 @@ impl Item {
         Ok(())
     }
     fn next_occurrence(&self, at: u64) -> Option<Self> {
-        let interval = self.repeat_seconds?;
+        let interval = self.repeat_seconds.filter(|n| *n > 0)?;
         let due = self.due?;
         let next = if due > at {
             due.checked_add(interval)?
         } else {
             due.checked_add(((at - due) / interval + 1).checked_mul(interval)?)?
         };
+        if next > 253402300799 {
+            return None;
+        }
         let mut item = self.clone();
         item.id = 0;
         item.due = Some(next);
@@ -1310,7 +1313,7 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 _ => bail!("Operación inválida"),
             }
             r.reply = t.describe(&db)?;
-            let next = if op == "done" && item_was_pending {
+            let next = if op == "done" && item_was_pending && t.stage == Hecha {
                 t.next_occurrence(now())
             } else {
                 None
@@ -1551,6 +1554,9 @@ mod tests {
         assert_eq!(next.due, Some(259300));
         assert_eq!(next.stage, Pendiente);
         assert_eq!(next.repeat_seconds, Some(86400));
+        t.repeat_seconds = Some(0);
+        assert!(t.next_occurrence(200000).is_none());
+        assert!(t.validate().is_err());
     }
 
     #[test]
