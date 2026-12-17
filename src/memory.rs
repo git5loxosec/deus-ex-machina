@@ -842,6 +842,21 @@ mod context_tests {
     use super::*;
 
     #[test]
+    fn compact_context_preserves_planning_guidance_only_when_present() {
+        let empty = compact_task_context(serde_json::json!({
+            "orientacion_planificacion": null,
+            "estrategias_candidatas": []
+        }));
+        assert!(empty.get("orientacion_planificacion").is_none());
+        assert!(empty.get("estrategias_candidatas").is_none());
+        let active = serde_json::json!({
+            "orientacion_planificacion": "Verifica cada resultado",
+            "estrategias_candidatas": [{"id":"a"}]
+        });
+        assert_eq!(compact_task_context(active.clone()), active);
+    }
+
+    #[test]
     fn compact_context_preserves_core_and_nonempty_evidence() {
         let original = serde_json::json!({"notas":[],"recientes":[],"recuperaciones":[],"estrategias_candidatas":[{"id":"a"}]});
         let compact = compact_task_context(original.clone());
