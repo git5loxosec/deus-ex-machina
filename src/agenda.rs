@@ -42,6 +42,8 @@ pub struct Item {
     #[serde(default)]
     reminder: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     charge: Option<Condition>,
     stage: Stage,
     note: String,
@@ -78,6 +80,7 @@ impl Item {
             priority: "normal".into(),
             due: None,
             reminder: false,
+            repeat_seconds: None,
             charge: None,
             stage: Pendiente,
             note: String::new(),
@@ -108,6 +111,12 @@ impl Item {
                 .all(|v| !v.contains(char::is_control) && !sensitive(v)),
             "Revisa la tarea. Usa un título de hasta 400 caracteres, sin secretos ni comandos."
         );
+        ensure!(
+            self.repeat_seconds.is_none_or(|n| self.reminder
+                && self.due.is_some()
+                && (3600..=31536000).contains(&n)),
+            "La recurrencia requiere un aviso con fecha e intervalo válido."
+        );
         if self.path.is_empty() {
             ensure!(
                 self.marker.is_empty() && self.mode != Mode::Verificar,
@@ -122,6 +131,21 @@ impl Item {
             );
         }
         Ok(())
+    }
+    fn next_occurrence(&self, at: u64) -> Option<Self> {
+        let interval = self.repeat_seconds?;
+        let due = self.due?;
+        let next = if due > at {
+            due.checked_add(interval)?
+        } else {
+            due.checked_add(((at - due) / interval + 1).checked_mul(interval)?)?
+        };
+        let mut item = self.clone();
+        item.id = 0;
+        item.due = Some(next);
+        item.stage = Pendiente;
+        item.note.clear();
+        Some(item)
     }
     fn rank(&self, at: u64) -> (bool, u8, u64, u32) {
         (
@@ -177,6 +201,9 @@ impl Item {
         );
         if let Some(c) = self.charge {
             line.push_str(&format!(" · {} · requiere revisión", c.label()));
+        }
+        if let Some(interval) = self.repeat_seconds {
+            line.push_str(&format!(" · cada {} horas", interval / 3600));
         }
         if let Some(due) = self.due {
             let when: String = db.query_row(
@@ -996,6 +1023,8 @@ fn task(db: &Connection, raw: &str, reminder: bool) -> Result<Item> {
         let field = fold(v);
         match field.as_str() {
             "alta" | "normal" | "baja" => t.priority = field,
+            "diario" if reminder => t.repeat_seconds = Some(86400),
+            "semanal" if reminder => t.repeat_seconds = Some(604800),
             "cargador" if !reminder => t.charge = Some(Condition::Connected),
             "cargando" if !reminder => t.charge = Some(Condition::Charging),
             "" => (),
@@ -1225,6 +1254,7 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                     "Indica una sola tarea por mensaje."
                 );
             }
+            let item_was_pending = item.stage != Hecha;
             let t = &mut b.items[id as usize - 1];
             match op {
                 "block" => {
@@ -1280,7 +1310,19 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 _ => bail!("Operación inválida"),
             }
             r.reply = t.describe(&db)?;
+            let next = if op == "done" && item_was_pending {
+                t.next_occurrence(now())
+            } else {
+                None
+            };
             b.changed(id);
+            if let Some(next) = next {
+                let next_id = b.add(next)?;
+                r.reply.push_str(&format!(
+                    "\nPróximo aviso · {}",
+                    b.get(next_id)?.describe(&db)?
+                ));
+            }
         }
         Command::Step(_) => bail!("Indica una tarea válida."),
     }
@@ -1498,6 +1540,17 @@ mod tests {
         assert!(recognized("¿Puedes añadir una tarea para hoy?"));
         assert!(recognized("¿Qué tengo pendiente?"));
         assert!(recognized("Recuérdame revisar la web mañana"));
+    }
+
+    #[test]
+    fn recurring_reminder_skips_missed_intervals() {
+        let c = Connection::open_in_memory().unwrap();
+        let mut t = task(&c, "revisar | mañana | diario", true).unwrap();
+        t.due = Some(100);
+        let next = t.next_occurrence(200000).unwrap();
+        assert_eq!(next.due, Some(259300));
+        assert_eq!(next.stage, Pendiente);
+        assert_eq!(next.repeat_seconds, Some(86400));
     }
 
     #[test]
