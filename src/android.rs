@@ -29,6 +29,7 @@ use tokio::{
 const CLIENTS: &[&str] = &[
     "battery-status",
     "camera-info",
+    "sensor",
     "notification",
     "notification-remove",
     "speech-to-text",
@@ -40,7 +41,6 @@ const CLIENTS: &[&str] = &[
 const PLANNED_CLIENTS: &[(&str, &str)] = &[
     ("camera-photo", "vision"),
     ("location", "android"),
-    ("sensor", "android"),
     ("sms-list", "android"),
     ("sms-send", "android"),
 ];
@@ -348,6 +348,13 @@ impl Device {
             condition.label()
         );
         Ok(())
+    }
+    async fn sensor_info(&self) -> Result<Value> {
+        let result = invoke("sensor", &["-l"], 8)
+            .await
+            .and_then(|raw| parse_sensor_info(&raw));
+        self.record("sensor", &result);
+        result
     }
     async fn camera_info(&self) -> Result<Value> {
         let result = invoke("camera-info", &[], 8)
@@ -702,6 +709,7 @@ pub fn intent(raw: &str) -> Option<&'static str> {
             ":android" => Some("status"),
             ":bateria" | ":batería" => Some("battery"),
             ":camaras" | ":cámaras" => Some("camera_info"),
+            ":sensores" => Some("sensor_info"),
             ":dictar" => Some("dictate"),
             ":leer-agenda" => Some("summary"),
             ":fondo-telefono" => Some("wallpaper"),
@@ -778,6 +786,7 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
     match intent(q).unwrap_or("status"){
         "battery"=>{let b=d.read(true).await?;println!("{}",b.summary());}
         "camera_info"=>println!("{}",d.camera_info().await?),
+        "sensor_info"=>println!("{}",d.sensor_info().await?),
         "summary"=>println!("{}",agenda::read(&m.db()?)?.spoken()),
         "status"=>{
             let data=d.report(&m)?;
@@ -806,6 +815,7 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
 pub enum Request {
     Status,
     CameraInfo,
+    SensorInfo,
     Dismiss {
         task: u32,
     },
@@ -834,6 +844,24 @@ pub enum Request {
         confirmation: String,
     },
 }
+fn parse_sensor_info(raw: &str) -> Result<Value> {
+    let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
+    let sensors = value["sensors"].as_array().context(BAD_FORMAT)?;
+    ensure!(sensors.len() <= 256, BAD_FORMAT);
+    let mut names = Vec::new();
+    for sensor in sensors {
+        let name = sensor.as_str().context(BAD_FORMAT)?;
+        ensure!(
+            !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control),
+            BAD_FORMAT
+        );
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(json!({"sensors":names,"sampling_enabled":false}))
+}
+
 fn parse_camera_info(raw: &str) -> Result<Value> {
     let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
     let cameras = value.as_array().context(BAD_FORMAT)?;
@@ -888,6 +916,7 @@ impl Device {
         match req {
             Status => self.report(&m),
             CameraInfo => self.camera_info().await,
+            SensorInfo => self.sensor_info().await,
             Dismiss { task } => {
                 let _guard = event_lock(&m)?;
                 let mut events = ledger(&m)?;
@@ -1009,6 +1038,12 @@ mod tests {
     }
     #[test]
     fn inputs() {
+        assert_eq!(intent(":sensores"), Some("sensor_info"));
+        assert!(parse_sensor_info("{}").is_err());
+        assert!(parse_sensor_info(r#"{"sensors":[42]}"#).is_err());
+        let sensors = parse_sensor_info(r#"{"sensors":["Accelerometer","Accelerometer"]}"#).unwrap();
+        assert_eq!(sensors["sensors"], json!(["Accelerometer"]));
+        assert_eq!(sensors["sampling_enabled"], false);
         assert_eq!(intent(":camaras"), Some("camera_info"));
         assert!(parse_camera_info("{}").is_err());
         assert!(parse_camera_info(r#"[{}]"#).is_err());
