@@ -1041,7 +1041,8 @@ mod tests {
         assert_eq!(intent(":sensores"), Some("sensor_info"));
         assert!(parse_sensor_info("{}").is_err());
         assert!(parse_sensor_info(r#"{"sensors":[42]}"#).is_err());
-        let sensors = parse_sensor_info(r#"{"sensors":["Accelerometer","Accelerometer"]}"#).unwrap();
+        let sensors =
+            parse_sensor_info(r#"{"sensors":["Accelerometer","Accelerometer"]}"#).unwrap();
         assert_eq!(sensors["sensors"], json!(["Accelerometer"]));
         assert_eq!(sensors["sampling_enabled"], false);
         assert_eq!(intent(":camaras"), Some("camera_info"));
