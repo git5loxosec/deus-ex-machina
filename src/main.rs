@@ -9,6 +9,7 @@ mod component;
 mod config;
 mod continuity;
 mod conversation;
+mod daemon;
 mod defense;
 mod dialogue;
 mod intent;
@@ -68,6 +69,12 @@ struct Args {
     /// Sirve Studio sin abrir el intérprete.
     #[arg(long, conflicts_with = "query")]
     serve: bool,
+    /// Servidor local supervisado, sin intérprete.
+    #[arg(long,conflicts_with_all=["query","serve","open","no_web","reset_ui","daemon_status"])]
+    daemon: bool,
+    /// Consulta el estado de Daemon sin iniciarlo.
+    #[arg(long,conflicts_with_all=["query","serve","open","no_web","reset_ui","daemon"])]
+    daemon_status: bool,
     /// Abre el enlace de sesión en el navegador de Android.
     #[arg(long, conflicts_with = "query")]
     open: bool,
@@ -539,6 +546,10 @@ async fn main() -> Result<()> {
         libc::umask(0o077);
     }
     let args = Args::parse();
+    if args.daemon_status {
+        println!("{}", daemon::status(&config::workspace().join("projects"))?);
+        return Ok(());
+    }
     let mut conf = Config::load()?;
     if let Some(profile) = args.profile {
         conf.agent.active_profile = profile;
@@ -563,6 +574,11 @@ async fn main() -> Result<()> {
         conf.agent.active_profile,
         app.store.dir(&id)?.display()
     );
+    let mut lease = if args.daemon {
+        Some(daemon::Lease::acquire(&app.store.root)?)
+    } else {
+        None
+    };
     android::Device::monitor(&app);
     if !args.no_web {
         let link = web_server::start(
@@ -572,8 +588,14 @@ async fn main() -> Result<()> {
             &id,
         )
         .await?;
+        if let Some(lease) = lease.as_mut() {
+            let port = reqwest::Url::parse(&link)?
+                .port()
+                .context("Puerto local no disponible")?;
+            lease.running(port)?;
+        }
         println!("Studio local · enlace privado de esta sesión\n{link}");
-        if !args.serve {
+        if !args.serve && !args.daemon {
             println!(
                 "Usa este enlace nuevo. Para verificar la versión, abre Ajustes o escribe :status."
             );
@@ -588,6 +610,18 @@ async fn main() -> Result<()> {
                 Err(e) => eprintln!("Abre el enlace manualmente. {e}"),
             }
         }
+    }
+    if let Some(mut lease) = lease {
+        daemon::shutdown_signal().await?;
+        app.shutdown();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while app.active_tasks() != 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        lease.finish()?;
+        return Ok(());
     }
     if args.serve {
         tokio::signal::ctrl_c().await?;

@@ -9,7 +9,10 @@ use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, RwLock,
+    },
     time::Instant,
 };
 use tokio::{sync::Notify, task::JoinHandle};
@@ -25,6 +28,7 @@ pub struct Presence {
     pub profile: String,
     start: Instant,
     tasks: Mutex<HashMap<String, Arc<Notify>>>,
+    shutting_down: AtomicBool,
 }
 pub enum Request {
     Query(String),
@@ -74,6 +78,7 @@ impl Presence {
             profile: c.agent.active_profile.clone(),
             start: Instant::now(),
             tasks: Mutex::default(),
+            shutting_down: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&instance);
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
@@ -115,8 +120,18 @@ impl Presence {
         self.stop_managed();
         result
     }
+    pub(crate) fn shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::Acquire)
+    }
+    pub(crate) fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::Release);
+        self.stop_managed();
+    }
+    pub(crate) fn active_tasks(&self) -> usize {
+        self.tasks.lock().unwrap().len()
+    }
     pub fn info(&self) -> Value {
-        json!({"studio_legacy":crate::source::legacy_studio(&self.store.root.join(projects::STUDIO)),"version":env!("CARGO_PKG_VERSION"),"uptime":self.start.elapsed().as_secs(),"rss_kb":rss(),"tasks":self.tasks.lock().unwrap().len(),"profile":self.profile,"mode":*self.mode.read().unwrap(),"providers":self.router.read().unwrap().names()})
+        json!({"studio_legacy":crate::source::legacy_studio(&self.store.root.join(projects::STUDIO)),"version":env!("CARGO_PKG_VERSION"),"uptime":self.start.elapsed().as_secs(),"rss_kb":rss(),"tasks":self.active_tasks(),"profile":self.profile,"mode":*self.mode.read().unwrap(),"providers":self.router.read().unwrap().names()})
     }
     pub fn mem(&self, id: &str) -> Result<Memory> {
         self.store.meta(id)?;
@@ -143,6 +158,16 @@ impl Presence {
         input: Request,
         client: &str,
     ) -> Result<JoinHandle<Result<Run>>> {
+        let (_, task) = self.start_tracked(id, input, client).await?;
+        Ok(task)
+    }
+    pub async fn start_tracked(
+        self: &Arc<Self>,
+        id: &str,
+        input: Request,
+        client: &str,
+    ) -> Result<(String, JoinHandle<Result<Run>>)> {
+        ensure!(!self.shutting_down(), "Daemon está cerrando");
         let defense = crate::defense::inspect(&self.store.root)?;
         defense.allow()?;
         let memory = self.mem(id)?;
@@ -262,7 +287,8 @@ impl Presence {
                     );
                     memory.save(&mut run, None)?;
                     self.android.wake.notify_one();
-                    return Ok(tokio::spawn(async move { Ok(run) }));
+                    let run_id = run.id.clone();
+                    return Ok((run_id, tokio::spawn(async move { Ok(run) })));
                 }
                 let proposal: Proposal = serde_json::from_str(&data)?;
                 ensure!(run.accompany.is_empty(),"Este cambio combina código y apariencia. Usa Probar y activar para revisar el conjunto.");
@@ -289,11 +315,13 @@ impl Presence {
         if run.reaction.is_some() && run.status == "done" {
             // Guardar un turno ya resuelto una sola vez. No se construye un plan ni se invoca al modelo.
             memory.save(&mut run, None)?;
-            return Ok(tokio::spawn(async move { Ok(run) }));
+            let run_id = run.id.clone();
+            return Ok((run_id, tokio::spawn(async move { Ok(run) })));
         }
         let stop = Arc::new(Notify::new());
         {
             let mut tasks = self.tasks.lock().unwrap();
+            ensure!(!self.shutting_down(), "Daemon está cerrando");
             ensure!(
                 tasks.len() < 3,
                 "Hay tres tareas activas. Espera a que termine una."
@@ -302,6 +330,7 @@ impl Presence {
             memory.save(&mut run, None)?;
             tasks.insert(id.into(), stop.clone());
         }
+        let run_id = run.id.clone();
         let job = Job {
             _guard: guard,
             memory,
@@ -311,11 +340,14 @@ impl Presence {
         };
         let app = self.clone();
         let key = id.to_string();
-        Ok(tokio::spawn(async move {
-            let result = app.work(&key, job, stop).await;
-            app.tasks.lock().unwrap().remove(&key);
-            result
-        }))
+        Ok((
+            run_id,
+            tokio::spawn(async move {
+                let result = app.work(&key, job, stop).await;
+                app.tasks.lock().unwrap().remove(&key);
+                result
+            }),
+        ))
     }
     async fn work(&self, id: &str, mut job: Job, stop: Arc<Notify>) -> Result<Run> {
         let start = Instant::now();

@@ -112,6 +112,13 @@ async fn gate(State(w): State<Web>, r: HttpRequest<Body>, next: Next) -> Respons
         )
             .into_response();
     }
+    if w.app.shutting_down() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"ok":false,"error":"Daemon está cerrando"})),
+        )
+            .into_response();
+    }
     let mut result = next.run(r).await;
     result
         .headers_mut()
@@ -142,6 +149,12 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
     };
     let api = Router::new()
         .route("/info", get(info))
+        .route("/gateway/v1/status", get(gateway_status))
+        .route(
+            "/gateway/v1/projects/:id/query",
+            post(gateway_query).layer(DefaultBodyLimit::max(32768)),
+        )
+        .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
         .route("/defense/pause", post(pause))
         .route("/live", get(live_state).post(live_change))
         .route("/live/report", post(live_report))
@@ -253,6 +266,49 @@ async fn info(State(w): State<Web>) -> Reply {
     info["safe_ui"] = json!(w.safe);
     ok(info)
 }
+async fn gateway_status(State(w): State<Web>) -> Reply {
+    ok(json!({
+        "version":1,
+        "local":true,
+        "daemon":crate::daemon::status(&w.app.store.root)?,
+        "active_tasks":w.app.active_tasks(),
+        "approvals":"studio-or-terminal"
+    }))
+}
+
+async fn gateway_query(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<Chat>,
+) -> std::result::Result<(StatusCode, Json<Value>), Error> {
+    w.trusted_ui()?;
+    let (run, job) = w
+        .app
+        .start_tracked(&id, Request::Query(b.query), &b.client)
+        .await?;
+    drop(job);
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({"version":1,"project":id,"run":run})),
+    ))
+}
+
+async fn gateway_run(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {
+    if !projects::valid_id(&run) {
+        return Err(Error(anyhow::anyhow!("ID de trabajo no válido")));
+    }
+    let r = w.app.mem(&id)?.get_run(&run)?;
+    ok(json!({
+        "version":1,
+        "project":id,
+        "run":r.id,
+        "status":r.status,
+        "reply":clean(&r.reply),
+        "requires_approval":r.status == "pending",
+        "elapsed_ms":r.elapsed_ms
+    }))
+}
+
 #[derive(Deserialize)]
 struct Mode {
     mode: String,

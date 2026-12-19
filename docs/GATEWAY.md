@@ -1,0 +1,40 @@
+# Gateway y Daemon (experimental)
+
+Gateway reutiliza el servidor local, proyectos, memoria, planificación y
+verificación de DEM. No instala servicios del sistema ni abre interfaces
+de red externas.
+
+- `dem --daemon -w 8091`: ejecuta en primer plano bajo un supervisor, como
+  tmux o un servicio de usuario. Conserva el enlace privado de la sesión
+  fuera de registros públicos.
+- `dem --daemon-status`: consulta el estado JSON sin iniciar otro servicio.
+- Ctrl+C o SIGTERM: rechaza nuevas peticiones, solicita detener los trabajos
+  y espera hasta cinco segundos antes de guardar el cierre.
+- Un cierre inesperado queda identificado como `interrupted`. Solo puede
+  existir un Daemon por workspace. No se repiten trabajos automáticamente.
+
+La supervivencia al cierre de Termux, ahorro de batería o reinicio depende
+del supervisor y las restricciones de Android. No se garantiza que el
+proceso permanezca activo al cerrar la aplicación.
+
+## API local
+
+Base: `http://127.0.0.1:<puerto>/api/gateway/v1`. Utiliza la clave del
+enlace privado como cabecera `Authorization: Bearer …`. Se comprueban
+Host, Origin y autorización, y se respeta la autoridad de defensa.
+
+| Método | Ruta | Resultado |
+|---|---|---|
+| GET | /status | Versión, estado de Daemon y tareas activas |
+| POST | /projects/:id/query | HTTP 202 e identificador persistente |
+| GET | /projects/:id/runs/:run | Estado, respuesta y necesidad de aprobación |
+
+Cuerpo de la consulta: `{"query":"…"}`. HTTP 202 confirma recepción, no
+ejecución ni éxito. Consulta el identificador devuelto hasta que termine.
+
+Gateway no introduce endpoints de aprobación ni invocación directa
+de comandos. Conserva las aprobaciones existentes en Studio o la terminal,
+el aislamiento por proyecto y el límite de trabajos activos. No devuelve
+tickets de aprobación. El modo de contención inhabilita la API.
+
+Esta interfaz sigue en revisión experimental; no es un servicio público.

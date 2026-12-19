@@ -176,6 +176,7 @@ El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir
 
 - [Manual de usuario](docs/GUIA.md): instalación, modelos, Studio y actualización.
 - [Arquitectura](docs/ARQUITECTURA.md): motor de tareas, memoria y ciclo de activación de módulos.
+- [Gateway y Daemon (experimental)](docs/GATEWAY.md): API local versionada y ciclo de vida supervisado.
 - [Auditoría funcional](docs/AUDITORIA.md) · correcciones, resultados y pruebas pendientes en Android.
 - [Verificación](VERIFICACION.md) · pruebas reproducibles del núcleo, del navegador y de instalación.
 - [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia MIT](LICENSE).

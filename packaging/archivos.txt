@@ -19,6 +19,7 @@ docs/ARQUITECTURA.md
 docs/AUDITORIA.md
 docs/DOT.md
 docs/ESTUDIO.md
+docs/GATEWAY.md
 docs/GUIA.md
 docs/IDIOMA-LICENSE.txt
 docs/PLAN-ANDROID.md
@@ -64,6 +65,7 @@ src/conceptos.txt
 src/config.rs
 src/continuity.rs
 src/conversation.rs
+src/daemon.rs
 src/defense.rs
 src/dialogue.rs
 src/dot.sha256
@@ -153,6 +155,7 @@ tests/conversation.py
 tests/defense.py
 tests/dialogue.py
 tests/flow.py
+tests/gateway.py
 tests/improve.py
 tests/interpret.py
 tests/interpretacion.py
