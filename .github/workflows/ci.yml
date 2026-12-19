@@ -88,11 +88,9 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           python3 "dist/DEM-v$version-Pruebas.zip" --dem "$DEM_TEST_BIN" --salida dist
 
-      - name: Preparar la CLI para comprobar la actualización en un entorno aislado
-        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
+      - name: Preparar una única CLI para las pruebas dependientes
         run: strip -o "$RUNNER_TEMP/dem" target/debug/deus-ex-machina
       - name: Conservar la CLI de prueba durante un día
-        if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
         uses: actions/upload-artifact@v4
         with:
           name: DEM-CLI-prueba
@@ -113,8 +111,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo build --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-CLI-prueba
+          path: ci-bin
+      - run: chmod 755 ci-bin/dem
       - run: sudo apt-get install -y poppler-utils
       - name: Preparar navegador
         run: |
@@ -123,6 +124,8 @@ jobs:
           "$RUNNER_TEMP/pw/bin/python" -m pip install -r qa/requirements.txt
           "$RUNNER_TEMP/pw/bin/playwright" install --with-deps ${{ matrix.motor }}
       - run: bash scripts/navegadores.sh ${{ matrix.motor }}
+        env:
+          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
 
   interpretacion:
     name: Significado, continuidad e intención
@@ -145,6 +148,39 @@ jobs:
       - run: |
           chmod 755 bin/dem
           DEM_TEST_BIN="$PWD/bin/dem" python3 tests/interpretacion.py
+
+  # Validación dirigida sin empaquetado: usa [arm64] en el commit o ejecuta
+  # manualmente el nivel integration en la rama de desarrollo autorizada.
+  android-direct:
+    name: Android ARM64 · compilación y ejecución sin ZIP
+    needs: [core, idioma]
+    if: github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[arm64]')) || (github.event_name == 'workflow_dispatch' && inputs.level == 'integration'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-idioma
+          path: bin/android-arm64
+      - name: Compilar el binario nativo de Android
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+          fi
+          bash scripts/build-android.sh
+      - name: Ejecutar el binario con bibliotecas Android reales
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
+          bash scripts/probar_arm64.sh --build-tree "$PWD"
 
   android:
     name: Android ARM64

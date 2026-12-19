@@ -1,13 +1,38 @@
 #!/usr/bin/env bash
-# Ejecuta el ELF del ZIP con QEMU en modo usuario y las bibliotecas de Android.
+# Ejecuta el ELF del ZIP o del árbol de compilación con QEMU y bibliotecas Android.
 # Aísla los proyectos y el directorio de configuración de todas las pruebas.
 set -euo pipefail
 : "${ANDROID_HOME:?Hace falta el SDK de Android}"
-archive=$(realpath "$1")
+if [[ $# == 2 && "$1" == --build-tree ]]; then
+    tree=$(realpath "$2")
+    archive=
+elif [[ $# == 1 && "$1" != --build-tree ]]; then
+    archive=$(realpath "$1")
+    tree=
+else
+    echo 'Uso: probar_arm64.sh archivo.zip | --build-tree directorio' >&2
+    exit 2
+fi
 area=$(mktemp -d)
 trap 'rm -rf -- "$area"' EXIT
 runtime="$area/runtime"
 mkdir -p "$runtime/system/bin" "$runtime/system/lib64" "$area/home"
+if [[ -n "$tree" ]]; then
+    source_bin="$tree/bin/android-arm64"
+    (cd "$source_bin" && sha256sum -c --quiet SHA256SUMS)
+    mkdir -p "$area/pkg/bin/android-arm64"
+    install -m 0755 "$source_bin/dem" "$area/pkg/bin/android-arm64/dem"
+    install -m 0644 "$source_bin/dem-idioma.dmv" "$area/pkg/bin/android-arm64/dem-idioma.dmv"
+    suite="$tree"
+    comprobar="$tree/packaging/comprobar.sh"
+else
+    unzip -q "$archive" -d "$area/pkg"
+    (cd "$area/pkg" && sha256sum -c --quiet SHA256SUMS.txt)
+    suite="$area/pkg"
+    comprobar="$suite/comprobar.sh"
+fi
+app="$area/pkg/bin/android-arm64/dem"
+test -x "$app"
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 "$sdk" --install "system-images;android-24;default;arm64-v8a" >/dev/null
 img="$ANDROID_HOME/system-images/android-24/default/arm64-v8a/system.img"
@@ -25,9 +50,6 @@ for path in bin/linker64 lib64/libc.so lib64/libdl.so lib64/libm.so; do
     test -s "$dest"
 done
 chmod +x "$runtime/system/bin/linker64"
-unzip -q "$archive" -d "$area/pkg"
-(cd "$area/pkg" && sha256sum -c --quiet SHA256SUMS.txt)
-app="$area/pkg/bin/android-arm64/dem"
 cd "$area/home"
 export HOME="$PWD" XDG_CONFIG_HOME="$PWD/cfg" DEM_WORKSPACE="$PWD/work" TMPDIR="$PWD"
 run_dem() {
@@ -58,7 +80,7 @@ export TMPDIR="$HOME"
 exec qemu-aarch64 -L "$base/runtime" -E LD_LIBRARY_PATH="$base/runtime/system/lib64" "$base/pkg/bin/android-arm64/dem" "$@"
 WRAPPER
 chmod +x "$area/arm64"
-DEM_TEST_BIN="$area/arm64" python3 -Bu "$area/pkg/tests/interpretacion.py"
+DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/interpretacion.py"
 mkdir -p "$area/prueba-bin"
 ln -s "$area/arm64" "$area/prueba-bin/dem"
-DEM_BIN_DIR="$area/prueba-bin" bash "$area/pkg/comprobar.sh"
+DEM_BIN_DIR="$area/prueba-bin" bash "$comprobar"
