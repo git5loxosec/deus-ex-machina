@@ -1319,17 +1319,22 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 }
                 _ => bail!("Operación inválida"),
             }
-            r.reply = t.describe(&db)?;
-            let next = if op == "done" && item_was_pending && t.stage == Hecha {
+            let next = if matches!(op, "done" | "check") && item_was_pending && t.stage == Hecha {
                 t.next_occurrence(now())
             } else {
                 None
             };
             b.changed(id);
-            if let Some(next) = next {
+            let next_id = if let Some(next) = next {
                 let next_id = b.add(next)?;
                 // Only the successor owns the recurrence, even if the old item is reopened.
                 b.items[id as usize - 1].repeat_seconds = None;
+                Some(next_id)
+            } else {
+                None
+            };
+            r.reply = b.get(id)?.describe(&db)?;
+            if let Some(next_id) = next_id {
                 r.reply.push_str(&format!(
                     "\nPróximo aviso · {}",
                     b.get(next_id)?.describe(&db)?

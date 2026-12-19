@@ -1,6 +1,7 @@
 """Agenda de DEM. Flujo táctil, entregables, recuperación y proveedor local simulado."""
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,25 @@ def test(browser, engine):
             q('.agendaCurrent').tap()
             expect(q('.agendaHead')).to_contain_text('1 de 4')
             expect(q('.agendaCard[data-step="3"]')).to_contain_text('Primero completa')
+            # Verification is a completion path too; recurrence survives it exactly once.
+            q('#close').tap()
+            send(':aviso Revisar recurrencia | mañana | diario => nota.txt :: Contenido diferente')
+            send(':verifica 5')
+            expect(q('.run').last).to_contain_text('Próximo aviso · #6')
+            send(':reabrir 5')
+            send(':hecha 5')
+            expect(q('.run').last).not_to_contain_text('Próximo aviso')
+            # Removing the deadline also removes recurrence and survives a reload.
+            send(':vence 6 quitar')
+            p.reload()
+            send(':hecha 6')
+            expect(q('.run').last).not_to_contain_text('Próximo aviso')
+            with sqlite3.connect(out.parent / '.presence/memory.db') as db:
+                items = json.loads(db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()[0])['items']
+            assert len(items) == 6, items
+            assert items[4]['stage'] == items[5]['stage'] == 'hecha', items
+            assert items[4].get('repeat_seconds') is None, items
+            assert items[5].get('repeat_seconds') is None and items[5]['due'] is None, items
             assert not errors,errors
             print('Agenda OK ·',engine)
         finally:
