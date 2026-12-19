@@ -123,19 +123,28 @@ def web(engine, pw):
             q("#close").tap()
 
             # Introducir otro borrador entre el envío y la confirmación de la nota.
-            def deliver(route):
-                result = route.fetch()
-                q("#prompt").fill("Mi siguiente borrador")
-                route.fulfill(response=result)
-            page.route("**/principal/memory", deliver, times=1)
+            def edit_during_save(selector, value):
+                # Interceptar la respuesta en el propio documento evita invocar
+                # operaciones Playwright anidadas mientras una ruta está bloqueada.
+                page.evaluate("""([selector, value]) => {
+                    const fetchOriginal = window.fetch;
+                    window.fetch = async function(input, init) {
+                        const response = await fetchOriginal.apply(this, arguments);
+                        if (String(input).endsWith('/principal/memory') && init?.method === 'POST') {
+                            window.fetch = fetchOriginal;
+                            const field = document.querySelector(selector);
+                            field.value = value;
+                            field.dispatchEvent(new Event('input', {bubbles: true}));
+                        }
+                        return response;
+                    };
+                }""", [selector, value])
+
+            edit_during_save("#prompt", "Mi siguiente borrador")
             submit(":remember Conservar esta nota")
             expect(q("#memory")).to_be_visible()
             expect(q("#pins")).to_contain_text("Conservar esta nota")
-            def deliver_note(route):
-                result = route.fetch()
-                q("#pin").fill("Mi próxima nota")
-                route.fulfill(response=result)
-            page.route("**/principal/memory", deliver_note, times=1)
+            edit_during_save("#pin", "Mi próxima nota")
             q("#pin").fill("Nota desde el formulario")
             q("#pinForm button").tap()
             expect(q("#pins")).to_contain_text("Nota desde el formulario")

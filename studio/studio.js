@@ -51,11 +51,15 @@ if(!demo && location.hash)history.replaceState(null,'',location.pathname);
 let info={},proj={},runs=[],pins=[],page='presence',previewKey='',attachment='',focusElement=null;
 let active=false,pending=false,sending=false,connecting=false,generation=0,pollId,signature='',inspect=false,loadedFiles=[],versions=[],currentFile='',currentVersion='',revision='',saved='',dirty=false;
 const P=path=>'/api/projects/'+id+path;
-async function api(path,body,method,signal){
+async function api(path,body,method,signal,keepalive=false){
   if(demo)throw Error('Esta es una vista previa del diseño.');
   let response;
   try{
-    response=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:body instanceof Blob?body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal});
+    const payload=body instanceof Blob?body:body===undefined?undefined:JSON.stringify(body);
+    const options={method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:payload,cache:'no-store',redirect:'error',signal};
+    // Los informes pequeños pueden finalizar durante una recarga sin abortar la conexión.
+    if(keepalive&&typeof payload==='string'&&new TextEncoder().encode(payload).byteLength<=60000)options.keepalive=true;
+    response=await fetch(path,options);
   }catch{throw Error('Sin conexión. Revisa que DEM siga abierto en Termux.')}
   if(response.status===423){location.replace('/');throw Error('Sesión suspendida.')}
   if(response.status===401){show('pair');set('reason','La sesión cambió. Usa el nuevo enlace de Termux.');clearTimeout(pollId);throw Error('Conecta la sesión actual.')}
