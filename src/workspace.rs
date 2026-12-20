@@ -712,3 +712,294 @@ mod tests {
         Ok(())
     }
 }
+
+/// Private manual Workspace archives. No provider, tool, or sharing credentials are included.
+pub mod archive {
+    use super::{schema, set_context, validate};
+    use crate::{
+        memory::Memory,
+        projects::{atomic, bytes, random_id, real_dir, valid_id},
+    };
+    use anyhow::{ensure, Context, Result};
+    use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+    use serde::{Deserialize, Serialize};
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        path::PathBuf,
+    };
+
+    const MAX_ARCHIVE: usize = 16 * 1024 * 1024;
+    const MAX_ROWS: usize = 10_000;
+    type PageRow = (i64, String, String, i64);
+    type HistoryRow = (i64, i64, String, String);
+    type BlockRow = (i64, i64, i64, String, String);
+    type LinkRow = (i64, i64, String);
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Snapshot {
+        version: u8,
+        project: String,
+        pages: Vec<PageRow>,
+        history: Vec<HistoryRow>,
+        blocks: Vec<BlockRow>,
+        links: Vec<LinkRow>,
+        parents: Vec<(i64, i64)>,
+        focus: Option<i64>,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct File {
+        workspace: Snapshot,
+        sha256: String,
+    }
+
+    fn path(m: &Memory, key: &str) -> Result<PathBuf> {
+        ensure!(
+            key.len() == 16 && key.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Usa el identificador de 16 caracteres del respaldo Workspace."
+        );
+        let dir = m.dir.join(".presence");
+        real_dir(&dir)?;
+        Ok(dir.join(format!("workspace-{key}.json")))
+    }
+
+    fn select<T>(
+        db: &Connection,
+        sql: &str,
+        f: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        let mut stmt = db.prepare(sql)?;
+        let rows = stmt.query_map([], f)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn shape(db: &Connection) -> Result<(i64, i64)> {
+        Ok(db.query_row(
+            "SELECT sum(n),sum(size) FROM (
+              SELECT count(*) n,coalesce(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))),0) size FROM workspace_pages
+              UNION ALL SELECT count(*),coalesce(sum(length(CAST(title AS BLOB))+length(CAST(body AS BLOB))),0) FROM workspace_history
+              UNION ALL SELECT count(*),coalesce(sum(length(CAST(body AS BLOB))),0) FROM workspace_blocks
+              UNION ALL SELECT count(*),0 FROM workspace_links
+              UNION ALL SELECT count(*),0 FROM workspace_parents
+              UNION ALL SELECT count(*),0 FROM workspace_focus)",
+            [], |r| Ok((r.get(0)?,r.get(1)?)),
+        )?)
+    }
+
+    fn bounded(db: &Connection, project: &str) -> Result<Snapshot> {
+        ensure!(valid_id(project), "Proyecto inválido");
+        let (rows, size) = shape(db)?;
+        ensure!(
+            rows <= MAX_ROWS as i64 && size <= MAX_ARCHIVE as i64,
+            "Workspace demasiado grande para un solo respaldo"
+        );
+        Ok(Snapshot {
+            version: 1,
+            project: project.into(),
+            pages: select(
+                db,
+                "SELECT id,title,body,revision FROM workspace_pages ORDER BY id",
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?,
+            history: select(
+                db,
+                "SELECT page,revision,title,body FROM workspace_history ORDER BY page,revision",
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?,
+            blocks: select(
+                db,
+                "SELECT id,page,position,kind,body FROM workspace_blocks ORDER BY id",
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?,
+            links: select(
+                db,
+                "SELECT source,target,kind FROM workspace_links ORDER BY source,target,kind",
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?,
+            parents: select(
+                db,
+                "SELECT child,parent FROM workspace_parents ORDER BY child",
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?,
+            focus: db
+                .query_row("SELECT page FROM workspace_focus WHERE slot=1", [], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+        })
+    }
+
+    fn check(s: &Snapshot, project: &str) -> Result<()> {
+        ensure!(
+            s.version == 1 && s.project == project,
+            "Versión o proyecto incorrecto en el respaldo"
+        );
+        ensure!(
+            s.pages.len()
+                + s.history.len()
+                + s.blocks.len()
+                + s.links.len()
+                + s.parents.len()
+                + usize::from(s.focus.is_some())
+                <= MAX_ROWS,
+            "Demasiados registros de Workspace"
+        );
+        let mut known = BTreeMap::new();
+        for (id, title, body, revision) in &s.pages {
+            ensure!(
+                *id > 0
+                    && *id < i64::MAX
+                    && *revision > 0
+                    && *revision < i64::MAX
+                    && known.insert(*id, *revision).is_none(),
+                "Página inválida o repetida"
+            );
+            validate(title, body)?;
+        }
+        for (page, rev, title, body) in &s.history {
+            ensure!(
+                *rev > 0 && known.get(page).is_some_and(|max| rev < max),
+                "Revisión inválida"
+            );
+            validate(title, body)?;
+        }
+        for (id, page, pos, kind, body) in &s.blocks {
+            ensure!(
+                *id > 0
+                    && *id < i64::MAX
+                    && known.contains_key(page)
+                    && *pos > 0
+                    && *pos < i64::MAX
+                    && matches!(
+                        kind.as_str(),
+                        "text" | "heading" | "code" | "todo" | "quote"
+                    )
+                    && body.len() <= 65536,
+                "Bloque inválido"
+            );
+        }
+        for (from, to, kind) in &s.links {
+            ensure!(
+                from != to
+                    && known.contains_key(from)
+                    && known.contains_key(to)
+                    && matches!(kind.as_str(), "related" | "supports" | "contradicts"),
+                "Relación inválida"
+            );
+        }
+        let mut parents = BTreeMap::new();
+        for (child, parent) in &s.parents {
+            ensure!(
+                known.contains_key(child)
+                    && known.contains_key(parent)
+                    && parents.insert(*child, *parent).is_none(),
+                "Jerarquía inválida"
+            );
+        }
+        let mut visited = BTreeSet::new();
+        for start in parents.keys() {
+            let (mut path, mut current) = (BTreeSet::new(), *start);
+            while !visited.contains(&current) {
+                ensure!(path.insert(current), "Jerarquía circular");
+                let Some(next) = parents.get(&current) else {
+                    break;
+                };
+                current = *next;
+            }
+            visited.append(&mut path);
+        }
+        ensure!(
+            s.focus.is_none_or(|page| known.contains_key(&page)),
+            "Página enfocada inexistente"
+        );
+        Ok(())
+    }
+
+    fn digest(s: &Snapshot) -> Result<String> {
+        Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(s)?)))
+    }
+
+    pub fn backup(m: &Memory, project: &str) -> Result<(String, PathBuf)> {
+        let _guard = m.writable()?;
+        let mut db = m.db()?;
+        schema(&db)?;
+        let tx = db.transaction()?;
+        let snapshot = bounded(&tx, project)?;
+        check(&snapshot, project)?;
+        let sha256 = digest(&snapshot)?;
+        let data = serde_json::to_vec(&File {
+            workspace: snapshot,
+            sha256,
+        })?;
+        ensure!(
+            data.len() <= MAX_ARCHIVE,
+            "Respaldo de Workspace demasiado grande"
+        );
+        tx.commit()?;
+        let key = random_id(8)?;
+        let dest = path(m, &key)?;
+        ensure!(!dest.try_exists()?, "Ya existe ese respaldo");
+        atomic(&dest, &data)?;
+        Ok((key, dest))
+    }
+
+    pub fn restore(m: &Memory, project: &str, key: &str) -> Result<usize> {
+        let _guard = m.writable()?;
+        let data = bytes(&path(m, key)?, MAX_ARCHIVE)?;
+        let File {
+            workspace: s,
+            sha256,
+        } = serde_json::from_slice(&data).context("Respaldo de Workspace inválido")?;
+        ensure!(sha256 == digest(&s)?, "Respaldo incompleto o dañado");
+        check(&s, project)?;
+        let mut db = m.db()?;
+        schema(&db)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            shape(&tx)?.0 == 0,
+            "El Workspace de destino no está vacío. No se sobrescribió nada."
+        );
+        for (id, title, body, revision) in &s.pages {
+            tx.execute(
+                "INSERT INTO workspace_pages(id,title,body,revision) VALUES(?1,?2,?3,?4)",
+                params![id, title, body, revision],
+            )?;
+        }
+        for (page, revision, title, body) in s.history {
+            tx.execute(
+                "INSERT INTO workspace_history(page,revision,title,body) VALUES(?1,?2,?3,?4)",
+                params![page, revision, title, body],
+            )?;
+        }
+        for (id, page, position, kind, body) in s.blocks {
+            tx.execute(
+                "INSERT INTO workspace_blocks(id,page,position,kind,body) VALUES(?1,?2,?3,?4,?5)",
+                params![id, page, position, kind, body],
+            )?;
+        }
+        for (source, target, kind) in s.links {
+            tx.execute(
+                "INSERT INTO workspace_links(source,target,kind) VALUES(?1,?2,?3)",
+                params![source, target, kind],
+            )?;
+        }
+        for (child, parent) in s.parents {
+            tx.execute(
+                "INSERT INTO workspace_parents(child,parent) VALUES(?1,?2)",
+                params![child, parent],
+            )?;
+        }
+        if let Some(page) = s.focus {
+            tx.execute(
+                "INSERT INTO workspace_focus(slot,page) VALUES(1,?1)",
+                [page],
+            )?;
+        }
+        set_context(&tx, false)?;
+        tx.commit()?;
+        Ok(s.pages.len())
+    }
+}

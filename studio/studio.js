@@ -568,7 +568,7 @@ $('pinForm').onsubmit=async e=>{
     await sync(true);
   }finally{button.disabled=false}
 };
-$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, recordatorios, rutinas, notas, conversaciones, resultados, índice de libros, consultas de estudio, carpetas vinculadas, conexiones de plugins, registros de aplicación y el directorio guardado de este proyecto. Para volver a conectar tus cuentas tendrás que configurarlas de nuevo. Tus libros originales se conservarán. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
+$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, recordatorios, rutinas, notas, conversaciones, resultados, páginas de Workspace con bloques, revisiones y relaciones, índice de libros, consultas de estudio, carpetas vinculadas, conexiones de plugins, registros de aplicación y el directorio guardado de este proyecto. Para volver a conectar tus cuentas tendrás que configurarlas de nuevo. Tus libros originales se conservarán. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
   const g=generation,project=id;
   await api(P('/memory'),{op:'clear',confirm:'CONFIRMAR'});window.DemProgress?.forget(project);
   if(g!==generation)return;

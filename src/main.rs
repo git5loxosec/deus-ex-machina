@@ -321,6 +321,15 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
         }
+        ":respaldo-workspace" => {
+            ensure!(arg.is_empty(), "Usa :respaldo-workspace sin argumentos");
+            let (key, file) = workspace::archive::backup(&m, id)?;
+            println!("Respaldo Workspace {key} · {}\nEl contenido no está cifrado. Conserva el archivo en privado.", file.display());
+        }
+        ":restaurar-workspace" => {
+            let count = workspace::archive::restore(&m, id, arg.trim())?;
+            println!("Páginas de Workspace recuperadas · {count}");
+        }
         ":pagina-historial" => {
             let mut args = arg.split_whitespace();
             let page: i64 = args.next().context("Falta ID")?.parse()?;

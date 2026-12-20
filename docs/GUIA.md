@@ -305,6 +305,7 @@ En una petición abierta, la calidad de la interpretación sigue dependiendo del
 | `:projects`, `:new nombre`, `:use id` | Crear o cambiar de proyecto. |
 | `:contexto`, `:recordar tema` | Resumir el proyecto o recuperar referencias por tema sin llamar al proveedor. |
 | `:respaldo-memoria`, `:restaurar-memoria ID` | Crear una copia local o leerla desde el intérprete en un espacio vacío. |
+| `:respaldo-workspace`, `:restaurar-workspace ID` | Copia local de páginas, bloques, revisiones y relaciones. Solo restaura en un Workspace vacío del mismo ID de proyecto. |
 | `:remember texto`, `:memory`, `:find tema`, `:forget N` | Fijar, consultar, buscar o retirar notas. |
 | `:mapa tema`, `:files`, `:read ruta`, `:search texto` | Explorar el proyecto sin enviar órdenes a Bash. |
 | `:objetivos`, `:responder ID texto`, `:continue ID` | Recuperar o aclarar una tarea interrumpida. |
@@ -322,6 +323,8 @@ En la web abre **Memoria → Misiones** para consultar objetivos o rutinas. Los 
 3. Coloca el archivo con su nombre original en la carpeta `.presence` del proyecto de destino. En el ejemplo sería `$HOME/dem-recuperado/projects/principal/.presence/`. En el intérprete, ejecuta `:restaurar-memoria ID` con los 16 caracteres que imprimió DEM. Comprueba `:contexto` y `:recordar tema`.
 
 La copia incluye texto del chat, notas, decisiones y relaciones entre preguntas y respuestas. Excluye archivos del proyecto, diseño global, rutinas, salidas de terminal y autorizaciones. La restauración comprueba el identificador del proyecto, el recuento y la suma SHA-256. Si falla, se revierte la operación. Solo restaura copias propias de confianza. Al vaciar la memoria se conservan las copias manuales hasta que las elimines por separado.
+
+El respaldo de memoria no incluye Workspace. Para guardar sus páginas, bloques, revisiones, jerarquía y relaciones usa `:respaldo-workspace`. La copia se guarda como `workspace-ID.json` dentro de `.presence`. Colócala en esa misma carpeta de un Workspace vacío del mismo proyecto y ejecuta `:restaurar-workspace ID`. La copia es privada y no está cifrada. No transfiere cuentas ni el permiso de compartir fragmentos con un modelo. La restauración no fusiona ni sobreescribe documentos existentes.
 
 ## Límites y pruebas
 

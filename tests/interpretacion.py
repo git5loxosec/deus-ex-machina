@@ -1,7 +1,9 @@
 """Regresión de interpretación en procesos independientes. Solo loopback y datos sintéticos."""
+import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -87,6 +89,75 @@ def storage_space():
             assert abs(int(measured[1]) - expected.f_bavail * expected.f_frsize) < 32 * 1024 ** 2, result
             assert result["rounds"] == 0 and not result["steps"] and not result["ticket"], result
         print("OK · almacenamiento local verificado con statvfs, sin modelo ni comandos", flush=True)
+
+
+def workspace_backup():
+    with tempfile.TemporaryDirectory() as folder:
+        source, dest, broken = [Path(folder) / name for name in ("src", "restored", "broken")]
+        for root in (source, dest, broken):
+            root.mkdir()
+
+        def cli(root, prompt, ok=True):
+            res = subprocess.run([BIN, "-q", prompt], env=settings(str(root)), cwd=root,
+                                 text=True, capture_output=True, timeout=18)
+            assert (res.returncode == 0) == ok, (prompt, res.stdout, res.stderr)
+            return res.stdout + res.stderr
+
+        def memory(root):
+            return root / "work/projects/principal/.presence"
+
+        def read_workspace(root):
+            slots = dict(workspace_pages="id,title,body,revision", workspace_history="page,revision,title,body",
+                         workspace_blocks="id,page,position,kind,body", workspace_links="source,target,kind",
+                         workspace_parents="child,parent", workspace_focus="slot,page")
+            with sqlite3.connect(memory(root) / "memory.db") as db:
+                return {table: db.execute(f"SELECT {cols} FROM {table} ORDER BY 1,2").fetchall()
+                        for table, cols in slots.items()}
+
+        for task in ("Crea una página Atlas | versión inicial del índice",
+                     "Crea una página Faro | contenido del faro",
+                     "Edita la página 1 | atlasfinal marcadorrestaurado",
+                     "Mueve la página 2 a 1",
+                     "Añade bloque a 1 | heading | ejemplo con acentos",
+                     ":pagina-vincular 1 2 supports",
+                     ":pagina-contexto si",
+                     ":remember nota fuera del workspace"):
+            cli(source, task)
+        expected = read_workspace(source)
+        assert all(expected[t] for t in expected if t != "workspace_focus"), expected
+        receipt = cli(source, ":respaldo-workspace")
+        key = re.search(r"Respaldo Workspace ([0-9a-f]{16})", receipt)[1]
+        archive = memory(source) / f"workspace-{key}.json"
+        assert archive.stat().st_mode & 0o077 == 0
+        assert b"nota fuera del workspace" not in archive.read_bytes()
+
+        # Restore into a separate, empty Workspace with the same project identity.
+        cli(dest, ":status")
+        (memory(dest) / archive.name).write_bytes(archive.read_bytes())
+        assert "recuperadas · 2" in cli(dest, ":restaurar-workspace " + key)
+        assert read_workspace(dest) == expected
+        assert "modelo: no" in cli(dest, ":pagina-contexto")
+        assert "atlasfinal" in cli(dest, "Lee la página 1")
+        assert "Atlas" in cli(dest, "Busca en mis documentos marcadorrestaurado")
+        assert "no está vacío" in cli(dest, ":restaurar-workspace " + key, ok=False)
+        assert read_workspace(dest) == expected
+
+        cli(broken, ":status")
+        payload = json.loads(archive.read_bytes())
+        payload["workspace"]["blocks"].append(payload["workspace"]["blocks"][0])
+        path = memory(broken) / archive.name
+        path.write_text(json.dumps(payload))
+        assert "dañado" in cli(broken, ":restaurar-workspace " + key, ok=False)
+        # A correctly checksummed duplicate block triggers SQL after page inserts.
+        stable = json.dumps(payload["workspace"], ensure_ascii=False, separators=(",", ":")).encode()
+        payload["sha256"] = hashlib.sha256(stable).hexdigest()
+        path.write_text(json.dumps(payload))
+        assert "UNIQUE" in cli(broken, ":restaurar-workspace " + key, ok=False)
+        assert not any(read_workspace(broken).values())
+        path.write_bytes(archive.read_bytes())
+        assert "recuperadas · 2" in cli(broken, ":restaurar-workspace " + key)
+        assert read_workspace(broken) == expected
+        print("OK · copia Workspace: páginas, revisiones, bloques, jerarquía, relaciones y rollback", flush=True)
 
 
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
@@ -424,6 +495,7 @@ if __name__ == "__main__":
     recall()
     recall_saved_facts()
     storage_space()
+    workspace_backup()
     vocabulary()
     phrases()
     provider()
