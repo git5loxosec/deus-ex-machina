@@ -277,15 +277,17 @@ fn replace_color(id: &str, q: &str) -> Option<Intent> {
     let n = n.trim().strip_prefix("ahora ").unwrap_or(n.trim());
     let n = n
         .strip_prefix("cambia ")
-        .or_else(|| n.strip_prefix("reemplaza "))?;
+        .or_else(|| n.strip_prefix("reemplaza "))
+        .or_else(|| n.strip_prefix("sustituye "))?;
     let n = n
         .strip_prefix("solamente ")
         .or_else(|| n.strip_prefix("solo "))
         .unwrap_or(n);
-    let (from, to) = n.split_once(" por ")?;
+    let (from, to) = n.split_once(" por ").or_else(|| n.split_once(" a "))?;
     let (to, keep) = to
         .split_once(" pero conserva ")
         .or_else(|| to.split_once(" y conserva "))
+        .or_else(|| to.split_once(" sin cambiar "))
         .map_or((to, None), |(a, b)| (a, Some(b)));
     let color = |s: &str| {
         let s = s
