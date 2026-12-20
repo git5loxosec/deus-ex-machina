@@ -441,7 +441,7 @@ async function submit(text,voiceActive=null){
     clearSent();
     return openStudy([':biblioteca',':estudiar'].includes(command.toLowerCase())?'':rest.join(' '),command.toLowerCase()===':explicar');
   }
-  const native={':android':'status',':bateria':'battery',':batería':'battery',':dictar':'dictate',':leer-agenda':'summary',':fondo-telefono':'wallpaper',':importar':'import',':exportar':'export'};
+  const native={':android':'status',':bateria':'battery',':batería':'battery',':camaras':'camera_info',':cámaras':'camera_info',':sensores':'sensor_info',':dictar':'dictate',':leer-agenda':'summary',':fondo-telefono':'wallpaper',':importar':'import',':exportar':'export'};
   if(text.trim().startsWith(':android ')){clearSent();return DemAndroid.open('settings')}
   if(Object.hasOwn(native,text.trim())){clearSent();return DemAndroid.open(native[text.trim()])}
   if(text.trim()===':agenda')return Agenda.navigate({kind:'projects'});

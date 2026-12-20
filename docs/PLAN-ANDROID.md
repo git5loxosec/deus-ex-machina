@@ -183,3 +183,5 @@ Desde el repositorio, `python3 -B scripts/probar_plan_android.py ./target/debug/
 
 
 **Ampliación de la rama de prueba.** El Daemon puede conciliar avisos sin una pestaña abierta, reintentar de forma segura una retirada interrumpida y consultar eventos locales aunque no haya entrega Android. Studio permite leer una respuesta terminada con la voz del navegador o el cliente nativo después de revisar el texto. El modo de voz ofrece acceso al panel de dictado si falta Web Speech. Las funciones de datos personales fuera del perfil base siguen sin ejecución habilitada. La comprobación física en Android sigue pendiente.
+
+Studio expone el inventario de cámaras y sensores mediante consulta explícita, sin captura ni muestreo. El diagnóstico registra respuestas válidas, errores y clientes ausentes sin guardar identificadores adicionales.

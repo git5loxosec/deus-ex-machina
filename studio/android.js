@@ -3,7 +3,7 @@
 window.DemAndroid=(()=>{
   let cleanup=()=>{},serial=0;
   const when=t=>new Date(t*1000).toLocaleString('es',{dateStyle:'short',timeStyle:'short'});
-  const names={'battery-status':'Batería','notification':'Avisos','notification-remove':'Retirada de avisos',
+  const names={'battery-status':'Batería','camera-info':'Cámaras','sensor':'Sensores','notification':'Avisos','notification-remove':'Retirada de avisos',
     'vibrate':'Vibración','speech-to-text':'Dictado','tts-speak':'Lectura','wallpaper':'Fondo del teléfono'};
   function release(){serial++;cleanup();cleanup=()=>{}}
   $('sheet').addEventListener('close',()=>{if(!$('sheet').open)release()});
@@ -41,6 +41,29 @@ window.DemAndroid=(()=>{
       if(op==='destination'){
         present('Elige el destino',el('p','El fondo del chat y el de inicio del teléfono son independientes.'),
           button('Foto del chat',()=>Universe.choose()),button('Inicio del teléfono',goTo('wallpaper')));return;
+      }
+      if(op==='camera_info'||op==='sensor_info'){
+        const camera=op==='camera_info';
+        const list=el('div'),client=camera?'camera-info':'sensor';
+        const read=button(camera?'Consultar cámaras':'Consultar sensores',async()=>{
+          status.textContent='Consultando capacidades…';
+          list.replaceChildren();
+          const result=await call(op);
+          if(!current())return;
+          const values=camera?result.cameras:result.sensors;
+          const total=values.length;
+          status.textContent=total+' '+(camera?'cámaras':'sensores')+' detectados';
+          for(const value of values.slice(0,32)){
+            const entry=el('p',camera?'Cámara '+value.id+' · '+({front:'frontal',back:'trasera',external:'externa',unknown:'sin orientación confirmada'}[value.facing]||'sin orientación confirmada'):value);
+            entry.style.overflowWrap='anywhere';list.append(entry);
+          }
+          if(total>32)list.append(el('p','Se muestran las primeras 32 capacidades.'));
+        });
+        read.disabled=!available(client);
+        status.textContent=available(client)?'Listo para consultar.':'Cliente de Termux:API ausente.';
+        present(camera?'Cámaras disponibles':'Sensores disponibles',caption,
+          el('p',camera?'Esta consulta no enciende la cámara ni captura fotos.':'Esta consulta enumera sensores; no inicia mediciones.'),status,list,read);
+        return;
       }
       if(op==='battery'){
         const display=el('div',undefined,'deviceReading'),meter=el('progress');meter.max=100;
@@ -239,7 +262,7 @@ window.DemAndroid=(()=>{
       }
       const detail=el('details',undefined,'deviceDetails');
       detail.append(el('summary','Diagnóstico de Termux:API'));
-      for(const [k,label] of Object.entries(names))detail.append(el('p',label+' · '+data.clients[k].state));
+      for(const [k,label] of Object.entries(names))detail.append(el('p',label+' · '+(data.clients[k]?.state||'sin comprobar')));
       if(data.wallpaper){
         const [stamp,result]=data.wallpaper.split(' · ');
         detail.append(el('p','Fondo del teléfono · '+when(Number(stamp))+' · '+result));
@@ -265,6 +288,8 @@ window.DemAndroid=(()=>{
       }
       present('Android y archivos',deck,
         item('live','Energía',data.waiting?'Hay tareas condicionadas':'Consultar batería y carga',goTo('battery')),
+        item('pick','Cámaras disponibles','Consultar inventario sin capturar',goTo('camera_info')),
+        item('live','Sensores disponibles','Consultar inventario sin muestrear',goTo('sensor_info')),
         item('check','Avisos de DOT',[opt.alerts?'Activos':'Desactivados',opt.watch?'Vigilando carga':''].filter(Boolean).join(' · '),goTo('settings')),
         ...latest,
         item('voice','Dictar en el chat','Preparar un borrador editable',goTo('dictate')),

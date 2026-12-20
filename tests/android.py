@@ -33,6 +33,12 @@ if name=='battery-status':
     raw=(p/'state').read_text()
     time.sleep(3 if raw=='timeout' else 0.08)
     print(raw)
+if name=='camera-info':
+    assert not args
+    print(json.dumps([{'id':'0','facing':'back','private_detail':'omitido'}]))
+if name=='sensor':
+    assert args==['-l']
+    print(json.dumps({'sensors':['Accelerometer','Light','Accelerometer']}))
 if name=='wallpaper':
     assert args[0]=='-f' and Path(args[1]).read_bytes().startswith(bytes([255,216,255]))
 if name=='speech-to-text':
@@ -42,7 +48,7 @@ if name=='speech-to-text':
 if name=='tts-speak':
     assert args[:2]==['-l','es'] and 'campo' not in args[-1]
 """
-CLIENTS = ('battery-status','notification','notification-remove','vibrate',
+CLIENTS = ('battery-status','camera-info','sensor','notification','notification-remove','vibrate',
            'speech-to-text','tts-speak','wallpaper')
 
 
@@ -97,6 +103,12 @@ def terminal(lab):
     assert not lab.log.stat().st_size
     lab.install()
     assert 'instalado sin comprobar' in run(':android')
+    cameras=run(':camaras')
+    assert 'capture_enabled' in cameras and 'private_detail' not in cameras
+    assert 'Accelerometer' in run(':sensores')
+    (lab.base/'deny-camera-info').touch()
+    assert 'denegado' in run(':camaras',False)
+    (lab.base/'deny-camera-info').unlink()
     for state,expected in [('', 'vacía'),('xxx','desconocido'),('timeout','agotado'),
                            ('{"error":"Permission denied"}','denegado')]:
         (lab.base/'state').write_text(state)
@@ -361,11 +373,25 @@ def studio(browser, lab, name):
             page.set_viewport_size({'width':w,'height':h})
             loc('#plus').tap()
             loc('#sheetBody .item').filter(has_text='Android y archivos').tap()
-            expect(loc('.deviceIntro')).to_contain_text('7 clientes')
+            expect(loc('.deviceIntro')).to_contain_text('9 clientes')
             fits()
             clear()
         assert not lab.log.stat().st_size
         page.set_viewport_size({'width':320,'height':590})
+        loc('#prompt').fill(':camaras')
+        loc('#send').tap()
+        expect(loc('#sheetTitle')).to_have_text('Cámaras disponibles')
+        assert not lab.calls('camera-info')
+        press('Consultar cámaras')
+        expect(loc('.devicePanel')).to_contain_text('Cámara 0 · trasera')
+        fits()
+        clear()
+        panel('sensor_info')
+        press('Consultar sensores')
+        expect(loc('.devicePanel')).to_contain_text('Accelerometer')
+        expect(loc('.deviceState')).to_have_text('2 sensores detectados')
+        fits()
+        clear()
         assert page.evaluate('''async()=> (await Promise.all(Array.from({length:6},
                ()=>api(P('/android'),{op:'battery'})))).every(x=>x.battery.percent===18)''')
         assert len(lab.calls('battery-status'))==1
