@@ -270,6 +270,11 @@ pub fn question(raw: &str) -> Option<&str> {
         "dime que dice mi biblioteca acerca de ",
         "encuentra en mi biblioteca la parte de ",
         "localiza en mis libros el pasaje sobre ",
+        "en mis libros busca el fragmento sobre ",
+        "en mis libros, busca el fragmento sobre ",
+        "busca en mis documentos de estudio ",
+        "localiza en mi biblioteca ",
+        "encuentra en mis apuntes de estudio ",
     ];
     if !s.contains(['\n', ';', '|', '`']) {
         if let Some(prefix) = consultation
@@ -636,16 +641,23 @@ pub fn review_local(db: &Connection) -> Result<()> {
 fn offline_topic(raw: &str) -> Option<String> {
     let n = normalize(raw);
     let n = n.trim();
-    let suffix = ["sin conexion", "sin internet", "sin consultar internet"]
-        .into_iter()
-        .find(|suffix| {
-            n.strip_suffix(suffix)
-                .is_some_and(|head| head.ends_with(' '))
-        })?;
+    let suffix = [
+        "sin conexion",
+        "sin internet",
+        "sin consultar internet",
+        "sin recurrir a internet",
+    ]
+    .into_iter()
+    .find(|suffix| {
+        n.strip_suffix(suffix)
+            .is_some_and(|head| head.ends_with(' '))
+    })?;
     let words = raw.split_whitespace().collect::<Vec<_>>();
     let end = words.len().checked_sub(suffix.split_whitespace().count())?;
     let topic = words[..end].join(" ");
-    if suffix != "sin consultar internet" && !topic.ends_with([',', ':', ';']) {
+    if !matches!(suffix, "sin consultar internet" | "sin recurrir a internet")
+        && !topic.ends_with([',', ':', ';'])
+    {
         // "Aplicaciones sin conexión" may be the topic, not a request mode.
         return None;
     }
@@ -799,6 +811,10 @@ mod tests {
             offline_topic("Préstamos en Rust sin consultar internet").as_deref(),
             Some("Préstamos en Rust")
         );
+        assert_eq!(
+            offline_topic("Préstamos en Rust sin recurrir a internet.").as_deref(),
+            Some("Préstamos en Rust")
+        );
         assert!(offline_topic("Aplicaciones sin conexión").is_none());
     }
 
@@ -808,6 +824,23 @@ mod tests {
         assert!(question("Añade un botón al chat").is_none());
         assert!(question("¿Qué dice mi PDF sobre préstamos en Rust?").is_some());
         assert!(question("Estudia Rust ownership").is_some());
+        assert_eq!(
+            question(
+                "En mis libros, busca el fragmento sobre capilaridad sin recurrir a internet."
+            ),
+            Some("capilaridad sin recurrir a internet.")
+        );
+        assert_eq!(
+            question("Busca en mis documentos de estudio convección, sin consultar internet."),
+            Some("convección, sin consultar internet.")
+        );
+        assert_eq!(
+            question("Encuentra en mis apuntes de estudio cómo funciona la tara."),
+            Some("cómo funciona la tara.")
+        );
+        assert!(question("Busca en mis documentos el informe de enero").is_none());
+        assert!(question("No busques en mis documentos de estudio convección.").is_none());
+        assert!(question("Localiza en mi biblioteca convección; cambia el proyecto").is_none());
     }
     #[test]
     fn study_model_requires_a_real_span_and_valid_ref() {

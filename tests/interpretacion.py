@@ -247,6 +247,27 @@ def explicit_workspace_creation():
         print("OK · creación natural con campos explícitos, persistencia y proyecto correcto", flush=True)
 
 
+
+def explicit_study_scope():
+    with tempfile.TemporaryDirectory() as tmp:
+        env = settings(tmp)
+        def request(text):
+            r = subprocess.run([BIN, "-q", text], env=env, cwd=tmp,
+                               capture_output=True, text=True, timeout=20)
+            assert r.returncode == 0, (text, r.stdout, r.stderr)
+            return r.stdout
+        document = Path(tmp) / "Termodinámica.txt"
+        document.write_text("La convección mueve el aire caliente mediante el ventilador.", encoding="utf-8")
+        assert "Indexado" in request(":estudiar " + str(document))
+        assert "guardada y comprobada" in request("Crea una página Convección | detalleworkspace507")
+        answer = request("Busca en mis documentos de estudio convección, sin recurrir a internet.")
+        assert "Sin conexión:" in answer and "Termodinámica.txt" in answer
+        assert "ventilador" in answer and "detalleworkspace507" not in answer
+        workspace = request("Busca en mis documentos detalleworkspace507")
+        assert "Convección" in workspace and "Termodinámica.txt" not in workspace
+        print("OK · consulta explícita sin conexión distingue Biblioteca de Workspace", flush=True)
+
+
 def named_workspace_read():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
@@ -608,6 +629,7 @@ if __name__ == "__main__":
     reminder_listing()
     saved_fact_paraphrases()
     named_workspace_read()
+    explicit_study_scope()
     explicit_workspace_creation()
     vocabulary()
     phrases()
