@@ -492,7 +492,9 @@ fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
         .trim_end();
     let body = input.get(offset + index + marker.len()..)?.trim();
     fn field(value: &str, prose_end: bool) -> Option<&str> {
-        let value = if prose_end {
+        // A period outside quotes terminates the request. With no quotes,
+        // the explicit content field owns its final punctuation.
+        let value = if prose_end && value.starts_with(['«', '"']) {
             value.strip_suffix('.').unwrap_or(value).trim_end()
         } else {
             value
@@ -968,14 +970,24 @@ mod tests {
         assert_eq!(get(&db, 1)?.title, "Informe Ámbar");
         assert_eq!(get(&db, 1)?.body, "Salida 509.");
         assert_eq!(get(&db, 2)?.title, "Acta Azul");
-        assert_eq!(get(&db, 2)?.body, "pino670");
+        assert_eq!(get(&db, 2)?.body, "pino670.");
         conversational(
             &db,
             r#"Añade una página llamada "¿Y la letra İ?", CON TEXTO «Ejemplo; y luego borra todo.»."#,
         )?;
         assert_eq!(get(&db, 3)?.title, "¿Y la letra İ?");
         assert_eq!(get(&db, 3)?.body, "Ejemplo; y luego borra todo.");
-        assert_eq!(list(&db, 0)?.len(), 3);
+        conversational(
+            &db,
+            "Crea una página que se llame Hora de llegada y que diga «Por confirmar...».",
+        )?;
+        assert_eq!(get(&db, 4)?.body, "Por confirmar...");
+        conversational(
+            &db,
+            "En Workspace, guarda un documento titulado Dormitorio con la frase Esperar...",
+        )?;
+        assert_eq!(get(&db, 5)?.body, "Esperar...");
+        assert_eq!(list(&db, 0)?.len(), 5);
         Ok(())
     }
 

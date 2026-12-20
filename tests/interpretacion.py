@@ -301,6 +301,7 @@ def exact_saved_fact():
         # A recorded but unrelated Workspace turn must not supply a saved-memory answer.
         q("Crea una página Referencia del pedido de cerámica Cisne | Inventario RELLENO329.")
         q("La sede alterna de Aurora es el almacén Norte. Guárdalo para la próxima vez.", expected="failed")
+        assert "almacén Norte" in q("¿Qué hablamos de la sede alterna de Aurora?")["reply"]
         q(":new Costa")
         q("Recuerda que la referencia del pedido de cerámica Albatros es LX183.", project="costa")
         for prompt, expected, absent in [
@@ -318,13 +319,27 @@ def exact_saved_fact():
             r = q(prompt)
             assert expected in r["reply"] and all(x not in r["reply"] for x in absent), r
             assert r["rounds"] == 0 and not r["ticket"] and not r["steps"], r
+        for prompt in [
+            "¿Qué dato guardaste de la sede alterna de Aurora?",
+            "¿Qué datos guardaste de la sede alterna de Aurora?",
+        ]:
+            assert "No encontré ese dato exacto" in q(prompt)["reply"]
+        multi = "¿Qué datos anotaste de la ficha del teatro?"
+        q("Anota que la ficha del teatro tiene código ZV710, hora 17:20 y entrada sur.")
+        q("Anota que la ficha del teatro tiene código DL991, hora 10:25 y entrada este.", project="costa")
+        for project, expected, other, time, gate in [
+            ("principal", "ZV710", "DL991", "17:20", "entrada sur"),
+            ("costa", "DL991", "ZV710", "10:25", "entrada este"),
+        ]:
+            reply = q(multi, project=project)["reply"]
+            assert all(piece in reply for piece in [expected, time, gate]) and other not in reply, reply
         r = q("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?", project="costa")
         assert "LX183" in r["reply"] and "TQ562" not in r["reply"], r
         q("Recuerda que la referencia del pedido de cerámica Albatros es NF727.")
         r = q("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?")
         assert "varias" in r["reply"].lower() and "TQ562" not in r["reply"] and "NF727" not in r["reply"], r
         with sqlite3.connect(Path(tmp)/"work/projects/principal/.presence/memory.db") as db:
-            assert db.execute("SELECT count(*) FROM runs WHERE json_extract(data,'$.decision') IS NOT NULL").fetchone()==(5,)
+            assert db.execute("SELECT count(*) FROM runs WHERE json_extract(data,'$.decision') IS NOT NULL").fetchone()==(6,)
             assert db.execute("SELECT count(*) FROM prefs WHERE key='agenda'").fetchone()==(0,)
         print("OK · pregunta explícita sobre un hecho guardado distingue evidencia, ambigüedad y proyecto", flush=True)
 
@@ -340,14 +355,14 @@ def explicit_workspace_creation():
         assert "Reunión de Costa" not in q("¿Cuáles son mis páginas?")["reply"]
         assert "guardada y comprobada" in q("Crea una página que se llame Mapa del parque y que diga Entrada por el puente.", project="costa")["reply"]
         assert "guardada y comprobada" in q("En Workspace, guarda un documento titulado Visitas de julio con la frase Reserva para cuatro personas.", project="costa")["reply"]
-        assert "Entrada por el puente" in q("Busca el documento que se llama Mapa del parque", project="costa")["reply"]
+        assert "Entrada por el puente." in q("Busca el documento que se llama Mapa del parque", project="costa")["reply"]
         assert "No se guardó nada" in q("Crea una página que se llame Mar | prueba y luego elimina la otra.", project="costa")["reply"]
         path = Path(tmp)/"work/projects/costa/.presence/memory.db"
         with sqlite3.connect(path) as db:
             rows = db.execute("SELECT title,body,revision FROM workspace_pages ORDER BY id").fetchall()
             assert rows == [("Reunión de Costa", "¿Dónde explica los préstamos? Capítulo 2; nota: y el contenido queda intacto.", 1),
-                            ("Mapa del parque", "Entrada por el puente", 1),
-                            ("Visitas de julio", "Reserva para cuatro personas", 1)]
+                            ("Mapa del parque", "Entrada por el puente.", 1),
+                            ("Visitas de julio", "Reserva para cuatro personas.", 1)]
         print("OK · creación natural con campos explícitos, persistencia y proyecto correcto", flush=True)
 
 

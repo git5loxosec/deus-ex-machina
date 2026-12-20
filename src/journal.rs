@@ -133,14 +133,19 @@ fn exact_saved_subject(raw: &str, lead: &str) -> Option<String> {
         return None;
     }
     let line = lead.trim();
-    let subject = if let Some(subject) = ["que dato guardaste ", "que dato anotaste "]
-        .into_iter()
-        .find_map(|prefix| line.strip_prefix(prefix))
-        .and_then(|tail| {
-            ["sobre ", "de ", "del "]
-                .into_iter()
-                .find_map(|relation| tail.strip_prefix(relation))
-        }) {
+    let subject = if let Some(subject) = [
+        "que dato guardaste ",
+        "que dato anotaste ",
+        "que datos guardaste ",
+        "que datos anotaste ",
+    ]
+    .into_iter()
+    .find_map(|prefix| line.strip_prefix(prefix))
+    .and_then(|tail| {
+        ["sobre ", "de ", "del "]
+            .into_iter()
+            .find_map(|relation| tail.strip_prefix(relation))
+    }) {
         subject
     } else {
         let (line, marked_first) = line
@@ -267,7 +272,6 @@ pub fn local(q: &str) -> Option<Local> {
     let recall = lead.replace(" del ", " de ");
     for prefix in [
         " que recuerdas sobre ",
-        " que datos guardaste de ",
         " recuerdame el dato exacto de ",
         " recuerdame el dato de ",
         " recuerdame los datos de ",
