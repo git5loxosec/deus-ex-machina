@@ -178,6 +178,7 @@ tests/portrait.py
 tests/reactions.py
 tests/reasoning.py
 tests/release.py
+tests/soak_android.py
 tests/studio.py
 tests/study.py
 tests/universe.py

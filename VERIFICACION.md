@@ -69,7 +69,7 @@ En el teléfono, abre `qa/ANDROID.html` del repositorio o `ANDROID.html` del cua
 
 ## Validación de la rama de prueba
 
-En `prueba/interpretacion-adaptativa`, la marca `[verify]` en el mensaje del commit activa los ensayos de distribución, aceptación e historial. El trabajo reutiliza la CLI de depuración de Linux, sin crear una entrega. La marca `[arm64]` añade la ejecución en QEMU con bibliotecas de Android. Los tiempos y la memoria de Linux no representan el consumo del teléfono.
+En `prueba/interpretacion-adaptativa`, la marca `[verify]` en el mensaje del commit activa los ensayos de distribución, aceptación e historial. El trabajo reutiliza la CLI de depuración de Linux, sin crear una entrega. La marca `[arm64]` añade la ejecución en QEMU con bibliotecas de Android. La marca `[lab]` activa los ensayos optativos de reparación con Cargo, instalación y respaldo en una carpeta temporal, y dos ciclos de avisos con el intervalo normal de 60 segundos. `tests/soak_android.py` usa tres proyectos con avisos habilitados y uno deshabilitado, verifica seis entregas aisladas, privacidad, retirada de un aviso y reinicio sin duplicados. Se puede usar `DEM_SOAK_SHORT=1` para ejecutar el mismo recorrido con el intervalo de prueba de un segundo. `tests/workflow.py` también compara dos ejecuciones del agente con evidencia real de archivo y proveedor simulado. Los tiempos y la memoria de Linux no representan el consumo del teléfono.
 
 ## Repetir en Linux
 

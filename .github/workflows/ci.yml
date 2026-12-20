@@ -125,6 +125,42 @@ jobs:
           python3 scripts/bench-state.py "$PWD/ci-bin/dem"
           python3 scripts/bench-history.py "$PWD/ci-bin/dem"
 
+  lab-real:
+    name: Laboratorio y continuidad prolongada
+    needs: core
+    if: github.event_name == 'push' && github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && contains(github.event.head_commit.message, '[lab]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-CLI-prueba
+          path: ci-bin
+      - run: chmod 755 ci-bin/dem
+      - name: Avisos aislados con la cadencia normal
+        run: timeout -k 10 180 python3 -Bu tests/soak_android.py
+        env:
+          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - name: Reparación en el proyecto de prueba
+        run: timeout -k 10 1200 python3 -Bu tests/improve.py
+        env:
+          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
+      - name: Fallo y reparación en laboratorio aislado
+        if: ${{ !cancelled() }}
+        run: timeout -k 10 1200 python3 -Bu tests/lab_core.py
+        env:
+          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
+      - name: Compilación optimizada y activación temporal
+        if: ${{ !cancelled() }}
+        run: timeout -k 10 1500 python3 -Bu tests/release.py
+        env:
+          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
+
   web:
     name: Studio · ${{ matrix.motor }}
     needs: core
