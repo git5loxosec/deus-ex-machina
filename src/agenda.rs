@@ -927,6 +927,8 @@ fn command(raw: &str) -> Option<Command<'_>> {
             "avisame de",
             "avisame",
             "crea un recordatorio para",
+            "pon un aviso para",
+            "programa un recordatorio para",
         ],
     ) {
         return Some(Command::Add(v, true));
@@ -1686,6 +1688,27 @@ pub fn list(store: &Store) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_explicit_reminders_with_a_due_time() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let before = now() + 120;
+        for prompt in [
+            "Pon un aviso para revisar el cuaderno en 2 minutos",
+            "Programa un recordatorio para revisar el cuaderno en 2 minutos",
+        ] {
+            let Some(Command::Add(title, true)) = command(prompt) else {
+                panic!("No se reconoció el aviso: {prompt}");
+            };
+            let item = task(&db, title, true)?;
+            assert_eq!(item.title, "revisar el cuaderno");
+            assert!(item
+                .due
+                .is_some_and(|due| (before..=now() + 120).contains(&due)));
+        }
+        assert!(command("No pongas un aviso para revisar el cuaderno en 2 minutos").is_none());
+        Ok(())
+    }
 
     #[test]
     fn lists_reminders_without_swallowing_another_action() {
