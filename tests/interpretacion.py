@@ -81,7 +81,9 @@ def storage_space():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
         request = "Comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuántos GB libres tengo."
-        for prompt in (request, ":espacio", "¿Cuánto espacio libre tengo?"):
+        for prompt in (request, ":espacio", "¿Cuánto espacio libre tengo?",
+                       "¿Cuánta capacidad disponible tiene el disco?",
+                       "Checa el espacio libre de mi unidad, porfa."):
             result = q(prompt)
             expected = os.statvfs(Path(tmp) / "work/projects/principal")
             measured = re.search(r"\((\d+) bytes\)", result["reply"])

@@ -151,7 +151,7 @@ fn storage_question(q: &str) -> bool {
     if q.trim() == ":espacio" {
         return true;
     }
-    if !simple(q) {
+    if !simple(q) || q.contains(['/', '\\', ';', '|', '&', '=']) {
         return false;
     }
     let n = normalize(q);
@@ -161,31 +161,68 @@ fn storage_question(q: &str) -> bool {
     if n=="comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuantos gb libres tengo" {
         return true;
     }
+    // Identify a question/request, then verify the entire phrase is a capacity
+    // query. Unknown words, paths and unrelated clauses must remain unhandled.
     let frame = [
         "cuanto ",
+        "cuanta ",
         "cuantos ",
+        "cuantas ",
         "de cuanto ",
         "con cuanto ",
+        "que capacidad ",
+        "que espacio ",
+        "que cantidad ",
         "dime cuanto ",
         "dime cuantos ",
+        "dime cuanta ",
+        "solo dime si queda espacio y cuanto ",
+        "consulta la ",
+        "indica cuanto ",
+        "me puedes indicar cuanto ",
         "muestra el ",
         "muestrame el ",
+        "quiero ver el ",
+        "revisa cuanto ",
+        "checa el ",
+        "dame el ",
+        "pasame el dato de ",
         "espacio disponible de ",
     ];
+    let n = n.strip_suffix(" porfa").unwrap_or(n);
     if !frame.iter().any(|prefix| n.starts_with(prefix)) {
         return false;
     }
-    let allowed = "cuanto cuantos de con dime muestra muestrame el la mi este en para gb gigabytes espacio almacenamiento         disponible libres libre tengo queda hay dispongo cuento ahora carpeta proyecto termux dem que";
-    n.split_whitespace()
-        .all(|w| allowed.split_whitespace().any(|v| v == w))
-        && n.split_whitespace()
-            .any(|w| matches!(w, "espacio" | "almacenamiento" | "gb" | "gigabytes"))
-        && n.split_whitespace().any(|w| {
+    let allowed = "cuanto cuanta cuantos cuantas de con dime muestra muestrame el los la mi mis me este en para gb gigabytes gigas espacio almacenamiento disco capacidad unidad volumen sitio local disponible disponibles libres libre tengo queda quedan hay dispongo cuento ahora mismo carpeta proyecto termux dem que cantidad consulta indica puedes quiero ver revisa checa dame pasame dato sobra sobro sin usar ocupar usado todavia tiene saldo del dispositivo donde vive solo si y puedo guardar cosas aqui archivos porfa";
+    let words: Vec<_> = n.split_whitespace().collect();
+    words.len() <= 25
+        && words
+            .iter()
+            .all(|w| allowed.split_whitespace().any(|v| v == *w))
+        && words.iter().any(|w| {
             matches!(
-                w,
-                "disponible" | "libres" | "libre" | "dispongo" | "cuento" | "queda"
+                *w,
+                "espacio" | "almacenamiento" | "disco" | "gb" | "gigabytes" | "gigas" | "capacidad"
             )
         })
+        && (words.iter().any(|w| {
+            matches!(
+                *w,
+                "disponible"
+                    | "disponibles"
+                    | "libres"
+                    | "libre"
+                    | "dispongo"
+                    | "cuento"
+                    | "queda"
+                    | "quedan"
+                    | "sobro"
+                    | "sobra"
+            )
+        }) || n.contains(" sin usar ")
+            || n.ends_with(" sin usar")
+            || n.ends_with(" sin ocupar")
+            || n.starts_with("cuanto disco "))
 }
 
 pub fn local(id: &str, q: &str) -> Option<Intent> {
@@ -435,8 +472,21 @@ mod storage_tests {
             "DEM, ¿cuántos GB libres tengo, por favor?"
         ));
         assert!(storage_question("Comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuántos GB libres tengo."));
+        for query in [
+            "¿Cuánta capacidad disponible tengo en el disco?",
+            "¿Cuántos gigas tengo libres todavía?",
+            "Checa el espacio libre en mi unidad, porfa.",
+            "Dame el dato de cuánto almacenamiento local queda.",
+        ] {
+            assert!(storage_question(query), "{query}");
+        }
         for other in [
             ":espacio /sdcard",
+            "Dame el espacio libre de /data/local",
+            "Consulta la capacidad disponible; elimina los archivos",
+            "¿Cuánta capacidad de la RAM queda libre?",
+            "¿Cuánto espacio libre hay en disco y la velocidad de internet?",
+            "Muestra el almacenamiento usado por cada proyecto.",
             "¿Cuánto espacio libre tengo? Después borra archivos",
             "No me digas cuánto espacio libre tengo",
             "Dime cómo usar df para consultar almacenamiento",
