@@ -63,7 +63,10 @@ caracteres, con minúsculas ASCII, dígitos y guiones) y `title` (el título
 literal de la tarea). El cliente conserva el ID antes de enviar. Tras un
 corte, reenvía el mismo ID y título para recibir el mismo número de tarea.
 El mismo ID con otro título devuelve HTTP 409; otro ID permite crear otra
-tarea con el mismo título. Los IDs valen dentro de ese proyecto y se
+tarea con el mismo título. El Gateway ordena los envíos simultáneos por
+proyecto. Un recibo confirmado se puede consultar incluso si otra tarea
+mantiene el bloqueo de escritura. Una operación nueva sigue necesitando
+ese bloqueo. Los IDs valen dentro de ese proyecto y se
 borran al vaciar su memoria. La tarea y su recibo se guardan juntos.
 
 Esto no reinterpreta peticiones, no dispara recordatorios ni extiende

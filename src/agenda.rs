@@ -422,6 +422,13 @@ pub(crate) struct AddReceipt {
     title: String,
 }
 
+fn add_receipt(db: &Connection, key: &str) -> Result<Option<AddReceipt>> {
+    let data: Option<String> = db
+        .query_row("SELECT value FROM prefs WHERE key=?1", [key], |r| r.get(0))
+        .optional()?;
+    Ok(data.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+
 /// A typed local operation: no models, reminders, commands or approvals.
 pub(crate) fn add_once(m: &Memory, operation: &str, title: &str) -> Result<Option<AddReceipt>> {
     ensure!(
@@ -432,16 +439,15 @@ pub(crate) fn add_once(m: &Memory, operation: &str, title: &str) -> Result<Optio
     let item = Item::new(title);
     item.validate()?;
     let key = format!("agenda:add:{operation}");
-    let _guard = m.lock()?;
     let mut db = m.db()?;
+    // A committed retry is read-only, even while another task owns the project.
+    if let Some(receipt) = add_receipt(&db, &key)? {
+        return Ok((receipt.title == title).then_some(receipt));
+    }
+    let _guard = m.lock()?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if let Some(data) = tx
-        .query_row("SELECT value FROM prefs WHERE key=?1", [&key], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()?
-    {
-        let receipt: AddReceipt = serde_json::from_str(&data)?;
+    // A different process may have committed between the read and the lock.
+    if let Some(receipt) = add_receipt(&tx, &key)? {
         return Ok((receipt.title == title).then_some(receipt));
     }
     ensure!(

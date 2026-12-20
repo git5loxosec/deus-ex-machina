@@ -1,5 +1,7 @@
 """Typed Agenda retries stay idempotent after a local Daemon restart."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import fcntl
 import http.client
 import json
 import os
@@ -8,6 +10,7 @@ import selectors
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError
@@ -103,7 +106,25 @@ with tempfile.TemporaryDirectory() as folder:
         assert request(operation)["item"] == original
         request(dict(operation, title="Otro título"), 409)
         assert len(tasks()) == 1
-        other = request(dict(operation, operation="test-agenda-operation-2"))["item"]
+        second = dict(operation, operation="test-agenda-operation-2")
+        with (dbfile.parent / "writer").open("a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert request(operation)["item"] == original
+            request(dict(operation, title="Otro título"), 409)
+            request(second, 400)
+            assert len(tasks()) == 1
+
+        # Simulate multiple clients sending the same new operation together.
+        ready = threading.Barrier(6)
+
+        def retry(_):
+            ready.wait(timeout=10)
+            return request(second)["item"]
+
+        with ThreadPoolExecutor(max_workers=6) as clients:
+            receipts = list(clients.map(retry, range(6)))
+        other = receipts[0]
+        assert receipts == [other] * 6, receipts
         assert other != original
         assert [t["id"] for t in tasks()] == [original, other]
         # Inject a local failure at the receipt INSERT, after Agenda was updated
@@ -121,4 +142,4 @@ with tempfile.TemporaryDirectory() as folder:
         assert [t["id"] for t in tasks()] == [original, other, third]
     finally:
         stop(proc)
-print("OK · Agenda Gateway, reintento tras reinicio sin duplicados")
+print("OK · Agenda Gateway, recibos durante escritura y seis envíos simultáneos sin duplicados tras reinicio")

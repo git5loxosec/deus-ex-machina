@@ -15,13 +15,36 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex, Weak,
 };
+use tokio::sync::Mutex as AsyncMutex;
+
+// Serialize only typed Agenda requests for the same project. The file lock
+// still protects writes across sessions and other kinds of work.
+#[derive(Default)]
+struct AgendaWrites {
+    projects: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
+}
+
+impl AgendaWrites {
+    fn project(&self, id: &str) -> Arc<AsyncMutex<()>> {
+        let mut projects = self.projects.lock().unwrap();
+        if let Some(queue) = projects.get(id).and_then(Weak::upgrade) {
+            return queue;
+        }
+        projects.retain(|_, queue| queue.strong_count() > 0);
+        let queue = Arc::new(AsyncMutex::new(()));
+        projects.insert(id.to_owned(), Arc::downgrade(&queue));
+        queue
+    }
+}
 
 #[derive(Clone)]
 struct Web {
+    agenda_writes: Arc<AgendaWrites>,
     app: Arc<Presence>,
     session: String,
     preview: String,
@@ -139,6 +162,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
     let port = listener.local_addr()?.port();
     let token = projects::random_id(24)?;
     let state = Web {
+        agenda_writes: Arc::default(),
         authority: crate::defense::status(&app.store.root)?.generation,
         customized: Arc::new(AtomicBool::new(false)),
         app,
@@ -383,11 +407,13 @@ async fn gateway_agenda_add(
     Path(id): Path<String>,
     Json(body): Json<AgendaAdd>,
 ) -> std::result::Result<(StatusCode, Json<Value>), Error> {
+    let turn = w.agenda_writes.project(&id).lock_owned().await;
     w.trusted_ui()?;
     let operation = body.operation.clone();
     let receipt = tokio::task::spawn_blocking(move || -> Result<_> {
+        let _turn = turn;
         ensure!(!w.app.shutting_down(), "Daemon está cerrando");
-        crate::defense::inspect(&w.app.store.root)?.allow()?;
+        crate::defense::inspect(&w.app.store.root)?.check(&w.authority)?;
         crate::agenda::add_once(&w.app.mem(&id)?, &body.operation, &body.title)
     })
     .await
@@ -1299,4 +1325,15 @@ async fn workspace_context_set(
     let _guard = m.writable()?;
     crate::workspace::set_context(&m.db()?, b.enabled)?;
     ok(json!({"enabled":b.enabled}))
+}
+
+#[test]
+fn agenda_serializes_only_the_same_project() {
+    let queues = AgendaWrites::default();
+    let first = queues.project("faro").try_lock_owned().unwrap();
+    assert!(queues.project("faro").try_lock_owned().is_err());
+    assert!(queues.project("taller").try_lock_owned().is_ok());
+    drop(first);
+    assert!(queues.project("faro").try_lock_owned().is_ok());
+    assert_eq!(queues.projects.lock().unwrap().len(), 1);
 }
