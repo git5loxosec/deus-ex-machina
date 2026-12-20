@@ -110,6 +110,7 @@ impl Presence {
     }
     fn stop_managed(&self) {
         self.connections.stop();
+        self.android.stop_managed();
         for task in self.tasks.lock().unwrap().values() {
             task.notify_one()
         }

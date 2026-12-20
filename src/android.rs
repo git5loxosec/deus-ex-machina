@@ -16,7 +16,10 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tokio::{
@@ -279,8 +282,22 @@ pub struct Device {
     interactive: AsyncMutex<()>,
     cancel: Mutex<Option<(String, String, Arc<Notify>)>>,
     pub wake: Notify,
+    suspended: AtomicBool,
 }
 impl Device {
+    fn allowed(&self) -> Result<()> {
+        ensure!(!self.suspended.load(Ordering::Acquire), "{CANCELLED}");
+        Ok(())
+    }
+    // The process authority is retired; require a new session before device effects.
+    pub fn stop_managed(&self) {
+        self.suspended.store(true, Ordering::Release);
+        if let Some((_, _, notify)) = &*self.cancel.lock().unwrap() {
+            notify.notify_one();
+        }
+        self.preview.lock().unwrap().take();
+        self.wake.notify_one();
+    }
     fn record<T>(&self, name: &str, r: &Result<T>) {
         let mark = match r {
             Ok(_) => "respuesta válida".to_owned(),
@@ -291,6 +308,7 @@ impl Device {
     pub async fn read(&self, fresh: bool) -> Result<Battery> {
         let request = Instant::now();
         let mut cache = self.battery.lock().await;
+        self.allowed()?;
         if let Some((at, res)) = &*cache {
             let ttl = if res.is_ok() { 30 } else { 4 };
             if *at >= request || (!fresh && at.elapsed() < Duration::from_secs(ttl)) {
@@ -350,6 +368,7 @@ impl Device {
         Ok(())
     }
     async fn sensor_info(&self) -> Result<Value> {
+        self.allowed()?;
         let result = invoke("sensor", &["-l"], 8)
             .await
             .and_then(|raw| parse_sensor_info(&raw));
@@ -357,6 +376,7 @@ impl Device {
         result
     }
     async fn camera_info(&self) -> Result<Value> {
+        self.allowed()?;
         let result = invoke("camera-info", &[], 8)
             .await
             .and_then(|raw| parse_camera_info(&raw));
@@ -364,6 +384,7 @@ impl Device {
         result
     }
     async fn action(&self, name: &str, args: &[&str]) -> Result<String> {
+        self.allowed()?;
         let r = invoke(name, args, 7).await;
         self.record(name, &r);
         r
@@ -382,8 +403,13 @@ impl Device {
             .try_lock()
             .context("Ya hay una solicitud de voz en curso.")?;
         let cancel = Arc::new(Notify::new());
-        *self.cancel.lock().unwrap() = Some((id.into(), key.into(), cancel.clone()));
+        {
+            let mut slot = self.cancel.lock().unwrap();
+            self.allowed()?;
+            *slot = Some((id.into(), key.into(), cancel.clone()));
+        }
         let res = tokio::select! {
+            biased;
             _=cancel.notified()=>Err(anyhow::anyhow!(CANCELLED)),
             r=invoke(name,args,45)=>r.and_then(|text|{
                 if name=="tts-speak"{return Ok(String::new())}
@@ -483,6 +509,7 @@ fn settings(m: &Memory, options: Options) -> Result<()> {
 impl Device {
     // Un bloqueo corto en disco coordina el servidor y las invocaciones dem -q.
     pub async fn reconcile(&self, m: &Memory, force: bool) -> Result<()> {
+        self.allowed()?;
         if !m.dir.join(".presence/android.json").is_file() {
             return Ok(());
         }
@@ -950,6 +977,7 @@ fn wallpaper_record(m: &Memory, state: &str) -> Result<()> {
 impl Device {
     pub async fn handle(&self, m: Memory, id: &str, req: Request) -> Result<Value> {
         use Request::*;
+        self.allowed()?;
         match req {
             Status => self.report(&m),
             CameraInfo => self.camera_info().await,
@@ -1003,7 +1031,9 @@ impl Device {
                 ensure!(binary("wallpaper").is_some(), UNAVAILABLE);
                 let size = decode(&jpeg)?.len();
                 let key = projects::random_id(16)?;
-                self.preview.lock().unwrap().replace((
+                let mut slot = self.preview.lock().unwrap();
+                self.allowed()?;
+                slot.replace((
                     format!("{id}/{key}"),
                     projects::hash(&jpeg),
                     Instant::now(),
@@ -1062,6 +1092,23 @@ mod tests {
             assert_eq!(b.satisfies(Condition::Charging), status == "CHARGING");
         }
         assert!(Battery::parse(r#"{"plugged":"UNPLUGGED","status":"CHARGING"}"#).is_err());
+    }
+    #[tokio::test]
+    async fn retired_authority_cancels_device_effects() {
+        let device = Device::default();
+        let cancel = Arc::new(Notify::new());
+        *device.cancel.lock().unwrap() = Some(("project".into(), "voice".into(), cancel.clone()));
+        *device.preview.lock().unwrap() =
+            Some(("project/photo".into(), "digest".into(), Instant::now()));
+        device.stop_managed();
+        assert!(
+            timeout(Duration::from_secs(1), cancel.notified())
+                .await
+                .is_ok()
+        );
+        assert!(device.preview.lock().unwrap().is_none());
+        assert!(device.allowed().is_err());
+        assert!(device.action("vibrate", &[]).await.is_err());
     }
     #[tokio::test]
     async fn stale_reading_is_not_reused() {
