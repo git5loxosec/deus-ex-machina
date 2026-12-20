@@ -87,20 +87,47 @@ window.DemAndroid=(()=>{
         const text=reply?(await call('reply_text',{run})).text:data.summary;
         if(!current())return;
         const synth=window.speechSynthesis;
-        const spoken=!dictation&&synth&&'SpeechSynthesisUtterance' in window&&
-          (synth.getVoices().length>0||!available('tts-speak'));
+        const spoken=!dictation&&synth&&'SpeechSynthesisUtterance' in window;
         const voices=spoken?synth.getVoices():[],select=el('select');
         select.setAttribute('aria-label','Motor de voz');
         select.add(new Option('Español del sistema',''));
         voices.forEach((v,i)=>select.add(new Option(v.name+' · '+v.lang,String(i))));
-        if(spoken&&available('tts-speak'))select.add(new Option('Voz de Android','native'));
+        if(spoken&&available('tts-speak')){
+          select.add(new Option('Voz de Android','native'));
+          if(!voices.length)select.value='native';
+        }
         const hint=dictation?'El servicio de voz de Android puede procesar audio en línea. El resultado se añade al borrador de este proyecto. Revísalo antes de enviarlo.':
           (reply?'Se leerá únicamente este texto. El servicio de voz seleccionado puede procesarlo en línea. ':'Solo se leen cantidades de la agenda. ')+(spoken?'Elige una voz del navegador.':'Al detener, el motor de Android podría terminar la frase.');
+        const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+        function saveDictation(value){
+          if(!current())return;
+          const text=value.trim();
+          if(!text){status.textContent='No se reconoció texto.';return}
+          const field=$('prompt');
+          const joined=[field.value,text].filter(Boolean).join(' ');
+          if(new TextEncoder().encode(joined).length>24000){
+            const extra=el('textarea');extra.value=text;extra.setAttribute('aria-label','Transcripción');
+            present('Revisa el dictado',el('p','El borrador está lleno. Copia la parte que necesites.'),extra);return;
+          }
+          closeSheet();fillPrompt(joined);toast('Borrador listo para revisar');
+        }
         const cancel=btn('Detener',()=>{release();closeSheet()},'danger');
         cancel.hidden=true;
         const start=button(dictation?'Empezar dictado':reply?'Escuchar respuesta':'Escuchar resumen',async()=>{
           start.hidden=true;cancel.hidden=false;
           status.textContent=dictation?'Escuchando…':'Leyendo el resumen…';
+          if(dictation&&select.value==='browser'){
+            try{
+              const rec=new Recognition();
+              rec.lang=navigator.languages?.find(l=>/^es(-|$)/i.test(l))||'es-PR';
+              rec.onresult=e=>saveDictation(e.results?.[0]?.[0]?.transcript||'');
+              rec.onerror=e=>{if(current())status.textContent='Dictado del navegador: '+e.error};
+              rec.onend=()=>{if(current()){cleanup=()=>{};start.hidden=false;cancel.hidden=true}};
+              cleanup=()=>rec.abort();
+              rec.start();
+            }catch(e){cleanup=()=>{};start.hidden=false;cancel.hidden=true;throw e}
+            return;
+          }
           if(spoken&&select.value!=='native'){
             const utter=new SpeechSynthesisUtterance(text);
             if(select.value!=='')utter.voice=voices[Number(select.value)];
@@ -108,7 +135,7 @@ window.DemAndroid=(()=>{
             cleanup=()=>synth.cancel();
             utter.onend=utter.onerror=e=>{
               if(!current())return;
-              status.textContent=e.type==='error'?'Voz no disponible. El resumen sigue visible.':'Lectura finalizada.';
+              status.textContent=e.type==='error'?'Voz del navegador no disponible. Prueba Voz de Android si aparece en el selector.':'Lectura finalizada.';
               start.hidden=false;cancel.hidden=true;cleanup=()=>{};
             };
             synth.speak(utter);return;
@@ -117,22 +144,20 @@ window.DemAndroid=(()=>{
           try{
             const result=await call(dictation?'dictate':reply?'speak_reply':'speak',reply?{key,run}:{key});
             if(!current())return;
-            if(dictation){
-              const field=$('prompt');
-              const joined=[field.value,result.text].filter(Boolean).join(' ');
-              if(new TextEncoder().encode(joined).length>24000){
-                const extra=el('textarea');extra.value=result.text;extra.setAttribute('aria-label','Transcripción');
-                present('Revisa el dictado',el('p','El borrador está lleno. Copia la parte que necesites.'),extra);return;
-              }
-              closeSheet();fillPrompt(joined);toast('Borrador listo para revisar');
-            }else status.textContent='Solicitud de lectura aceptada.';
+            if(dictation)saveDictation(result.text);
+            else status.textContent='Solicitud de lectura aceptada.';
           }finally{if(current()){cleanup=()=>{};start.hidden=false;cancel.hidden=true}}
         },'primary');
-        const supported=spoken||available(dictation?'speech-to-text':'tts-speak');
+        if(dictation){
+          select.replaceChildren();
+          if(available('speech-to-text'))select.add(new Option('Dictado de Android','native'));
+          if(Recognition)select.add(new Option('Dictado del navegador','browser'));
+        }
+        const supported=spoken||(dictation&&!!Recognition)||available(dictation?'speech-to-text':'tts-speak');
         start.disabled=!supported;
         status.textContent=supported?'Listo.':'Cliente de voz ausente. Puedes seguir usando el teclado.';
         present(dictation?'Dictar en el chat':reply?'Escuchar respuesta':'Resumen hablado',caption,...(dictation?[]:[el('p',text)]),el('p',hint),
-          ...(spoken?[select]:[]),status,start,cancel);return;
+          ...(spoken||(dictation&&supported)?[select]:[]),status,start,cancel);return;
       }
       const input=el('input');input.type='file';input.setAttribute('aria-label','Elegir archivo');
       function choose(handler){
@@ -228,10 +253,10 @@ window.DemAndroid=(()=>{
           const {content}=await api(P('/file')+'?path='+encodeURIComponent(path));
           if(!current())return;
           const file=new File([content],path.split('/').at(-1),{type:'text/plain'});
-          const download=button('Guardar copia',()=>{
-            const a=el('a'),url=URL.createObjectURL(file);a.href=url;a.download=file.name;
-            a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-          },'primary');
+          const download=el('a','Guardar copia','primary');
+          const url=URL.createObjectURL(file);
+          download.href=url;download.download=file.name;
+          cleanup=()=>setTimeout(()=>URL.revokeObjectURL(url),30000);
           const share=button('Compartir…',async()=>{
             try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')throw e}
           });
