@@ -133,27 +133,38 @@ fn exact_saved_subject(raw: &str, lead: &str) -> Option<String> {
         return None;
     }
     let line = lead.trim();
-    let (line, marked_first) = line
-        .strip_prefix("segun lo guardado ")
-        .map_or((line, false), |tail| (tail, true));
-    let rest = [
-        "cual es ",
-        "cual era ",
-        "cuanto es ",
-        "cuanto era ",
-        "cuanto quedo ",
-        "donde esta ",
-        "donde estaba ",
-        "donde quedo ",
-    ]
-    .into_iter()
-    .find_map(|p| line.strip_prefix(p))?;
-    let subject = if marked_first {
-        rest
+    let subject = if let Some(subject) = ["que dato guardaste ", "que dato anotaste "]
+        .into_iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        .and_then(|tail| {
+            ["sobre ", "de ", "del "]
+                .into_iter()
+                .find_map(|relation| tail.strip_prefix(relation))
+        }) {
+        subject
     } else {
-        [" que guardaste", " que anotamos", " que te pedi guardar"]
-            .into_iter()
-            .find_map(|tag| rest.strip_suffix(tag))?
+        let (line, marked_first) = line
+            .strip_prefix("segun lo guardado ")
+            .map_or((line, false), |tail| (tail, true));
+        let rest = [
+            "cual es ",
+            "cual era ",
+            "cuanto es ",
+            "cuanto era ",
+            "cuanto quedo ",
+            "donde esta ",
+            "donde estaba ",
+            "donde quedo ",
+        ]
+        .into_iter()
+        .find_map(|p| line.strip_prefix(p))?;
+        if marked_first {
+            rest
+        } else {
+            [" que guardaste", " que anotamos", " que te pedi guardar"]
+                .into_iter()
+                .find_map(|tag| rest.strip_suffix(tag))?
+        }
     };
     let subject = ["el ", "la ", "los ", "las "]
         .into_iter()
@@ -256,10 +267,6 @@ pub fn local(q: &str) -> Option<Local> {
     let recall = lead.replace(" del ", " de ");
     for prefix in [
         " que recuerdas sobre ",
-        " que dato guardaste sobre ",
-        " que dato guardaste de ",
-        " que dato anotaste sobre ",
-        " que dato anotaste de ",
         " que datos guardaste de ",
         " recuerdame el dato exacto de ",
         " recuerdame el dato de ",
@@ -661,7 +668,17 @@ mod saved_fact_tests {
             local("¿Cuál era el precio del tornillo Azul que guardaste?"),
             Some(Local::SavedFact(s)) if s == "precio del tornillo azul"
         ));
+        assert!(matches!(
+            local("¿Qué dato guardaste sobre el precio del tornillo Azul?"),
+            Some(Local::SavedFact(s)) if s == "precio del tornillo azul"
+        ));
+        assert!(matches!(
+            local("¿Qué hablamos de ese precio?"),
+            Some(Local::Recall(_))
+        ));
         for line in [
+            "¿Qué dato anotaste de ese precio y luego borra la nota?",
+            "¿Qué dato guardaste sobre ese precio en otro proyecto?",
             "¿Cuál era el precio del tornillo Azul que guardaste y luego borra la nota?",
             "¿Cuál era el precio del tornillo Azul y cambia la nota que guardaste?",
             "¿Cuál era el precio del tornillo Azul que guardaste? Luego borra la nota",

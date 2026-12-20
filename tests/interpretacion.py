@@ -300,6 +300,7 @@ def exact_saved_fact():
         assert pin.returncode == 0, pin.stderr
         # A recorded but unrelated Workspace turn must not supply a saved-memory answer.
         q("Crea una página Referencia del pedido de cerámica Cisne | Inventario RELLENO329.")
+        q("La sede alterna de Aurora es el almacén Norte. Guárdalo para la próxima vez.", expected="failed")
         q(":new Costa")
         q("Recuerda que la referencia del pedido de cerámica Albatros es LX183.", project="costa")
         for prompt, expected, absent in [
@@ -310,6 +311,9 @@ def exact_saved_fact():
             ("¿Dónde está la reserva del taller Ícaro que guardaste?", "estante norte", ("LX183",)),
             ("¿Cuál es la clave de inventario del puesto Cobalto que guardaste?", "TELAR", ("TQ562",)),
             ("¿Cuál era la referencia del pedido de cerámica Cisne que te pedí guardar?", "No encontré", ("TQ562", "LX183", "ZF941", "RELLENO329")),
+            ("¿Qué dato guardaste sobre la sede alterna de Aurora?", "No encontré ese dato exacto", ("almacén Norte",)),
+            ("¿Qué dato anotaste de la referencia del pedido de cerámica Albatros?", "TQ562", ("LX183", "ZF941")),
+            ("¿Qué dato guardaste del depósito de la sala Estrella?", "477 dólares", ("TQ562",)),
         ]:
             r = q(prompt)
             assert expected in r["reply"] and all(x not in r["reply"] for x in absent), r
