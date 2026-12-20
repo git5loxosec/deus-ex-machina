@@ -84,6 +84,9 @@ DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/interpretacion.py"
 if [[ -n "$tree" ]]; then
     printf 'DEM ARM64 · %s bytes de ejecutable\n' "$(stat -c %s "$app")"
 fi
+if [[ -f "$suite/tests/defense_recovery.py" ]]; then
+    DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/defense_recovery.py"
+fi
 if [[ -n "$tree" || -f "$suite/tests/gateway_agenda.py" ]]; then
     DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/gateway_agenda.py"
 fi

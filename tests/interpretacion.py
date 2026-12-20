@@ -235,15 +235,15 @@ def explicit_workspace_creation():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
         q(":new Costa")
-        r = q("Crea una página con el título «Reunión de Costa» y el contenido «nieves351»", project="costa")
+        r = q("Crea una página con el título «Reunión de Costa» y el contenido «¿Dónde explica los préstamos? Capítulo 2; nota: y el contenido queda intacto.»", project="costa")
         assert "guardada y comprobada" in r["reply"], r
         assert r["rounds"] == 0 and not r["ticket"] and not r["steps"], r
-        assert "nieves351" in q("¿Qué contiene la página Reunión de Costa?", project="costa")["reply"]
+        assert "¿Dónde explica los préstamos?" in q("¿Qué contiene la página Reunión de Costa?", project="costa")["reply"]
         assert "Reunión de Costa" not in q("¿Cuáles son mis páginas?")["reply"]
         path = Path(tmp)/"work/projects/costa/.presence/memory.db"
         with sqlite3.connect(path) as db:
             rows = db.execute("SELECT title,body,revision FROM workspace_pages").fetchall()
-            assert rows == [("Reunión de Costa", "nieves351", 1)]
+            assert rows == [("Reunión de Costa", "¿Dónde explica los préstamos? Capítulo 2; nota: y el contenido queda intacto.", 1)]
         print("OK · creación natural con campos explícitos, persistencia y proyecto correcto", flush=True)
 
 

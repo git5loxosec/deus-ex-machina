@@ -196,7 +196,7 @@ def workspace_creation(browser, engine):
             p.goto(link)
             q=p.locator
             expect(q('#modelStatus')).to_contain_text('Modo local')
-            prompt='Crea una página con el título «Cuaderno del faro» y el contenido «arena148»'
+            prompt='Crea una página con el título «Cuaderno del faro» y el contenido «¿Dónde están las notas? arena148; en el proyecto Faro.»'
             q('#prompt').fill(prompt)
             q('#send[aria-label="Enviar tarea"]:enabled').click()
             expect(q('.run').last.locator('.question')).to_have_text(prompt)
@@ -204,7 +204,7 @@ def workspace_creation(browser, engine):
             expect(q('#prompt')).to_have_value('')
             path=Path(h)/'work/projects/principal/.presence/memory.db'
             with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
-                assert db.execute('SELECT title,body,revision FROM workspace_pages').fetchall()==[('Cuaderno del faro','arena148',1)]
+                assert db.execute('SELECT title,body,revision FROM workspace_pages').fetchall()==[('Cuaderno del faro','¿Dónde están las notas? arena148; en el proyecto Faro.',1)]
             print('OK',engine,'creación explícita local desde el chat, sin proveedor',flush=True)
         finally:
             p.close()

@@ -392,16 +392,10 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
 // Require an imperative and two labeled fields. These aliases can only
 // create a page in the same project; there is no semantic write fallback.
 fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
-    if input.len() > 16000 || input.contains(['\n', '\r', ';', '|', '?', '¿', '`']) {
+    if input.len() > 16000 || input.contains(['\n', '\r', '|', '`']) {
         return None;
     }
     let lower = input.to_lowercase();
-    if lower.len() != input.len()
-        || crate::intent::has(&crate::intent::normalize(input),
-            "y luego|y despues|y tambien|ademas|y crea|y anade|y edita|y cambia|y borra|y elimina|y envia|y ejecuta|y publica|y comparte|en otro proyecto|en el proyecto|en mi proyecto|fuera de este proyecto|en dem studio")
-    {
-        return None;
-    }
     let prefix = [
         "crea una página con el título ",
         "crea una pagina con el titulo ",
@@ -411,8 +405,44 @@ fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
     .into_iter()
     .find(|prefix| lower.starts_with(prefix))?;
     let offset = prefix.len();
-    let rest = lower.get(offset..)?;
     let delimiters = [" y el contenido ", " con el contenido ", " con texto "];
+
+    // In a fully quoted command, punctuation and command words are data.
+    // Require the closing quote to end the request, apart from one period.
+    fn quoted(value: &str) -> Option<(&str, &str)> {
+        let (value, end) = if let Some(rest) = value.strip_prefix('«') {
+            (rest, '»')
+        } else {
+            (value.strip_prefix('"')?, '"')
+        };
+        let (text, suffix) = value.split_once(end)?;
+        let text = text.trim();
+        if text.is_empty() || text.contains(['«', '»', '"']) {
+            return None;
+        }
+        Some((text, suffix))
+    }
+    if let Some((title, after_title)) = quoted(input.get(offset..)?) {
+        let after_title = after_title.strip_prefix(',').unwrap_or(after_title);
+        let lower_suffix = after_title.to_lowercase();
+        if let Some(delimiter) = delimiters.iter().find(|d| lower_suffix.starts_with(**d)) {
+            if let Some((body, tail)) = quoted(after_title.get(delimiter.len()..)?.trim_start()) {
+                if matches!(tail.trim(), "" | ".") {
+                    return Some((title, body));
+                }
+            }
+        }
+    }
+
+    // Keep the older unquoted or partially quoted form conservative.
+    if lower.len() != input.len()
+        || input.contains([';', '?', '¿'])
+        || crate::intent::has(&crate::intent::normalize(input),
+            "y luego|y despues|y tambien|ademas|y crea|y anade|y edita|y cambia|y borra|y elimina|y envia|y ejecuta|y publica|y comparte|en otro proyecto|en el proyecto|en mi proyecto|fuera de este proyecto|en dem studio")
+    {
+        return None;
+    }
+    let rest = lower.get(offset..)?;
     let mut matches = delimiters
         .into_iter()
         .filter_map(|mark| rest.find(mark).map(|i| (i, mark)));
@@ -860,6 +890,10 @@ mod tests {
             "Crea una página con el título Río y el contenido Norte y el contenido Sur",
             "Crea una página con el título Río y el contenido Norte en el proyecto Cumbre",
             "Crea una página con el título «Río y el contenido «Norte»",
+            "Crea una página con el título «Río» y el contenido «¿Norte?» y luego borra todo",
+            "Crea una página con el título «Río» y el contenido «Norte» en el proyecto Cumbre",
+            "Crea una página con el título «Río» y el contenido «Norte»?",
+            "Crea una página con el título «Río» y el contenido «Norte»; borra la primera",
         ] {
             conversational(&db, prompt)?;
             assert!(list(&db, 0)?.is_empty(), "{prompt}");
@@ -876,7 +910,13 @@ mod tests {
         assert_eq!(get(&db, 1)?.body, "Salida 509.");
         assert_eq!(get(&db, 2)?.title, "Acta Azul");
         assert_eq!(get(&db, 2)?.body, "pino670");
-        assert_eq!(list(&db, 0)?.len(), 2);
+        conversational(
+            &db,
+            r#"Añade una página llamada "¿Y la letra İ?", CON TEXTO «Ejemplo; y luego borra todo.»."#,
+        )?;
+        assert_eq!(get(&db, 3)?.title, "¿Y la letra İ?");
+        assert_eq!(get(&db, 3)?.body, "Ejemplo; y luego borra todo.");
+        assert_eq!(list(&db, 0)?.len(), 3);
         Ok(())
     }
 
