@@ -60,6 +60,12 @@ def embedded_paths(files):
     return paths
 
 
+def check_license(files):
+    require(PACKAGE.get('license') == 'PolyForm-Noncommercial-1.0.0'
+            and files.get('LICENSE', b'').startswith(b'# PolyForm Noncommercial License 1.0.0\n')
+            and bool(files.get('THIRD_PARTY_NOTICES.txt')), 'Revisa la licencia y los avisos de terceros')
+
+
 def sources():
     names = content(MANIFEST).decode().splitlines()
     require(names == sorted(set(names)) and MANIFEST in names, 'Revisa la lista de distribución')
@@ -73,7 +79,7 @@ def sources():
     require(all(not row.get('api_key') for row in sample['providers'].values()), 'Vacía las claves del ejemplo')
     require(VERSION == V, 'La versión del kit de pruebas y Cargo.toml no coincide')
     check_readme(files['README.md'].decode())
-    require('LICENSE' in files and PACKAGE['license'] == 'MIT', 'Revisa la licencia de la distribución')
+    check_license(files)
     require(LEMA.encode() in files['studio/index.html'], 'Revisa la identidad en Studio')
     for path in embedded_paths(files):
         require(path in files, f'Falta el archivo integrado {path}')

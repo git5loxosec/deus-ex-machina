@@ -179,4 +179,6 @@ El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir
 - [Gateway y Daemon (experimental)](docs/GATEWAY.md): API local versionada y ciclo de vida supervisado.
 - [Auditoría funcional](docs/AUDITORIA.md) · correcciones, resultados y pruebas pendientes en Android.
 - [Verificación](VERIFICACION.md) · pruebas reproducibles del núcleo, del navegador y de instalación.
-- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia MIT](LICENSE).
+- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia PolyForm Noncommercial 1.0.0](LICENSE).
+
+Los paquetes de esta rama incluyen el [texto de licencia del proyecto](LICENSE) y los [avisos de componentes de terceros](THIRD_PARTY_NOTICES.txt). Los paquetes ya difundidos con la licencia anterior conservan su propio texto de licencia.

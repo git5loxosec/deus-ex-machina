@@ -217,6 +217,19 @@ class Publicacion(unittest.TestCase):
                 self.assertIn(path, self.files)
                 self.assertIn(f'"{path}"', embedded)
 
+    def test_termux_exige_licencia_y_avisos_correctos(self):
+        contents = pkg.termux_sources(self.files)
+        pkg.check_license(contents)
+        for inconsistent in (
+            dict(contents, LICENSE=b'MIT License\n'),
+            dict(contents, LICENSE=b''),
+            dict(contents, **{'THIRD_PARTY_NOTICES.txt': b''}),
+        ):
+            with self.assertRaises(ValueError):
+                pkg.check_license(inconsistent)
+        with patch.dict(pkg.PACKAGE, license='MIT'), self.assertRaises(ValueError):
+            pkg.check_license(contents)
+
     def test_sin_datos_de_ejecucion(self):
         self.assertIn('LICENSE', self.files)
         self.assertFalse(any(name.startswith(('bin/', 'target/', 'dist/')) for name in self.files))
