@@ -732,10 +732,8 @@ impl Device {
                 json!({"id":id,"kind":kind,"delivery":state})
             })
             .collect();
-        Ok(
-            json!({"total":wanted.len(),"items":items,"at":now(),
-            "energy_observed":power.is_some(),"notification_enabled":opts.alerts}),
-        )
+        Ok(json!({"total":wanted.len(),"items":items,"at":now(),
+            "energy_observed":power.is_some(),"notification_enabled":opts.alerts}))
     }
     // Read-only capability evidence. Installation is not proof of device permission.
     pub fn evidence(&self, m: &Memory) -> Result<Value> {
@@ -1126,11 +1124,7 @@ impl Device {
                 let key = projects::random_id(16)?;
                 let mut slot = self.preview.lock().unwrap();
                 self.allowed()?;
-                slot.replace((
-                    format!("{id}/{key}"),
-                    projects::hash(&jpeg),
-                    Instant::now(),
-                ));
+                slot.replace((format!("{id}/{key}"), projects::hash(&jpeg), Instant::now()));
                 Ok(json!({"confirmation":key,"bytes":size}))
             }
             Wallpaper { jpeg, confirmation } => {
@@ -1194,11 +1188,9 @@ mod tests {
         *device.preview.lock().unwrap() =
             Some(("project/photo".into(), "digest".into(), Instant::now()));
         device.stop_managed();
-        assert!(
-            timeout(Duration::from_secs(1), cancel.notified())
-                .await
-                .is_ok()
-        );
+        assert!(timeout(Duration::from_secs(1), cancel.notified())
+            .await
+            .is_ok());
         assert!(device.preview.lock().unwrap().is_none());
         assert!(device.allowed().is_err());
         assert!(device.action("vibrate", &[]).await.is_err());
