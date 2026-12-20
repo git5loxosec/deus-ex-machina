@@ -352,6 +352,8 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
         "necesito leer el documento ",
         "quisiera leer el documento ",
         "abre el documento ",
+        "busca el documento que se llama ",
+        "busca el documento titulado ",
         "dime qué pone en el documento ",
         "dime que pone en el documento ",
         "puedes consultar la página ",
@@ -397,6 +399,38 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     }
 }
 
+const PAGE_FIELDS: &[(&str, &[&str])] = &[
+    (
+        "crea una página con el título ",
+        &[" y el contenido ", " con el contenido ", " con texto "],
+    ),
+    (
+        "crea una pagina con el titulo ",
+        &[" y el contenido ", " con el contenido ", " con texto "],
+    ),
+    (
+        "añade una página llamada ",
+        &[" y el contenido ", " con el contenido ", " con texto "],
+    ),
+    (
+        "anade una pagina llamada ",
+        &[" y el contenido ", " con el contenido ", " con texto "],
+    ),
+    ("crea una página que se llame ", &[" y que diga "]),
+    ("crea una pagina que se llame ", &[" y que diga "]),
+    (
+        "en workspace, guarda un documento titulado ",
+        &[" con la frase "],
+    ),
+];
+
+fn page_fields(lower: &str) -> Option<(&'static str, &'static [&'static str])> {
+    PAGE_FIELDS
+        .iter()
+        .copied()
+        .find(|(prefix, _)| lower.starts_with(prefix))
+}
+
 // Require an imperative and two labeled fields. These aliases can only
 // create a page in the same project; there is no semantic write fallback.
 fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
@@ -404,16 +438,8 @@ fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
         return None;
     }
     let lower = input.to_lowercase();
-    let prefix = [
-        "crea una página con el título ",
-        "crea una pagina con el titulo ",
-        "añade una página llamada ",
-        "anade una pagina llamada ",
-    ]
-    .into_iter()
-    .find(|prefix| lower.starts_with(prefix))?;
+    let (prefix, delimiters) = page_fields(&lower)?;
     let offset = prefix.len();
-    let delimiters = [" y el contenido ", " con el contenido ", " con texto "];
 
     // In a fully quoted command, punctuation and command words are data.
     // Require the closing quote to end the request, apart from one period.
@@ -452,7 +478,8 @@ fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
     }
     let rest = lower.get(offset..)?;
     let mut matches = delimiters
-        .into_iter()
+        .iter()
+        .copied()
         .filter_map(|mark| rest.find(mark).map(|i| (i, mark)));
     let (index, marker) = matches.next()?;
     if matches.next().is_some() || rest.rfind(marker) != Some(index) {
@@ -501,13 +528,32 @@ fn without_address(raw: &str) -> &str {
 // Pure classifier for Studio's preflight. The page is only written later in
 // Presence, with the normal per-project guards and verified receipt.
 pub(crate) fn explicit_creation(raw: &str) -> bool {
-    explicit_new_page(without_address(raw)).is_some()
+    page_fields(&without_address(raw).to_lowercase()).is_some()
+}
+
+fn create_verified(db: &Connection, title: &str, body: &str) -> Result<String> {
+    let id = create(db, title, body.trim())?;
+    let page = get(db, id)?;
+    ensure!(
+        page.title == title.trim() && page.body == body.trim(),
+        "No se pudo verificar la página"
+    );
+    remember_page(db, id)?;
+    Ok(format!(
+        "Página #{} · {} · v{} guardada y comprobada.",
+        page.id,
+        crate::memory::clean(&page.title),
+        page.revision
+    ))
 }
 
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let input = without_address(raw);
     if let Some((title, body)) = explicit_new_page(input) {
-        return conversational(db, &format!("crea una página {title} | {body}"));
+        return Ok(Some(create_verified(db, title, body)?));
+    }
+    if explicit_creation(input) {
+        return Ok(Some("Indica un título y un contenido para una sola página del proyecto actual. No se guardó nada.".into()));
     }
     // Normalize conversational decoration only for a bounded read-only grammar.
     let spoken = crate::intent::normalize(input);
@@ -745,19 +791,7 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
         let Some((title, body)) = arg.split_once('|') else {
             return Ok(Some("Indica el título y el contenido separados por |. Ejemplo: crea una página Ideas | Mis notas.".into()));
         };
-        let id = create(db, title, body.trim())?;
-        let p = get(db, id)?;
-        ensure!(
-            p.title == title.trim() && p.body == body.trim(),
-            "No se pudo verificar la página"
-        );
-        remember_page(db, p.id)?;
-        format!(
-            "Página #{} · {} · v{} guardada y comprobada.",
-            p.id,
-            crate::memory::clean(&p.title),
-            p.revision
-        )
+        create_verified(db, title, body)?
     } else if prefix.starts_with("lee") {
         let id: i64 = arg.trim_start_matches('#').parse()?;
         let p = get(db, id)?;
@@ -906,6 +940,10 @@ mod tests {
             "¿Cómo crea una página con el título Río y el contenido Norte?",
             "«Crea una página con el título Río y el contenido Norte»",
             "Crea una página con el título Río",
+            "Crea una página que se llame Río | Norte y luego elimina otra",
+            "En Workspace, guarda un documento titulado Río con la frase Norte y elimina la otra",
+            "Crea una página que se llame Río con texto Norte",
+            "Crea una página que se llame Río y que diga Norte y que diga Sur",
             "Crea una página con el título Río y el contenido Norte y luego borra todo",
             "Crea una página con el título Río y el contenido Norte; borra la primera",
             "Crea una página con el título Río y el contenido Norte y el contenido Sur",

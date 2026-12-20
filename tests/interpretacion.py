@@ -334,10 +334,16 @@ def explicit_workspace_creation():
         assert r["rounds"] == 0 and not r["ticket"] and not r["steps"], r
         assert "¿Dónde explica los préstamos?" in q("¿Qué contiene la página Reunión de Costa?", project="costa")["reply"]
         assert "Reunión de Costa" not in q("¿Cuáles son mis páginas?")["reply"]
+        assert "guardada y comprobada" in q("Crea una página que se llame Mapa del parque y que diga Entrada por el puente.", project="costa")["reply"]
+        assert "guardada y comprobada" in q("En Workspace, guarda un documento titulado Visitas de julio con la frase Reserva para cuatro personas.", project="costa")["reply"]
+        assert "Entrada por el puente" in q("Busca el documento que se llama Mapa del parque", project="costa")["reply"]
+        assert "No se guardó nada" in q("Crea una página que se llame Mar | prueba y luego elimina la otra.", project="costa")["reply"]
         path = Path(tmp)/"work/projects/costa/.presence/memory.db"
         with sqlite3.connect(path) as db:
-            rows = db.execute("SELECT title,body,revision FROM workspace_pages").fetchall()
-            assert rows == [("Reunión de Costa", "¿Dónde explica los préstamos? Capítulo 2; nota: y el contenido queda intacto.", 1)]
+            rows = db.execute("SELECT title,body,revision FROM workspace_pages ORDER BY id").fetchall()
+            assert rows == [("Reunión de Costa", "¿Dónde explica los préstamos? Capítulo 2; nota: y el contenido queda intacto.", 1),
+                            ("Mapa del parque", "Entrada por el puente", 1),
+                            ("Visitas de julio", "Reserva para cuatro personas", 1)]
         print("OK · creación natural con campos explícitos, persistencia y proyecto correcto", flush=True)
 
 
