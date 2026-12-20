@@ -21,6 +21,7 @@ mod memory;
 mod mission;
 mod oauth;
 mod objective;
+mod orchestration;
 mod plugin_api;
 mod plugins;
 mod portrait;
@@ -94,7 +95,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
 :android · :bateria · :carga tarea · :android avisos si · :android apagar
 :agenda  ·  :tareas  ·  :aviso tarea en 10 minutos  ·  :tarea título | alta | mañana  ·  :plan objetivo | paso 1 | paso 2
-:paso [n]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
+:paso [n]  ·  :orquestar ID [límite]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
 :projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
 :respaldo-memoria  ·  :restaurar-memoria ID
 :contexto  ·  :recordar tema  ·  :remember texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
@@ -172,6 +173,12 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
+    if cmd == ":orquestar" {
+        let (root, limit) = orchestration::parse(arg)?;
+        let report = orchestration::execute(app, id, root, limit, true).await?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let routed = agenda::in_project(&app.store, line)?;
     let line = if let Some((target, task)) = &routed {
         id.clone_from(target);

@@ -155,6 +155,10 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
             post(gateway_query).layer(DefaultBodyLimit::max(32768)),
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route(
+            "/gateway/v1/projects/:id/orchestrate",
+            post(gateway_orchestrate).layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/defense/pause", post(pause))
         .route("/live", get(live_state).post(live_change))
         .route("/live/report", post(live_report))
@@ -291,6 +295,23 @@ async fn gateway_query(
         StatusCode::ACCEPTED,
         Json(json!({"version":1,"project":id,"run":run})),
     ))
+}
+
+#[derive(Deserialize)]
+struct Orchestrate {
+    root: u32,
+    #[serde(default = "crate::orchestration::default_limit")]
+    limit: u8,
+}
+
+async fn gateway_orchestrate(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<Orchestrate>,
+) -> Reply {
+    w.trusted_ui()?;
+    let report = crate::orchestration::execute(&w.app, &id, b.root, b.limit, false).await?;
+    ok(json!(report))
 }
 
 async fn gateway_run(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {

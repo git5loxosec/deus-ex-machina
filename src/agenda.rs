@@ -935,6 +935,47 @@ fn number(s: &str) -> Result<u32> {
         .filter(|v| *v > 0)
         .context("Indica el número de tarea. Por ejemplo, «ejecuta la tarea 2».")
 }
+/// Restringe la sesión al plan cuyo primer paso eligió el usuario.
+pub fn workflow_ids(m: &Memory, root: u32) -> Result<Vec<u32>> {
+    let b = read(&m.db()?)?;
+    let first = b.get(root)?;
+    ensure!(
+        !first.group.is_empty() && first.after.is_none() && !first.reminder,
+        "Elige el primer paso de un plan."
+    );
+    let mut ids = vec![root];
+    for t in b.items.iter().skip(root as usize) {
+        if !t.reminder && t.group == first.group && t.after.is_some_and(|p| ids.contains(&p)) {
+            ids.push(t.id);
+        }
+    }
+    Ok(ids)
+}
+
+#[derive(PartialEq, Eq)]
+pub enum WorkflowStep {
+    Complete,
+    Ready,
+    Barrier(&'static str),
+}
+
+/// No confundir una respuesta exitosa con un entregable realmente comprobado.
+pub fn workflow_step(m: &Memory, id: u32) -> Result<WorkflowStep> {
+    let b = read(&m.db()?)?;
+    let t = b.get(id)?;
+    if !b.ready(t) {
+        return Ok(WorkflowStep::Barrier("dependency"));
+    }
+    Ok(match t.stage {
+        Hecha if !t.path.is_empty() && !t.clone().verify(m) => WorkflowStep::Barrier("stale"),
+        Hecha => WorkflowStep::Complete,
+        Pendiente if !t.reminder => WorkflowStep::Ready,
+        Aprobacion => WorkflowStep::Barrier("approval"),
+        Revision => WorkflowStep::Barrier("review"),
+        _ => WorkflowStep::Barrier("blocked"),
+    })
+}
+
 pub fn select(m: &Memory, raw: &str) -> Result<Option<(u32, String)>> {
     let Some(Command::Step(arg)) = command(raw) else {
         return Ok(None);
