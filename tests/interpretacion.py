@@ -207,6 +207,27 @@ def reminder_listing():
         print("OK · lectura de avisos sin mutaciones ni cruce de proyectos", flush=True)
 
 
+def saved_fact_paraphrases():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        q("Recuerda que el presupuesto de Azahar es 66018.")
+        q("Recuerda que la etiqueta de Salitre es cumbre704.")
+        for request, fact in (
+            ("¿Qué figura en la memoria acerca del presupuesto de Azahar?", "66018"),
+            ("¿Cuánto habíamos anotado para el presupuesto de Azahar?", "66018"),
+            ("Necesito lo que recuerdas acerca de la etiqueta de Salitre.", "cumbre704"),
+        ):
+            r = q(request)
+            assert fact in r["reply"].split("\n\n")[0], r
+            assert r["rounds"] == 0 and not r["ticket"] and not r["steps"], r
+        q("Recuérdame el dato de Azahar mañana a las 10:00")
+        db = Path(tmp)/"work/projects/principal/.presence/memory.db"
+        with sqlite3.connect(db) as conn:
+            agenda = json.loads(conn.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()[0])
+            assert len(agenda["items"]) == 1 and agenda["items"][0]["reminder"]
+        print("OK · recuperar hechos con perífrasis sin cambiar decisiones o agenda", flush=True)
+
+
 def named_workspace_read():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
@@ -566,6 +587,7 @@ if __name__ == "__main__":
     workspace_backup()
     read_scope_and_scheduling()
     reminder_listing()
+    saved_fact_paraphrases()
     named_workspace_read()
     vocabulary()
     phrases()

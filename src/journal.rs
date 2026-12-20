@@ -45,6 +45,52 @@ pub(crate) fn decision_body(text: &str) -> String {
     clean(body)
 }
 
+fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
+    if q.len() > 320 || q.contains([';', '|', '`', '/', '&', '=']) {
+        return None;
+    }
+    let recall = normalized.trim();
+    let recall = ["oye ", "por favor ", "dime porfa ", "dime ", "puedes "]
+        .into_iter()
+        .find_map(|prefix| recall.strip_prefix(prefix))
+        .unwrap_or(recall);
+    let frames = [
+        "que quedo registrado en la memoria",
+        "que quedo guardado",
+        "que figura en la memoria",
+        "que dato teniamos anotado",
+        "que teniamos anotado",
+        "que guardamos en memoria",
+        "que habiamos anotado",
+        "cuanto habiamos anotado",
+        "que informacion conservamos",
+        "que es lo que recuerdas",
+        "necesito lo que recuerdas",
+        "recupera la nota",
+        "confirmame el dato que guardaste",
+        "dame el dato guardado",
+        "dame el dato almacenado",
+        "el dato guardado",
+        "segun nuestras notas cual era",
+        "segun mis notas cual era",
+    ];
+    let remainder = frames
+        .into_iter()
+        .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))?;
+    let term = ["acerca de ", "sobre ", "del ", "de ", "para ", "con "]
+        .into_iter()
+        .find_map(|f| remainder.strip_prefix(f))
+        .unwrap_or(remainder);
+    let n = normalize(term);
+    if term.is_empty()
+        || crate::intent::has(&n,
+            "manana|pasado manana|a las|dentro de|esta noche|esta tarde|minutos|horas|y luego|y despues|ademas|y borra|y cambialo|y cambia|y edita|y elimina|y escribe|y crea|y envia|y comparte")
+    {
+        return None;
+    }
+    Some(Local::Recall(term.to_owned()))
+}
+
 pub fn local(q: &str) -> Option<Local> {
     if q == ":contexto" {
         return Some(Local::Overview);
@@ -139,6 +185,9 @@ pub fn local(q: &str) -> Option<Local> {
             }
             return Some(Local::Recall(term.trim().to_owned()));
         }
+    }
+    if let Some(query) = explicit_saved_fact(q, lead) {
+        return Some(query);
     }
     if !q.contains('?')
         && DECISION_PREFIXES
@@ -431,4 +480,28 @@ pub fn overview(m: &Memory) -> Result<String> {
         return Ok("Este proyecto todavía no tiene conversaciones ni decisiones guardadas.".into());
     }
     Ok(result.join("\n\n"))
+}
+
+#[cfg(test)]
+mod saved_fact_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_recall_does_not_consume_scheduled_or_compound_requests() {
+        for line in [
+            "¿Qué figura en la memoria sobre el informe de Neblina?",
+            "Dame el dato almacenado del proyecto Isla",
+        ] {
+            assert!(matches!(local(line), Some(Local::Recall(_))), "{line}");
+        }
+        for line in [
+            "No me digas qué figura en la memoria sobre el informe",
+            "¿Qué quedó registrado en la memoria acerca de Isla y luego borra la nota?",
+            "Dame el dato guardado de Isla mañana a las nueve",
+            "Recupera la nota sobre Isla; cambia el título",
+            "Recuérdame el dato de Isla mañana a las 10:00",
+        ] {
+            assert!(!matches!(local(line), Some(Local::Recall(_))), "{line}");
+        }
+    }
 }
