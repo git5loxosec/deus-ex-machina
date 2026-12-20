@@ -55,6 +55,24 @@ def recall(compare=False):
         assert "No encontré" in query(":recordar doctor", project="isla")["reply"]
 
 
+def recall_saved_facts():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        note = "Mi proyecto experimental se llama Faro Atlas, su código es 8062 y su objetivo es diseñar un visor de mapas."
+        recorded = q("Recuerda que " + note)
+        assert recorded["decision"] and "Anoté" in recorded["reply"]
+        # session() invokes a fresh DEM process for every query.
+        asked = q("¿Qué recuerdas sobre Faro Atlas?")
+        answer = asked["reply"].split("\n\n")[0]
+        assert answer == "Lo que me pediste recordar: " + note, answer
+        assert asked["rounds"] == 0 and not asked["steps"] and not asked["ticket"]
+        again = q("¿Qué recuerdas sobre Faro Atlas?")
+        assert again["reply"].split("\n\n")[0] == answer
+        q(":new Isla")
+        assert "No encontré" in q("¿Qué recuerdas sobre Faro Atlas?", project="isla")["reply"]
+        print("OK · memoria guardada en forma de respuesta, dos reinicios y aislamiento", flush=True)
+
+
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
 CONCEPTS = [
     ("escuela", "colegio"), ("ordenador", "computadora"), ("ropa", "vestimenta"),
@@ -388,6 +406,7 @@ def continuity_benchmark():
 
 if __name__ == "__main__":
     recall()
+    recall_saved_facts()
     vocabulary()
     phrases()
     provider()

@@ -9,6 +9,42 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+const DECISION_PREFIXES: &[&str] = &[
+    " recuerda que ",
+    " dem recuerda que ",
+    " no olvides que ",
+    " guarda esta decision ",
+    " para el futuro recuerda que ",
+    " recuerda esto ",
+    " guarda en memoria ",
+    " guarda en tu memoria ",
+    " anota que ",
+    " ten presente que ",
+    " decidimos que ",
+    " hemos decidido que ",
+    " acordamos que ",
+    " mi preferencia es ",
+    " para este proyecto recuerda ",
+];
+
+pub(crate) fn decision_body(text: &str) -> String {
+    let n = normalize(text);
+    let mut body = text.trim();
+    if let Some(prefix) = DECISION_PREFIXES
+        .iter()
+        .find(|prefix| n.starts_with(**prefix))
+    {
+        // Keep accents, case and punctuation from the saved message.
+        for _ in prefix.split_whitespace() {
+            let Some((_, tail)) = body.split_once(char::is_whitespace) else {
+                return clean(text);
+            };
+            body = tail.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ','));
+        }
+    }
+    clean(body)
+}
+
 pub fn local(q: &str) -> Option<Local> {
     if q == ":contexto" {
         return Some(Local::Overview);
@@ -92,25 +128,9 @@ pub fn local(q: &str) -> Option<Local> {
         }
     }
     if !q.contains('?')
-        && [
-            " recuerda que ",
-            " dem recuerda que ",
-            " no olvides que ",
-            " guarda esta decision ",
-            " para el futuro recuerda que ",
-            " recuerda esto ",
-            " guarda en memoria ",
-            " guarda en tu memoria ",
-            " anota que ",
-            " ten presente que ",
-            " decidimos que ",
-            " hemos decidido que ",
-            " acordamos que ",
-            " mi preferencia es ",
-            " para este proyecto recuerda ",
-        ]
-        .iter()
-        .any(|s| n.starts_with(s))
+        && DECISION_PREFIXES
+            .iter()
+            .any(|prefix| n.starts_with(*prefix))
         && !sensitive(q)
     {
         return Some(Local::Decision(q.to_owned()));

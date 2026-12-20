@@ -655,18 +655,39 @@ pub async fn handle(
         }
         Local::Overview => r.reply = crate::journal::overview(m)?,
         Local::Recall(query) => {
-            let hits: Vec<_> = m
-                .recall(&query)?
-                .into_iter()
-                .take(4)
-                .map(|(seq, text)| {
-                    if seq < 0 {
-                        format!("Nota fijada · {text}")
+            use rusqlite::OptionalExtension;
+            let db = m.db()?;
+            let mut hits = Vec::new();
+            for (seq, summary) in m.recall(&query)?.into_iter().take(4) {
+                let hit = if seq < 0 {
+                    format!("Nota fijada · {}", crate::memory::clip(&summary, 680))
+                } else {
+                    let decision: Option<String> = db.query_row(
+                        "SELECT json_extract(data,'$.decision') FROM runs WHERE seq=?1 AND json_extract(data,'$.status')='done'",
+                        [seq],
+                        |row| row.get::<_, Option<String>>(0),
+                    ).optional()?.flatten();
+                    if let Some(decision) = decision {
+                        let body = crate::journal::decision_body(&decision);
+                        if body.is_empty() {
+                            continue;
+                        }
+                        format!(
+                            "Lo que me pediste recordar: {}",
+                            crate::memory::clip(&body, 680)
+                        )
                     } else {
-                        format!("Turno {seq}\n{}", crate::memory::clip(&text, 680))
+                        format!(
+                            "En una conversación anterior (turno {seq}):
+{}",
+                            crate::memory::clip(&summary, 680)
+                        )
                     }
-                })
-                .collect();
+                };
+                if !hits.contains(&hit) {
+                    hits.push(hit);
+                }
+            }
             r.reply = if hits.is_empty() {
                 "No encontré esa referencia en las conversaciones de este proyecto.".into()
             } else {
