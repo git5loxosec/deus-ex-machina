@@ -18,6 +18,7 @@ const DECISION_PREFIXES: &[&str] = &[
     " recuerda esto ",
     " guarda en memoria ",
     " guarda en tu memoria ",
+    " guarda el dato de que ",
     " anota que ",
     " ten presente que ",
     " decidimos que ",
@@ -57,11 +58,16 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
     let saved_qualifier = recall
         .strip_prefix("segun lo que dejamos guardado ")
         .or_else(|| recall.strip_prefix("segun lo que anotamos "))
+        .or_else(|| recall.strip_prefix("segun lo guardado "))
         .and_then(|tail| {
-            ["cual es ", "cual era ", "cuanto es "]
+            ["cual es ", "cual era ", "cuanto es ", "donde "]
                 .into_iter()
                 .find_map(|mark| tail.strip_prefix(mark))
         });
+    let saved_suffix = ["cual es ", "cual era ", "donde esta "]
+        .into_iter()
+        .find_map(|mark| recall.strip_prefix(mark))
+        .and_then(|tail| tail.strip_suffix(" que guardaste"));
     let saved_field = recall
         .strip_prefix("que ")
         .and_then(|tail| {
@@ -101,11 +107,14 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
         "segun nuestras notas cual era",
         "segun mis notas cual era",
     ];
-    let remainder = saved_qualifier.or(saved_field).or_else(|| {
-        frames
-            .into_iter()
-            .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))
-    })?;
+    let remainder = saved_qualifier
+        .or(saved_suffix)
+        .or(saved_field)
+        .or_else(|| {
+            frames
+                .into_iter()
+                .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))
+        })?;
     let term = ["acerca de ", "sobre ", "del ", "de ", "para ", "con "]
         .into_iter()
         .find_map(|f| remainder.strip_prefix(f))
@@ -520,6 +529,8 @@ mod saved_fact_tests {
         for line in [
             "¿Qué figura en la memoria sobre el informe de Neblina?",
             "Dame el dato almacenado del proyecto Isla",
+            "¿Cuál es la capacidad del estuche que guardaste?",
+            "Según lo guardado, ¿dónde está la reserva del taller?",
         ] {
             assert!(matches!(local(line), Some(Local::Recall(_))), "{line}");
         }
@@ -529,8 +540,17 @@ mod saved_fact_tests {
             "Dame el dato guardado de Isla mañana a las nueve",
             "Recupera la nota sobre Isla; cambia el título",
             "Recuérdame el dato de Isla mañana a las 10:00",
+            "¿Cuál es la capacidad del estuche?",
+            "¿Cuál es la capacidad del estuche que guardaste y luego borra la nota?",
         ] {
             assert!(!matches!(local(line), Some(Local::Recall(_))), "{line}");
         }
+    }
+
+    #[test]
+    fn explicit_save_keeps_fact_text() {
+        let line = "Guarda el dato de que la caja Ícaro está en el nivel tres.";
+        assert!(matches!(local(line), Some(Local::Decision(_))));
+        assert_eq!(decision_body(line), "la caja Ícaro está en el nivel tres.");
     }
 }
