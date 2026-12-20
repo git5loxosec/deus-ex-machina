@@ -43,7 +43,7 @@ for item in "${items[@]}"; do
 done
 check_memory() {
     local_dem ":recordar $1" > resultado
-    if ! grep -m1 '^Usuario: ' resultado | grep -qw "$2"; then
+    if ! grep -m1 '^Lo que me pediste recordar: ' resultado | grep -qw "$2"; then
         printf 'No recuperé el dato esperado para «%s».\n' "$1" >&2
         exit 1
     fi
