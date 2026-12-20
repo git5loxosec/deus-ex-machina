@@ -207,6 +207,27 @@ def reminder_listing():
         print("OK · lectura de avisos sin mutaciones ni cruce de proyectos", flush=True)
 
 
+def named_workspace_read():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        q("Crea una página Brújula verde | salinas019")
+        q("Crea una página Atlas | farallon673")
+        q(":new Isla")
+        q("Crea una página Brújula verde | coral846", project="isla")
+        r = q("¿Qué pone en la página «Brújula verde»?")
+        assert "salinas019" in r["reply"] and "coral846" not in r["reply"], r
+        assert r["rounds"] == 0 and not r["steps"] and not r["ticket"]
+        r = q("Quisiera leer el documento Brújula verde.", project="isla")
+        assert "coral846" in r["reply"] and "salinas019" not in r["reply"], r
+        q("Crea una página Brújula verde | repetida371")
+        r = q("Lee la página Brújula verde")
+        assert "#1" in r["reply"] and "#3" in r["reply"] and "salinas019" not in r["reply"], r
+        path = Path(tmp)/"work/projects/principal/.presence/memory.db"
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT revision FROM workspace_pages ORDER BY id").fetchall() == [(1,), (1,), (1,)]
+        print("OK · lectura por título exacto, duplicados aclarados y aislamiento", flush=True)
+
+
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
 CONCEPTS = [
     ("escuela", "colegio"), ("ordenador", "computadora"), ("ropa", "vestimenta"),
@@ -545,6 +566,7 @@ if __name__ == "__main__":
     workspace_backup()
     read_scope_and_scheduling()
     reminder_listing()
+    named_workspace_read()
     vocabulary()
     phrases()
     provider()

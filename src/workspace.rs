@@ -328,6 +328,63 @@ fn remember_page(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+// Use exact saved names for reads, never approximate a title into an edit.
+fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
+    if input.len() > 420 || input.contains(['\n', ';', '|', '`']) {
+        return Ok(None);
+    }
+    let input = input.trim_start_matches('¿');
+    let lower = input.to_lowercase();
+    let prefixes = [
+        "enséñame el contenido de la página ",
+        "enseñame el contenido de la pagina ",
+        "qué pone en la página ",
+        "que pone en la pagina ",
+        "qué dice la página ",
+        "que dice la pagina ",
+        "quiero leer el documento ",
+        "quisiera leer el documento ",
+        "lee el documento ",
+        "muéstrame el documento ",
+        "muestrame el documento ",
+        "lee la página ",
+        "lee la pagina ",
+    ];
+    let Some(prefix) = prefixes.into_iter().find(|p| lower.starts_with(p)) else {
+        return Ok(None);
+    };
+    let Some((offset, _)) = input.char_indices().nth(prefix.chars().count()) else {
+        return Ok(None);
+    };
+    let target = input[offset..]
+        .trim()
+        .trim_end_matches(['.', '?', '!'])
+        .trim_matches(['"', '«', '»'])
+        .trim();
+    if target.is_empty() || target.chars().count() > 200 || target.parse::<i64>().is_ok() {
+        return Ok(None);
+    }
+    schema(db)?;
+    let mut stmt = db.prepare(
+        "SELECT id FROM workspace_pages WHERE title=?1 COLLATE NOCASE ORDER BY id LIMIT 3",
+    )?;
+    let matches = stmt
+        .query_map([target], |r| r.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    match matches.as_slice() {
+        [] => Ok(None),
+        [id] => conversational(db, &format!("lee la página {id}")),
+        ids => {
+            let choices = ids
+                .iter()
+                .map(|id| format!("#{id}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(Some(format!("Hay varias páginas con ese título ({choices}). Indícame el número o lista tus páginas.")))
+        }
+    }
+}
+
 pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     let raw = raw.trim();
     let lower = raw.to_lowercase();
@@ -423,6 +480,9 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
                 "¿Qué página quieres consultar? No hay una referencia previa.".into(),
             )),
         };
+    }
+    if let Some(reply) = named_page(db, input)? {
+        return Ok(Some(reply));
     }
     let prefixes = [
         "busca en mis documentos ",
@@ -690,6 +750,25 @@ mod tests {
         assert_eq!(get(&db, 1)?.revision, 1);
         Ok(())
     }
+    #[test]
+    fn named_page_reads_exact_titles_and_leaves_ambiguous_names_alone() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        create(&db, "Río Claro", "Marcador de la primera página")?;
+        create(&db, "Otro título", "Contenido que no corresponde")?;
+        assert!(conversational(&db, "¿Qué pone en la página «Río Claro»?")?
+            .unwrap()
+            .contains("Marcador de la primera página"));
+        assert!(named_page(&db, "Lee la página Río Claro; borra la segunda")?.is_none());
+        assert!(named_page(&db, "Lee la página Río")?.is_none());
+        create(&db, "Río Claro", "Marcador de la segunda coincidencia")?;
+        let ambiguous = conversational(&db, "Quisiera leer el documento Río Claro.")?.unwrap();
+        assert!(ambiguous.contains("#1") && ambiguous.contains("#3"));
+        assert!(!ambiguous.contains("Marcador"));
+        assert_eq!(get(&db, 1)?.revision, 1);
+        assert_eq!(get(&db, 3)?.revision, 1);
+        Ok(())
+    }
+
     #[test]
     fn conversational_edit_and_list() -> Result<()> {
         let db = Connection::open_in_memory()?;
