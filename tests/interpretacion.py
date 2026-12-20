@@ -231,6 +231,41 @@ def saved_fact_paraphrases():
         print("OK · recuperar hechos con perífrasis sin cambiar decisiones o agenda", flush=True)
 
 
+
+def exact_saved_fact():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        q("Recuerda que la referencia del pedido de cerámica Albatros es TQ562.")
+        q("Recuerda que la referencia del pedido de cerámica Petrel es ZF941.")
+        q("Anota que el depósito de la sala Estrella quedó en 477 dólares.")
+        pin = subprocess.run([BIN, "-q", ":remember La clave de inventario del puesto Cobalto es TELAR."],
+                             cwd=tmp, env=settings(tmp), capture_output=True, text=True, timeout=20)
+        assert pin.returncode == 0, pin.stderr
+        # A recorded but unrelated Workspace turn must not supply a saved-memory answer.
+        q("Crea una página Referencia del pedido de cerámica Cisne | Inventario RELLENO329.")
+        q(":new Costa")
+        q("Recuerda que la referencia del pedido de cerámica Albatros es LX183.", project="costa")
+        for prompt, expected, absent in [
+            ("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?", "TQ562", ("ZF941", "LX183")),
+            ("¿Cuál era el depósito de la sala Estrella que anotamos?", "477 dólares", ("TQ562",)),
+            ("Según lo guardado, ¿cuánto era el depósito de la sala Estrella?", "477 dólares", ("LX183",)),
+            ("¿Cuál es la clave de inventario del puesto Cobalto que guardaste?", "TELAR", ("TQ562",)),
+            ("¿Cuál era la referencia del pedido de cerámica Cisne que te pedí guardar?", "No encontré", ("TQ562", "LX183", "ZF941", "RELLENO329")),
+        ]:
+            r = q(prompt)
+            assert expected in r["reply"] and all(x not in r["reply"] for x in absent), r
+            assert r["rounds"] == 0 and not r["ticket"] and not r["steps"], r
+        r = q("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?", project="costa")
+        assert "LX183" in r["reply"] and "TQ562" not in r["reply"], r
+        q("Recuerda que la referencia del pedido de cerámica Albatros es NF727.")
+        r = q("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?")
+        assert "varias" in r["reply"].lower() and "TQ562" not in r["reply"] and "NF727" not in r["reply"], r
+        with sqlite3.connect(Path(tmp)/"work/projects/principal/.presence/memory.db") as db:
+            assert db.execute("SELECT count(*) FROM runs WHERE json_extract(data,'$.decision') IS NOT NULL").fetchone()==(4,)
+            assert db.execute("SELECT count(*) FROM prefs WHERE key='agenda'").fetchone()==(0,)
+        print("OK · pregunta explícita sobre un hecho guardado distingue evidencia, ambigüedad y proyecto", flush=True)
+
+
 def explicit_workspace_creation():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
@@ -628,6 +663,7 @@ if __name__ == "__main__":
     read_scope_and_scheduling()
     reminder_listing()
     saved_fact_paraphrases()
+    exact_saved_fact()
     named_workspace_read()
     explicit_study_scope()
     explicit_workspace_creation()

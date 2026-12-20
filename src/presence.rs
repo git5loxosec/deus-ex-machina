@@ -433,7 +433,10 @@ impl Presence {
             } else if crate::agenda::recognized(&r.prompt)
                 && !matches!(
                     crate::journal::local(&r.prompt),
-                    Some(crate::continuity::Local::Recall(_))
+                    Some(
+                        crate::continuity::Local::Recall(_)
+                            | crate::continuity::Local::SavedFact(_)
+                    )
                 )
             {
                 crate::agenda::respond(self, m, r, stop).await?;

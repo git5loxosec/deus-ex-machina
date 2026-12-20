@@ -206,6 +206,16 @@ def workspace_creation(browser, engine):
             with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
                 assert db.execute('SELECT title,body,revision FROM workspace_pages').fetchall()==[('Cuaderno del faro','¿Dónde están las notas? arena148; en el proyecto Faro.',1)]
             print('OK',engine,'creación explícita local desde el chat, sin proveedor',flush=True)
+            commands = [
+                ('Recuerda que el número de la ficha de traslado Coral es 6387.', 'Anoté tu decisión'),
+                ('¿Cuál era el número de la ficha de traslado Coral que guardaste?', '6387'),
+            ]
+            for line, expected in commands:
+                q('#prompt').fill(line)
+                q('#send[aria-label="Enviar tarea"]:enabled').click()
+                expect(q('.run').last.locator('.question')).to_have_text(line)
+                expect(q('.run').last.locator('.answer.done')).to_contain_text(expected)
+            print('OK',engine,'consulta explícita de memoria desde el chat, sin proveedor',flush=True)
         finally:
             p.close()
             app.terminate()

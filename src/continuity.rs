@@ -37,6 +37,7 @@ pub enum Local {
     Decision(String),
     Overview,
     Recall(String),
+    SavedFact(String),
     Swap,
     Portrait(String),
     Choices(Vec<Run>),
@@ -666,6 +667,7 @@ pub async fn handle(
             r.reply = "Anoté tu decisión en la memoria de este proyecto.".into()
         }
         Local::Overview => r.reply = crate::journal::overview(m)?,
+        Local::SavedFact(subject) => r.reply = crate::journal::exact_saved_answer(m, &subject)?,
         Local::Recall(query) => {
             use rusqlite::OptionalExtension;
             let db = m.db()?;

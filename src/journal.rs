@@ -120,6 +120,91 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
     Some(Local::Recall(term.to_owned()))
 }
 
+// A direct question marked as referring to a saved fact must not treat
+// an arbitrary prior conversation as evidence.
+fn exact_saved_subject(raw: &str, lead: &str) -> Option<String> {
+    let prompt = raw.trim();
+    if prompt.len() > 320
+        || !prompt.ends_with('?')
+        || prompt.matches('?').count() != 1
+        || prompt.contains(['\n', '\r', ';', '|', '`', '/', '&', '=', '«', '»', '"'])
+    {
+        return None;
+    }
+    let line = lead.trim();
+    let (line, marked_first) = line
+        .strip_prefix("segun lo guardado ")
+        .map_or((line, false), |tail| (tail, true));
+    let rest = [
+        "cual es ",
+        "cual era ",
+        "cuanto es ",
+        "cuanto era ",
+        "cuanto quedo ",
+    ]
+    .into_iter()
+    .find_map(|p| line.strip_prefix(p))?;
+    let subject = if marked_first {
+        rest
+    } else {
+        [" que guardaste", " que anotamos", " que te pedi guardar"]
+            .into_iter()
+            .find_map(|tag| rest.strip_suffix(tag))?
+    };
+    let subject = ["el ", "la ", "los ", "las "]
+        .into_iter()
+        .find_map(|article| subject.strip_prefix(article))
+        .unwrap_or(subject);
+    if !(2..=16).contains(&subject.split_whitespace().count())
+        || crate::intent::has(
+            &normalize(subject),
+            "y|o|no|nunca|hoy|manana|ayer|a las|dentro de|en otro proyecto|en el proyecto|en mi proyecto|del otro proyecto",
+        )
+    {
+        return None;
+    }
+    Some(subject.to_owned())
+}
+
+pub(crate) fn exact_saved_answer(m: &Memory, subject: &str) -> Result<String> {
+    let db = m.db()?;
+    let snapshot = db.unchecked_transaction()?;
+    let phrase = normalize(subject);
+    let mut found: Option<String> = None;
+    let mut decisions = snapshot.prepare(
+        "SELECT json_extract(r.data,'$.decision') FROM journal j JOIN runs r ON r.seq=j.seq
+         WHERE j.kind='decision' AND j.state='done' AND json_extract(r.data,'$.status')='done'
+           AND json_type(r.data,'$.decision')='text' ORDER BY j.seq DESC",
+    )?;
+    let mut rows = decisions.query([])?;
+    while let Some(row) = rows.next()? {
+        let body = decision_body(&row.get::<_, String>(0)?);
+        if !normalize(&body).contains(&phrase) {
+            continue;
+        }
+        if found.as_ref().is_some_and(|prev| prev != &body) {
+            return Ok("Hay varias anotaciones que coinciden. Indica un dato más específico para distinguirlas.".into());
+        }
+        found = Some(body);
+    }
+    for pin in Memory::read_pins(&snapshot)? {
+        if !normalize(&pin.text).contains(&phrase) {
+            continue;
+        }
+        if found.as_ref().is_some_and(|prev| prev != &pin.text) {
+            return Ok("Hay varias anotaciones que coinciden. Indica un dato más específico para distinguirlas.".into());
+        }
+        found = Some(pin.text);
+    }
+    Ok(found.map_or_else(
+        || {
+            "No encontré ese dato exacto entre las decisiones y notas guardadas de este proyecto."
+                .into()
+        },
+        |body| format!("Dato guardado en este proyecto: {}", clip(&body, 680)),
+    ))
+}
+
 pub fn local(q: &str) -> Option<Local> {
     if q == ":contexto" {
         return Some(Local::Overview);
@@ -160,6 +245,9 @@ pub fn local(q: &str) -> Option<Local> {
         if let Some(tail) = lead.strip_prefix(filler).filter(|s| s.starts_with(' ')) {
             lead = tail;
         }
+    }
+    if let Some(subject) = exact_saved_subject(q, lead) {
+        return Some(Local::SavedFact(subject));
     }
     let recall = lead.replace(" del ", " de ");
     for prefix in [
@@ -531,6 +619,23 @@ mod saved_fact_tests {
             "Recuérdame el dato de Isla mañana a las 10:00",
         ] {
             assert!(!matches!(local(line), Some(Local::Recall(_))), "{line}");
+        }
+    }
+    #[test]
+    fn exact_saved_question_only_accepts_single_local_subject() {
+        assert!(matches!(
+            local("¿Cuál era el precio del tornillo Azul que guardaste?"),
+            Some(Local::SavedFact(s)) if s == "precio del tornillo azul"
+        ));
+        for line in [
+            "¿Cuál era el precio del tornillo Azul que guardaste y luego borra la nota?",
+            "¿Cuál era el precio del tornillo Azul y cambia la nota que guardaste?",
+            "¿Cuál era el precio del tornillo Azul que guardaste? Luego borra la nota",
+            "No me digas cuál era el precio del tornillo Azul que guardaste?",
+            "¿Cuál era el precio del tornillo Azul en otro proyecto que guardaste?",
+            "¿Cuál era el precio del tornillo Azul y del Verde que guardaste?",
+        ] {
+            assert!(!matches!(local(line), Some(Local::SavedFact(_))), "{line}");
         }
     }
 }
