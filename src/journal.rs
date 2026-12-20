@@ -81,7 +81,7 @@ pub fn local(q: &str) -> Option<Local> {
     }
     // Aplicar las contracciones solo a la búsqueda. La nota guardada conserva el original.
     let mut lead = n.as_str();
-    for filler in [" dem", " por favor", " porfa"] {
+    for filler in [" dem", " por favor", " porfa", " ahora dime", " dime"] {
         if let Some(tail) = lead.strip_prefix(filler).filter(|s| s.starts_with(' ')) {
             lead = tail;
         }
@@ -89,6 +89,14 @@ pub fn local(q: &str) -> Option<Local> {
     let recall = lead.replace(" del ", " de ");
     for prefix in [
         " que recuerdas sobre ",
+        " que dato guardaste sobre ",
+        " que dato guardaste de ",
+        " que dato anotaste sobre ",
+        " que dato anotaste de ",
+        " que datos guardaste de ",
+        " recuerdame el dato exacto de ",
+        " recuerdame el dato de ",
+        " recuerdame los datos de ",
         " que te conte sobre ",
         " que me dijiste de ",
         " que te habia dicho de ",
@@ -124,6 +132,11 @@ pub fn local(q: &str) -> Option<Local> {
         " que sabes de lo que hablamos sobre ",
     ] {
         if let Some(term) = recall.strip_prefix(prefix) {
+            if prefix.starts_with(" recuerdame ")
+                && crate::intent::has(&normalize(term),"hoy|manana|pasado manana|minutos|horas|semanas|lunes|martes|miercoles|jueves|viernes|sabado|domingo|a las|a la|dentro de|al mediodia|medianoche|esta noche|esta tarde|am|pm")
+            {
+                return None;
+            }
             return Some(Local::Recall(term.trim().to_owned()));
         }
     }

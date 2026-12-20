@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -336,6 +336,50 @@ pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
     } else {
         raw
     };
+    // Normalize conversational decoration only for a bounded read-only grammar.
+    let spoken = crate::intent::normalize(input);
+    let words = spoken.trim();
+    if matches!(
+        words,
+        "que paginas tengo"
+            | "que paginas hay"
+            | "que paginas hay en mi espacio de trabajo"
+            | "cuales son mis paginas"
+            | "cuales son los documentos de mi workspace"
+    ) {
+        return conversational(db, "lista mis páginas");
+    }
+    let spoken_page = [
+        "muestrame lo que dice la ",
+        "lee la ",
+        "muestrame la ",
+        "abre la ",
+    ]
+    .iter()
+    .find_map(|prefix| words.strip_prefix(prefix))
+    .and_then(|phrase| phrase.strip_suffix(" pagina"));
+    if let Some(ord) = spoken_page {
+        if let Some(number) = [
+            "primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "septima", "octava",
+            "novena", "decima",
+        ]
+        .iter()
+        .position(|name| *name == ord)
+        {
+            schema(db)?;
+            let shown = db
+                .query_row(
+                    "SELECT id FROM workspace_pages ORDER BY id LIMIT 1 OFFSET ?1",
+                    [number as i64],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
+            if let Some(page) = shown {
+                return conversational(db, &format!("lee la página {page}"));
+            }
+            return Ok(Some("No hay una página en esa posición.".into()));
+        }
+    }
     // Explicit aliases preserve the original arguments and never infer write permission.
     let aliases = [
         ("enséñame mis notas", "lista mis páginas"),

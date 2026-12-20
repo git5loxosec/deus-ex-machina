@@ -158,17 +158,34 @@ fn storage_question(q: &str) -> bool {
     let n = n.trim();
     let n = n.strip_prefix("dem ").unwrap_or(n);
     let n = n.strip_suffix(" por favor").unwrap_or(n);
-    matches!(
-        n,
-        "comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuantos gb libres tengo"
-            | "cuanto espacio libre tengo"
-            | "cuantos gb libres tengo"
-            | "cuanto almacenamiento libre tengo"
-            | "cuanto espacio queda en termux"
-            | "cuanto espacio libre hay en termux"
-            | "dime cuanto espacio libre tengo"
-            | "espacio disponible de mi proyecto"
-    )
+    if n=="comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuantos gb libres tengo" {
+        return true;
+    }
+    let frame = [
+        "cuanto ",
+        "cuantos ",
+        "de cuanto ",
+        "con cuanto ",
+        "dime cuanto ",
+        "dime cuantos ",
+        "muestra el ",
+        "muestrame el ",
+        "espacio disponible de ",
+    ];
+    if !frame.iter().any(|prefix| n.starts_with(prefix)) {
+        return false;
+    }
+    let allowed = "cuanto cuantos de con dime muestra muestrame el la mi este en para gb gigabytes espacio almacenamiento         disponible libres libre tengo queda hay dispongo cuento ahora carpeta proyecto termux dem que";
+    n.split_whitespace()
+        .all(|w| allowed.split_whitespace().any(|v| v == w))
+        && n.split_whitespace()
+            .any(|w| matches!(w, "espacio" | "almacenamiento" | "gb" | "gigabytes"))
+        && n.split_whitespace().any(|w| {
+            matches!(
+                w,
+                "disponible" | "libres" | "libre" | "dispongo" | "cuento" | "queda"
+            )
+        })
 }
 
 pub fn local(id: &str, q: &str) -> Option<Intent> {

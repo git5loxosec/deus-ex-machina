@@ -160,6 +160,25 @@ def workspace_backup():
         print("OK · copia Workspace: páginas, revisiones, bloques, jerarquía, relaciones y rollback", flush=True)
 
 
+def read_scope_and_scheduling():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        q("Recuerda que el informe de Delta usa la referencia matriz811.")
+        recalled = q("Recuérdame el dato del informe de Delta.")
+        assert "matriz811" in recalled["reply"] and recalled["goal"] == "Memoria del proyecto", recalled
+        planned = q("Recuérdame el dato del informe de Delta mañana a las 10:00")
+        assert planned["goal"] == "Plan del proyecto", planned
+        dbfile = Path(tmp)/"work/projects/principal/.presence/memory.db"
+        with sqlite3.connect(dbfile) as db:
+            board = json.loads(db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()[0])
+        assert len(board["items"]) == 1 and board["items"][0]["reminder"], board
+        q("Crea una página Marea | puerto491")
+        q("Crea una página Palma | semilla236")
+        assert "Marea" in q("¿Cuáles son mis páginas?")["reply"]
+        assert "semilla236" in q("Muéstrame la segunda página")["reply"]
+        print("OK · lectura ordinal, consulta de memoria y recordatorio fechado separados", flush=True)
+
+
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
 CONCEPTS = [
     ("escuela", "colegio"), ("ordenador", "computadora"), ("ropa", "vestimenta"),
@@ -496,6 +515,7 @@ if __name__ == "__main__":
     recall_saved_facts()
     storage_space()
     workspace_backup()
+    read_scope_and_scheduling()
     vocabulary()
     phrases()
     provider()

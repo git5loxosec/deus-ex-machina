@@ -430,7 +430,12 @@ impl Presence {
                 if let Some(result) = crate::agenda::local_step(m, r, task)? {
                     return Ok(result);
                 }
-            } else if crate::agenda::recognized(&r.prompt) {
+            } else if crate::agenda::recognized(&r.prompt)
+                && !matches!(
+                    crate::journal::local(&r.prompt),
+                    Some(crate::continuity::Local::Recall(_))
+                )
+            {
                 crate::agenda::respond(self, m, r, stop).await?;
                 return Ok(None);
             }
