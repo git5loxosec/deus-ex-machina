@@ -595,6 +595,7 @@ impl Device {
                 break;
             }
             if opts.haptics && matches!(kind, "Tarea terminada" | "Revisar propuesta") {
+                defense::status(root)?.allow()?;
                 let duration = if kind == "Tarea terminada" {
                     "55"
                 } else {
@@ -621,10 +622,16 @@ impl Device {
         let weak = Arc::downgrade(app);
         tokio::spawn(async move {
             while let Some(app) = weak.upgrade() {
+                if app.shutting_down() {
+                    break;
+                }
                 if defense::status(&app.store.root).is_ok_and(|v| v.allow().is_ok()) {
                     // Evitar leer avatares, historial o SQLite de proyectos sin avisos.
                     if let Ok(dirs) = fs::read_dir(&app.store.root) {
                         for dir in dirs.flatten() {
+                            if app.shutting_down() {
+                                break;
+                            }
                             let Ok(id) = dir.file_name().into_string() else {
                                 continue;
                             };
@@ -651,6 +658,34 @@ impl Device {
                 }
             }
         });
+    }
+    // Read-only capability evidence. Installation is not proof of device permission.
+    pub fn evidence(&self, m: &Memory) -> Result<Value> {
+        let options = Options::load(m)?;
+        let results = self.results.lock().unwrap();
+        let clients: BTreeMap<_, _> = CLIENTS
+            .iter()
+            .map(|&name| {
+                let installed = binary(name).is_some();
+                let observation = match (installed, results.get(name)) {
+                    (false, _) => "absent",
+                    (true, Some(v)) if v == "respuesta válida" => "observed_success",
+                    (true, Some(_)) => "observed_error",
+                    (true, None) => "unverified",
+                };
+                (name, observation)
+            })
+            .collect();
+        drop(results);
+        let events = ledger(m)?;
+        let confirmed = events
+            .values()
+            .filter(|e| e.state == "aceptado por el cliente")
+            .count();
+        Ok(json!({"clients":clients,"alerts_enabled":options.alerts,"energy_watch":options.watch,
+            "haptics_enabled":options.haptics,"notification_receipts":confirmed,
+            "pending_or_unconfirmed":events.len().saturating_sub(confirmed),
+            "scope":"local_termux_clients"}))
     }
     fn report(&self, m: &Memory) -> Result<Value> {
         let results = self.results.lock().unwrap();

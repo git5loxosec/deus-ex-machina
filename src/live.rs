@@ -621,11 +621,29 @@ pub struct SceneProof {
     blurred: bool,
     timeline: bool,
 }
+const LAYOUT_TARGETS: &[&str] = &[
+    "header",
+    "nav",
+    "composer",
+    "send",
+    "command",
+    "shellSubmit",
+    "saveFile",
+];
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutProof {
+    document_width: u32,
+    controls: BTreeMap<String, bool>,
+}
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Screen {
     #[serde(default)]
     pub scene_proof: Option<SceneProof>,
+    #[serde(default)]
+    pub layout_proof: Option<LayoutProof>,
     #[serde(default)]
     pub selectors: Vec<String>,
     #[serde(default)]
@@ -925,6 +943,11 @@ impl Live {
                 .palette_proof
                 .as_ref()
                 .is_none_or(|pair| pair.iter().all(|v| color(v)))
+                && screen.layout_proof.as_ref().is_none_or(|p| {
+                    p.document_width <= 1_000_000
+                        && p.controls.len() <= LAYOUT_TARGETS.len()
+                        && p.controls.keys().all(|k| LAYOUT_TARGETS.contains(&k.as_str()))
+                })
                 && screen.selectors.len() <= 220
                 && screen.selectors.iter().all(|s| s.len() <= 160)
                 && screen.modules.len() <= 96
@@ -971,6 +994,49 @@ impl Live {
             })
             .max_by_key(|(at, _)| *at)
             .map(|(_, s)| s.clone())
+    }
+    // Evidence of the browser tab, not a screenshot or independent pixel audit.
+    pub fn vision(&self, project: &str, client: &str) -> Result<Value> {
+        ensure!(client.is_empty() || fsx::valid_id(client), "Sesión no válida");
+        let rec = self.load()?;
+        let tabs = self.screens.lock().unwrap();
+        let latest = tabs
+            .values()
+            .filter(|(_, s)| s.project == project && (client.is_empty() || s.client == client))
+            .max_by_key(|(at, _)| *at)
+            .cloned();
+        drop(tabs);
+        let Some((at, s)) = latest else {
+            return Ok(json!({"status":"unobserved","revision":rec.revision,"project":project}));
+        };
+        let age = at.elapsed().as_secs();
+        if age >= 65 || s.painted != rec.revision || s.event != rec.event {
+            return Ok(json!({"status":"stale","project":project,"client":s.client,
+                "revision":rec.revision,"observed_revision":s.painted,"age_seconds":age}));
+        }
+        let scene = s.scene_proof.as_ref().map(|proof| {
+            matches_scene(proof, &rec.look)
+                && (!proof.timeline || !rec.look.clear_chat || (proof.clear && !proof.blurred))
+        });
+        let layout_problem = s.layout_proof.as_ref().is_some_and(|proof| {
+            proof.document_width > s.width.saturating_add(1) || proof.controls.values().any(|v| !v)
+        });
+        let layout = s.layout_proof.as_ref().map(|proof| {
+            let outside: Vec<_> = proof
+                .controls
+                .iter()
+                .filter(|(_, inside)| !**inside)
+                .map(|(key, _)| key)
+                .collect();
+            json!({"document_width":proof.document_width,"horizontal_overflow":proof.document_width>s.width.saturating_add(1),
+                "sampled_controls":proof.controls.len(),"outside_viewport":outside})
+        });
+        let findings = scene == Some(false) || !s.faults.is_empty() || layout_problem;
+        Ok(json!({"status":if findings {"findings"} else {"observed"},
+            "project":project,"client":s.client,"revision":rec.revision,"age_seconds":age,
+            "page":s.page,"viewport":{"width":s.width,"height":s.height},
+            "scene_matches":scene,"layout":layout,"fault_count":s.faults.len(),
+            "visible_count":s.visible.len(),"source":"browser_receipt"}))
     }
     pub fn inspect(&self, project: &str, client: &str, target: Option<&str>) -> Result<Value> {
         let Some(t) = target else {

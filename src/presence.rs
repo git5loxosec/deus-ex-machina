@@ -705,6 +705,13 @@ impl Presence {
         } else if r.prompt.starts_with(':') {
             let (cmd, arg) = r.prompt.split_once(' ').unwrap_or((&r.prompt, ""));
             let arg = arg.trim().to_string();
+            if cmd == ":vision" {
+                r.provider = "Local".into();
+                r.goal = "Evidencia visual de Studio".into();
+                let client = if arg.is_empty() { &r.client } else { &arg };
+                r.reply = serde_json::to_string_pretty(&self.live.vision(id, client)?)?;
+                return Ok(None);
+            }
             if cmd == ":defensa" {
                 r.provider = "Local".into();
                 r.goal = "Protección de DEM".into();

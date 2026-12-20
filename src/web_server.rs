@@ -155,6 +155,8 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
             post(gateway_query).layer(DefaultBodyLimit::max(32768)),
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route("/gateway/v1/projects/:id/vision", get(vision_report))
+        .route("/gateway/v1/projects/:id/capabilities", get(capability_report))
         .route("/gateway/v1/projects/:id/evolution", get(evolution_report))
         .route(
             "/gateway/v1/projects/:id/evolution/checkpoint",
@@ -279,6 +281,30 @@ async fn info(State(w): State<Web>) -> Reply {
     info["safe_ui"] = json!(w.safe);
     ok(info)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VisionQuery {
+    #[serde(default)]
+    client: String,
+}
+
+async fn vision_report(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Query(q): Query<VisionQuery>,
+) -> Reply {
+    let _ = w.app.mem(&id)?;
+    ok(w.app.live.vision(&id, &q.client)?)
+}
+
+async fn capability_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let defense = crate::defense::inspect(&w.app.store.root)?;
+    ok(json!({"version":1,"project":id,"defense":defense.evidence(),
+        "android":w.app.android.evidence(&m)?,
+        "vision":w.app.live.vision(&id, "")?}))
+}
+
 async fn evolution_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
     let m = w.app.mem(&id)?;
     let data = tokio::task::spawn_blocking(move || crate::evolution::report(&m))

@@ -44,9 +44,21 @@ window.DemVision=(()=>{
       motion_visible:motion,measured_dim:dim!==null&&dim>=0&&dim<=100?dim:null,
       visible,clear,blurred:!free,timeline:drawn(timeline)};
   }
+  // Fixed control inventory only; never collect text, images, inputs or coordinates.
+  function layout(lookup){
+    const controls={};
+    for(const key of ['header','nav','composer','send','command','shellSubmit','saveFile']){
+      const node=lookup(key);
+      if(!drawn(node))continue;
+      const r=node.getBoundingClientRect();
+      if(r.width<=0||r.height<=0)continue;
+      controls[key]=r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;
+    }
+    return {document_width:document.documentElement.scrollWidth,controls};
+  }
   function render(look){
     document.body.toggleAttribute('data-spectrum',!!look.spectrum);
     document.body.classList.toggle('demClearChat',!!look.clear_chat);
   }
-  return Object.freeze({sample,render});
+  return Object.freeze({sample,layout,render});
 })();

@@ -62,7 +62,7 @@ window.DEM=(()=>{
   function screen(){
     const available=inventory().filter(t=>visible(first(t))),measured={};
     for(const k of available)measured[k]=describe(k).slice(0,205);
-    return {palette_proof:DemPalette.sample(),scene_proof:DemVision.sample(),selectors:DemRuntime.inventory(),modules:DemRuntime.names(),previous,active:[baseCode,baseCss,baseExtension],painted:state?.revision||0,clock:!!visible($('dem-clock')),faults:[...window.Missions.health(),...DemRuntime.faults()],client,project:id,page,width:innerWidth,height:innerHeight,selected,visible:available,measured,event:seen,results:receipts};
+    return {palette_proof:DemPalette.sample(),scene_proof:DemVision.sample(),layout_proof:DemVision.layout(first),selectors:DemRuntime.inventory(),modules:DemRuntime.names(),previous,active:[baseCode,baseCss,baseExtension],painted:state?.revision||0,clock:!!visible($('dem-clock')),faults:[...window.Missions.health(),...DemRuntime.faults()],client,project:id,page,width:innerWidth,height:innerHeight,selected,visible:available,measured,event:seen,results:receipts};
   }
   // Las mediciones solo son válidas en la pestaña y el proyecto que las generaron.
   let reporting=null,reportAgain=false,leaving=false;

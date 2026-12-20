@@ -53,7 +53,10 @@ pub async fn execute(
     limit: u8,
     terminal: bool,
 ) -> Result<Report> {
-    ensure!((1..=8).contains(&limit), "El límite debe ser de 1 a 8 pasos.");
+    ensure!(
+        (1..=8).contains(&limit),
+        "El límite debe ser de 1 a 8 pasos."
+    );
     let memory = app.mem(project)?;
     let ids = agenda::workflow_ids(&memory, root)?;
     let mut report = Report {

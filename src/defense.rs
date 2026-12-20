@@ -65,6 +65,11 @@ impl Status {
         ensure!(!self.model_hold, "{MODEL_HOLD}");
         Ok(())
     }
+    pub fn evidence(&self) -> serde_json::Value {
+        serde_json::json!({"scope":"dem_local","contained":self.paused(),
+            "custom_studio":self.custom(),"integrity_checked":!self.paused(),
+            "model_hold":self.model_hold,"recent_events":self.events.len()})
+    }
     pub fn summary(&self) -> String {
         let label = if self.paused() {
             "En contención"

@@ -50,14 +50,14 @@ with tempfile.TemporaryDirectory() as home:
                                    capture_output=True, text=True, timeout=8)
         assert duplicate.returncode != 0
 
-        def call(path, body=None, auth=True, origin=None, expected=200):
+        def call(path, body=None, auth=True, origin=None, expected=200, gateway=True):
             headers = {"Content-Type": "application/json"}
             if auth:
                 headers["Authorization"] = "Bearer " + token
             if origin:
                 headers["Origin"] = origin
             data = None if body is None else json.dumps(body).encode()
-            request = Request(base + "/api/gateway/v1" + path, data=data, headers=headers)
+            request = Request(base + ("/api/gateway/v1" if gateway else "/api") + path, data=data, headers=headers)
             try:
                 with urlopen(request, timeout=8) as response:
                     assert response.status == expected, response.status
@@ -70,6 +70,26 @@ with tempfile.TemporaryDirectory() as home:
         call("/status", origin="https://invalid.example", expected=401)
         assert call("/status")["daemon"]["status"] == "running"
         prefix = "/projects/principal"
+        assert call(prefix + "/vision")["status"] == "unobserved"
+        report = {"project":"principal","client":"vision-test","page":"presence","width":360,
+                  "height":800,"visible":["send"],"selected":None,"event":"","results":[],
+                  "measured":{},"painted":0,
+                  "layout_proof":{"document_width":420,"controls":{"send":False}}}
+        call("/live/report", report, gateway=False)
+        vision = call(prefix + "/vision?client=vision-test")
+        assert vision["status"] == "findings" and vision["source"] == "browser_receipt", vision
+        assert vision["layout"]["horizontal_overflow"] and vision["layout"]["outside_viewport"] == ["send"]
+        assert call("/projects/dem-studio/vision")["status"] == "unobserved"
+        assert call(prefix + "/vision?client=other-tab")["status"] == "unobserved"
+        call(prefix + "/vision", auth=False, expected=401)
+        cap = call(prefix + "/capabilities")
+        assert cap["defense"]["integrity_checked"] and not cap["defense"]["contained"], cap
+        assert "clients" in cap["android"] and "notification_receipts" in cap["android"]
+        report["painted"] = 999
+        call("/live/report", report, gateway=False)
+        assert call(prefix + "/vision")["status"] == "stale"
+        report["layout_proof"]["controls"]["unknown"] = True
+        call("/live/report", report, gateway=False, expected=400)
         run = call(prefix + "/query", {"query": ":run printf GATEWAY_SENTINEL"}, expected=202)["run"]
         for _ in range(100):
             result = call(prefix + "/runs/" + run)

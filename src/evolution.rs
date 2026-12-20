@@ -65,15 +65,17 @@ fn fingerprint(m: &Memory) -> Option<String> {
 fn sample(m: &Memory, after: i64) -> Result<Sample> {
     let db = m.db()?;
     let through: i64 = db.query_row("SELECT COALESCE(MAX(seq),0) FROM runs", [], |r| r.get(0))?;
-    ensure!(through >= after, "El historial cambió. Crea una nueva base.");
+    ensure!(
+        through >= after,
+        "El historial cambió. Crea una nueva base."
+    );
     let mut out = Sample {
         through,
         source: fingerprint(m),
         ..Default::default()
     };
-    let mut q = db.prepare(
-        "SELECT data FROM runs WHERE seq>?1 AND seq<=?2 ORDER BY seq DESC LIMIT ?3",
-    )?;
+    let mut q =
+        db.prepare("SELECT data FROM runs WHERE seq>?1 AND seq<=?2 ORDER BY seq DESC LIMIT ?3")?;
     let mut rows = q.query(rusqlite::params![after, through, WINDOW])?;
     while let Some(row) = rows.next()? {
         out.scanned += 1;

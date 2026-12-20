@@ -103,7 +103,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
 :files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
 :comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
-:run orden  ·  :objetivos  ·  :evolucion [base|comparar]  ·  :rutinas  ·  :hacer nombre
+:run orden  ·  :objetivos  ·  :evolucion [base|comparar]  ·  :vision [cliente]  ·  :rutinas  ·  :hacer nombre
 :rutina nombre | tarea  ·  :responder id texto
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
 :mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
@@ -174,6 +174,11 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
+    if cmd == ":vision" {
+        let _ = app.mem(id)?;
+        println!("{}", serde_json::to_string_pretty(&app.live.vision(id, arg)?)?);
+        return Ok(());
+    }
     if cmd == ":evolucion" {
         let m = app.mem(id)?;
         let report = match arg {
