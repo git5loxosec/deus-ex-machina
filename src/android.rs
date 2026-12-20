@@ -315,9 +315,18 @@ impl Device {
                 return res.clone().map_err(anyhow::Error::msg);
             }
         }
-        let r = invoke("battery-status", &[], 6)
+        let r = invoke("battery-status", &[], 15)
             .await
-            .and_then(|s| Battery::parse(&s));
+            .and_then(|s| Battery::parse(&s))
+            .map_err(|error| {
+                if error.to_string() == TIMEOUT {
+                    error.context(
+                        "Batería sin respuesta de Termux:API. Abre el complemento y prueba `termux-battery-status` en Termux.",
+                    )
+                } else {
+                    error
+                }
+            });
         self.record("battery-status", &r);
         *cache = Some((
             Instant::now(),
