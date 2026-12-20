@@ -658,13 +658,17 @@ pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Ans
     let (sources, reason, pending) = evaluate(&db, q, failed)?;
     notes.insert(0, reason);
     let digest = digest(&sources);
-    let mut explanation = db
-        .query_row(
+    // Explicit offline answers show evidence, not cached model prose.
+    let mut explanation = if offline.is_some() {
+        None
+    } else {
+        db.query_row(
             "SELECT answer FROM study_notes WHERE q=? AND digest=?",
             params![q, digest],
             |r| r.get::<_, String>(0),
         )
-        .optional()?;
+        .optional()?
+    };
     if offline.is_none() && model && !sources.is_empty() && explanation.is_none() {
         match explain(app, q, &sources).await {
             Ok(s) => {

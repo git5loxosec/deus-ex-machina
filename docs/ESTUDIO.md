@@ -43,7 +43,7 @@ Solo la terminal local admite rutas. Si Termux aún no puede leer el almacenamie
 | `:biblioteca quitar 3` | Elimina del índice la fuente 3 y sus síntesis relacionadas. Si el archivo sigue en una carpeta vinculada, al sincronizar volverá a entrar. |
 | `:biblioteca oficial no` | Desactiva las consultas a la documentación. Puedes seguir buscando en el índice. |
 | `:biblioteca oficial si` | Reactiva la comprobación de capítulos al investigar. |
-| `:investigar préstamos en Rust, sin conexión` | Busca solo en el índice disponible. No consulta internet ni envía extractos a un modelo, y no cambia la preferencia del proyecto. |
+| `:investigar préstamos en Rust, sin conexión` | Muestra citas y pasajes del índice, no síntesis previas de IA. No consulta internet, no envía extractos y no cambia la preferencia del proyecto. |
 | `:explicar préstamos en Rust` | Autoriza una explicación con el primer modelo configurado. Envía la pregunta y hasta cuatro extractos si hace falta una lectura nueva. |
 | `:biblioteca contexto si` | Permite adjuntar hasta dos lecturas con sus preguntas, citas y títulos a las tareas de IA pertinentes en este proyecto. |
 | `:biblioteca contexto no` | Desactiva esa reutilización para tareas futuras. Es el valor inicial. |

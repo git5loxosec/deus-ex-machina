@@ -127,6 +127,12 @@ def suite(engine, pw):
             p.get_by_text("Enviar pasajes", exact=True).tap()
             expect(loc("studyAnswer")).to_contain_text("Es un préstamo de lectura.")
             assert len(hits)==1 and "Title and edition" not in str(hits) and "MarcadorXYZ" not in str(hits)
+            loc("studyQuery").fill("préstamos en Rust, sin conexión")
+            loc("studyForm").locator("button").tap()
+            expect(loc("studyStatus")).to_contain_text("Sin conexión:")
+            expect(loc("studyAnswer")).to_contain_text("pág. 2")
+            expect(loc("studyAnswer")).not_to_contain_text("Es un préstamo de lectura.")
+            assert len(hits)==1, hits
             p.locator('#nav [data-page="presence"]').tap()
             loc("prompt").fill("¿Qué dice mi PDF sobre préstamos en Rust?")
             loc("send").tap()
@@ -161,6 +167,8 @@ def suite(engine, pw):
             assert len(hits)==2
             later = cli(":explicar préstamos en Rust sin consultar internet")
             assert "Sin conexión:" in later and "pág. 2" in later
+            assert "Es un préstamo" not in later, later
+            assert "Es un préstamo" in cli(":investigar préstamos en Rust")
             assert len(hits)==2, hits
             assert "Las plantas" in cli(":explicar fototropismo en botánica")
             cli("¿Qué es el fototropismo en botánica?")
