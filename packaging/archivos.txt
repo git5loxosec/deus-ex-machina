@@ -35,6 +35,7 @@ packaging/LEEME.txt
 packaging/abrir.sh
 packaging/archivos.txt
 packaging/comprobar.sh
+packaging/ensayo.sh
 qa/ANDROID.html
 qa/__main__.py
 qa/casos.py
@@ -48,6 +49,7 @@ scripts/bench-state.py
 scripts/bench.py
 scripts/build-android.sh
 scripts/empaquetar.py
+scripts/empaquetar_ensayo.py
 scripts/navegadores.sh
 scripts/probar_arm64.sh
 scripts/probar_paquete.py

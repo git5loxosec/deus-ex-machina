@@ -254,6 +254,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
           bash scripts/probar_arm64.sh --build-tree "$PWD"
+      - name: Verificar el ZIP de ensayo sin publicarlo
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
+        run: |
+          python3 scripts/empaquetar_ensayo.py --revision "$GITHUB_SHA"
+          stage="$(mktemp -d)"
+          unzip -q dist/*-Termux-Ensayo-*.zip -d "$stage"
+          bash "$stage/ensayo.sh" --comprobar
+          test ! -e "$stage/install.sh"
+          test ! -e "$stage/abrir.sh"
       - name: Guardar el ejecutable probado para el ensayo en Termux
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
         uses: actions/upload-artifact@v4
