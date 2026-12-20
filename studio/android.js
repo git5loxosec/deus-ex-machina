@@ -8,7 +8,7 @@ window.DemAndroid=(()=>{
   function release(){serial++;cleanup();cleanup=()=>{}}
   $('sheet').addEventListener('close',()=>{if(!$('sheet').open)release()});
   window.addEventListener('pagehide',release);
-  async function open(op='status'){
+  async function open(op='status',run=null){
     release();
     const project=id,epoch=generation,seq=serial,base=P('/android'),root=el('section',undefined,'devicePanel');
     const current=()=>seq===serial&&project===id&&epoch===generation&&$('sheet').open&&root.isConnected;
@@ -59,24 +59,27 @@ window.DemAndroid=(()=>{
         try{await read(false)}catch(e){if(current())status.textContent=e.message}
         return;
       }
-      if(op==='summary'||op==='dictate'){
-        const dictation=op==='dictate',key=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+      if(op==='summary'||op==='dictate'||op==='reply'){
+        const dictation=op==='dictate',reply=op==='reply',key=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+        const text=reply?(await call('reply_text',{run})).text:data.summary;
+        if(!current())return;
         const synth=window.speechSynthesis;
         const spoken=!dictation&&synth&&'SpeechSynthesisUtterance' in window&&
           (synth.getVoices().length>0||!available('tts-speak'));
         const voices=spoken?synth.getVoices():[],select=el('select');
-        select.setAttribute('aria-label','Voz del navegador');
+        select.setAttribute('aria-label','Motor de voz');
         select.add(new Option('Español del sistema',''));
         voices.forEach((v,i)=>select.add(new Option(v.name+' · '+v.lang,String(i))));
+        if(spoken&&available('tts-speak'))select.add(new Option('Voz de Android','native'));
         const hint=dictation?'El servicio de voz de Android puede procesar audio en línea. El resultado se añade al borrador de este proyecto. Revísalo antes de enviarlo.':
-          'Solo se leen cantidades de la agenda. '+(spoken?'Elige una voz del navegador.':'Al detener, el motor de Android podría terminar la frase.');
+          (reply?'Se leerá únicamente este texto. El servicio de voz seleccionado puede procesarlo en línea. ':'Solo se leen cantidades de la agenda. ')+(spoken?'Elige una voz del navegador.':'Al detener, el motor de Android podría terminar la frase.');
         const cancel=btn('Detener',()=>{release();closeSheet()},'danger');
         cancel.hidden=true;
-        const start=button(dictation?'Empezar dictado':'Escuchar resumen',async()=>{
+        const start=button(dictation?'Empezar dictado':reply?'Escuchar respuesta':'Escuchar resumen',async()=>{
           start.hidden=true;cancel.hidden=false;
           status.textContent=dictation?'Escuchando…':'Leyendo el resumen…';
-          if(spoken){
-            const utter=new SpeechSynthesisUtterance(data.summary);
+          if(spoken&&select.value!=='native'){
+            const utter=new SpeechSynthesisUtterance(text);
             if(select.value!=='')utter.voice=voices[Number(select.value)];
             utter.lang=utter.voice?.lang||'es';
             cleanup=()=>synth.cancel();
@@ -89,7 +92,7 @@ window.DemAndroid=(()=>{
           }
           cleanup=()=>{call('stop',{key}).catch(()=>{})};
           try{
-            const result=await call(dictation?'dictate':'speak',{key});
+            const result=await call(dictation?'dictate':reply?'speak_reply':'speak',reply?{key,run}:{key});
             if(!current())return;
             if(dictation){
               const field=$('prompt');
@@ -105,7 +108,7 @@ window.DemAndroid=(()=>{
         const supported=spoken||available(dictation?'speech-to-text':'tts-speak');
         start.disabled=!supported;
         status.textContent=supported?'Listo.':'Cliente de voz ausente. Puedes seguir usando el teclado.';
-        present(dictation?'Dictar en el chat':'Resumen hablado',caption,...(dictation?[]:[el('p',data.summary)]),el('p',hint),
+        present(dictation?'Dictar en el chat':reply?'Escuchar respuesta':'Resumen hablado',caption,...(dictation?[]:[el('p',text)]),el('p',hint),
           ...(spoken?[select]:[]),status,start,cancel);return;
       }
       const input=el('input');input.type='file';input.setAttribute('aria-label','Elegir archivo');
@@ -251,6 +254,15 @@ window.DemAndroid=(()=>{
       const active=Object.values(data.clients).filter(c=>c.installed).length;
       const deck=el('div',undefined,'deviceIntro');
       deck.append(caption,el('strong',active?active+' clientes detectados':'Modo local'),el('p',data.summary));
+      const inbox=data.inbox?.items||[];
+      if(inbox.some(e=>e.delivery==='solo local')){
+        const local=el('details',undefined,'deviceDetails');
+        local.append(el('summary','Eventos de agenda sin entrega Android'));
+        for(const e of inbox.filter(v=>v.delivery==='solo local').slice(0,6))
+          local.append(el('p','#'+e.id+' · '+e.kind));
+        local.append(button('Ver agenda',()=>Agenda.board()));
+        deck.append(local);
+      }
       present('Android y archivos',deck,
         item('live','Energía',data.waiting?'Hay tareas condicionadas':'Consultar batería y carga',goTo('battery')),
         item('check','Avisos de DOT',[opt.alerts?'Activos':'Desactivados',opt.watch?'Vigilando carga':''].filter(Boolean).join(' · '),goTo('settings')),

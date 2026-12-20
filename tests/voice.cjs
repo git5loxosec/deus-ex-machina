@@ -121,3 +121,16 @@ test('dos turnos iguales usan identificadores distintos y se omiten enlaces y cÃ
   }
   assert.deepEqual(c.messages.map(r=>r.id),['1','2']);
 });
+
+
+test('sin voz Web, abre el panel de dictado sin activar micrÃ³fono ni enviar',()=>{
+  let opened=0;
+  const c=create({Recognition:null,nativeFallback:()=>opened++});
+  c.voice.toggle();
+  assert.equal(opened,1);
+  assert.equal(c.recs.length,0);
+  assert.equal(c.messages.length,0);
+  c.host.visible=()=>false;
+  c.voice.toggle();
+  assert.equal(opened,1);
+});

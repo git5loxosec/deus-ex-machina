@@ -337,6 +337,8 @@ function renderRun(r,resolved){
     if(r.goal==='Plan del proyecto'||r.task_id)foot.append(btn('Ver plan',()=>Agenda.board()));
     if(concise)infoBox.append(foot);
     if(r.reply)foot.append(btn('Copiar',async()=>{await navigator.clipboard.writeText(r.reply);toast('Copiado')}));
+    if(r.reply&&['done','waiting'].includes(r.status)&&!demo&&window.DemAndroid)
+      foot.append(btn('Escuchar',()=>DemAndroid.open('reply',r.id)));
     if(r===runs.at(-1)&&['interrupted','expired','failed','stopped','partial'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
     if(!concise)block.append(foot);
     window.DemProgress?.attach(r,block);
@@ -1327,10 +1329,11 @@ function liveConversation(host) {
   }
   function toggle(){
     if(turn){stop();return}
-    if(!host.Recognition||!host.synth||!host.Utterance){
-      host.notice('Este navegador no admite conversación por voz. Puedes usar el teclado o :dictar en Android.');return;
-    }
     if(!host.ready()||!host.visible()){host.notice('Termina la tarea o el borrador antes de hablar.');return}
+    if(!host.Recognition||!host.synth||!host.Utterance){
+      host.notice('Este navegador no admite conversación continua por voz. Puedes dictar en Android.');
+      host.nativeFallback?.();return;
+    }
     turn={project:host.project()};
     listen(turn);
   }
@@ -1368,7 +1371,7 @@ if(!demo&&$('send')){
     visible:()=>!document.hidden&&page==='presence'&&$('pair').hidden&&!$('sheet').open,
     ready:()=>!!sessionKey&&!!window.DEM?.client&&!active&&!pending&&!connecting&&!sending&&
       !attachment&&!$('prompt').value.trim(),
-    submit,display,notice:toast
+    submit,display,notice:toast,nativeFallback:()=>window.DemAndroid?.open('dictate')
   });
   window.addEventListener('pagehide',()=>voice.stop());
   document.addEventListener('visibilitychange',()=>{if(document.hidden)voice.stop()});

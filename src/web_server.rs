@@ -155,6 +155,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
             post(gateway_query).layer(DefaultBodyLimit::max(32768)),
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route("/gateway/v1/projects/:id/events", get(proactive_events))
         .route("/gateway/v1/projects/:id/vision", get(vision_report))
         .route(
             "/gateway/v1/projects/:id/capabilities",
@@ -300,12 +301,17 @@ async fn vision_report(
     ok(w.app.live.vision(&id, &q.client)?)
 }
 
+async fn proactive_events(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    ok(w.app.android.inbox(&w.app.mem(&id)?)?)
+}
+
 async fn capability_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
     let m = w.app.mem(&id)?;
     let defense = crate::defense::inspect(&w.app.store.root)?;
     ok(
         json!({"version":1,"project":id,"defense":defense.evidence(),
         "android":w.app.android.evidence(&m)?,
+        "proactivity":w.app.android.inbox(&m)?,
         "vision":w.app.live.vision(&id, "")?}),
     )
 }

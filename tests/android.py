@@ -3,12 +3,16 @@ import json
 import os
 import re
 import shutil
+import sqlite3
+import time
 import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 if sys.platform != 'linux' or hasattr(sys,'getandroidapilevel') or 'com.termux' in os.environ.get('PREFIX',''):
     raise SystemExit('Ejecuta la simulación en Linux. Para el teléfono usa ANDROID.html.')
@@ -73,8 +77,8 @@ class Lab:
         assert (call.returncode==0)==success,(q,output[:400])
         return output
 
-    def start(self):
-        self.proc=subprocess.Popen([BIN,'--serve','-w','0'],env=self.env,stdout=subprocess.PIPE,text=True)
+    def start(self, daemon=False):
+        self.proc=subprocess.Popen([BIN,'--daemon' if daemon else '--serve','-w','0'],env=self.env,stdout=subprocess.PIPE,text=True)
         assert 'v2.0.0' in self.proc.stdout.readline()
         self.proc.stdout.readline()
         return self.proc.stdout.readline().strip()
@@ -152,6 +156,112 @@ def terminal(lab):
     print('OK · energía, espera, desconexión antes de aprobar, rechazo, avisos y dos proyectos')
 
 
+def background(lab):
+    """No browser or model: periodic events, single delivery, recovery and native reply."""
+    lab.install()
+    lab.run(':aviso Revisar equipo | en 1 hora')
+    lab.run(':new Auxiliar')
+    db_path = lab.project/'.presence/memory.db'
+    with sqlite3.connect(db_path) as db:
+        seq, raw = next((seq, raw) for seq, raw in db.execute('SELECT seq,data FROM runs')
+                        if json.loads(raw)['prompt'].startswith(':aviso'))
+        run = json.loads(raw)
+        run['reply'] = 'Texto comprobado ``` código interno ``` https://example.invalid En pantalla'
+        db.execute('UPDATE runs SET data=? WHERE seq=?', (json.dumps(run), seq))
+
+    def open_daemon():
+        url = lab.start(daemon=True)
+        base, auth = url.split('/#key=')
+        def call(path, body=None, expected=200):
+            req = Request(base+'/api/'+path, headers={'Authorization': 'Bearer '+auth.split('&')[0],
+                                                       'Content-Type': 'application/json'},
+                          data=None if body is None else json.dumps(body).encode())
+            try:
+                with urlopen(req, timeout=8) as response:
+                    assert response.status == expected
+                    return json.load(response)
+            except HTTPError as err:
+                assert err.code == expected, (err.code, err.read())
+                return json.loads(err.read()) if expected == 200 else {}
+        return call
+
+    def until(predicate):
+        expires=time.monotonic()+8
+        while time.monotonic()<expires:
+            if predicate():
+                return
+            time.sleep(.05)
+        raise AssertionError('No se observó el evento de segundo plano')
+
+    def update_due(due, interrupted=False):
+        with sqlite3.connect(db_path) as db:
+            board=json.loads(db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()[0])
+            board['items'][0]['due']=due
+            db.execute("UPDATE prefs SET value=? WHERE key='agenda'",(json.dumps(board),))
+            if interrupted:
+                ledger=json.loads(db.execute("SELECT value FROM prefs WHERE key='android.events'").fetchone()[0])
+                ledger['1']['state']='retirando'
+                db.execute("UPDATE prefs SET value=? WHERE key='android.events'",(json.dumps(ledger),))
+
+    android='projects/principal/android'
+    events='gateway/v1/projects/principal/events'
+    # The local inbox works even when device delivery has not been enabled.
+    update_due(int(time.time())-1)
+    call=open_daemon()
+    try:
+        assert call(events)['items'][0]['delivery']=='solo local'
+        assert not lab.calls('notification')
+    finally:
+        lab.stop()
+    update_due(int(time.time())+3600)
+    lab.run(':android avisos si')
+    call=open_daemon()
+    try:
+        assert call(events)['total']==0 and not lab.calls('notification')
+        text=call(android,{'op':'reply_text','run':run['id']})['text']
+        assert 'Texto comprobado' in text and 'código interno' not in text and 'https://' not in text
+        call(android,{'op':'speak_reply','key':'test-voice','run':run['id']})
+        assert lab.calls('tts-speak')[-1][-1]==text
+        call('projects/auxiliar/android',{'op':'speak_reply','key':'test-voice','run':run['id']},400)
+        assert len(lab.calls('tts-speak'))==1
+        update_due(int(time.time())-1)
+        assert call(events)['items'][0]['kind']=='Aviso vencido'
+        until(lambda:len(lab.calls('notification'))==1)
+        until(lambda:call(events)['items'][0]['delivery']=='aceptado por el cliente')
+    finally:
+        lab.stop()
+    call=open_daemon()
+    try:
+        assert call(events)['items'][0]['delivery']=='aceptado por el cliente'
+        time.sleep(1.25)
+        assert len(lab.calls('notification'))==1
+    finally:
+        lab.stop()
+    update_due(int(time.time())+3600, interrupted=True)
+    call=open_daemon()
+    try:
+        until(lambda:len(lab.calls('notification-remove'))==1)
+        assert lab.calls('notification-remove')[0][1]==lab.calls('notification')[0][2]
+        assert call(events)['total']==0
+        # Retire authority during a native dictation, never return the result.
+        (lab.base/'wait').touch()
+        result=[]
+        def dictate():
+            call(android,{'op':'dictate','key':'cancel-test'},423)
+            result.append('contained')
+        worker=threading.Thread(target=dictate,daemon=True)
+        worker.start()
+        until(lambda:len(lab.calls('speech-to-text'))==1)
+        call('defense/pause',{},423)
+        worker.join(2)
+        assert result==['contained']
+        call(android,{'op':'speak_reply','key':'after-pause','run':run['id']},423)
+        assert len(lab.calls('tts-speak'))==1
+    finally:
+        lab.stop()
+    print('OK · Daemon inactivo, aviso vencido, reinicio sin duplicados, retirada recuperada y voz contenida')
+
+
 def compilation(lab):
     # Compilación real de una caja mínima sin dependencias de red.
     cargo=shutil.which('cargo')
@@ -220,7 +330,7 @@ def providers(lab):
 
 
 if __name__=='__main__':
-    for flow in (terminal,compilation,providers):
+    for flow in (terminal,background,compilation,providers):
         with tempfile.TemporaryDirectory() as folder:
             flow(Lab(folder))
 
@@ -364,6 +474,13 @@ def studio(browser, lab, name):
         page.evaluate("()=>switchTo('principal')")
         page.evaluate("""()=>submit(':aviso Próxima reunión | 2000-01-01 09:00')""")
         expect(loc('.run').last).to_contain_text('Próxima reunión')
+        loc('.run').last.get_by_role('button',name='Escuchar',exact=True).tap()
+        expect(loc('#sheetTitle')).to_have_text('Escuchar respuesta')
+        if loc('.devicePanel select').count():
+            loc('.devicePanel select').select_option('native')
+        press('Escuchar respuesta')
+        expect(loc('.deviceState')).to_contain_text('aceptada')
+        clear()
         def accepted():
             return page.evaluate("""async()=> (await api(P('/android'),{op:'status'})).events
                 .some(e=>e.state==='aceptado por el cliente')""")

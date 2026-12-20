@@ -48,3 +48,9 @@ Esta interfaz sigue en revisión experimental; no es un servicio público.
 - :vision [cliente] en la sesión actual permite inspeccionar la misma evidencia sin modelo remoto. En una terminal independiente no se comparte el estado efímero de otro proceso; usa el Gateway del Daemon en ese caso.
 
 Al retirar la autoridad de la sesión, DEM cancela su cliente de voz en curso, invalida la revisión de wallpaper pendiente y deja de iniciar nuevos efectos locales. Un efecto que Android ya recibió puede haber ocurrido; no se promete deshacerlo.
+
+### Proactividad y voz
+
+- GET /api/gateway/v1/projects/:id/events consulta hasta 64 eventos actuales de la agenda persistente, incluso sin avisos Android. Indica entrega local y el estado de los recibos; no inicia tareas ni solicita la batería. La condición de carga solo aparece con una observación reciente y seguimiento habilitado.
+- El panel de Android permite abrir una respuesta terminada, revisar el texto a leer y solicitar reproducción en el dispositivo. Solo se usa el trabajo del proyecto actual, se omiten bloques de código y enlaces, y se limita la lectura a 900 caracteres. La voz del sistema puede procesar el texto en línea.
+- El supervisor verifica el contenido del paquete activo periódicamente, incluso si no cambian sus metadatos. Si se detecta una diferencia, mantiene la contención local y exige recuperar la sesión.

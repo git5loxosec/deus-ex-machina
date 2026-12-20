@@ -85,14 +85,25 @@ impl Presence {
             rt.spawn(async move {
                 let mut stamp = String::new();
                 let mut prior = String::new();
+                let mut checked = Instant::now();
+                let interval =
+                    if cfg!(debug_assertions) && std::env::var_os("DEM_TEST_SHORT").is_some() {
+                        3
+                    } else {
+                        30
+                    };
                 loop {
                     tokio::time::sleep(std::time::Duration::from_millis(750)).await;
                     let Some(app) = weak.upgrade() else { break };
+                    if app.shutting_down() {
+                        break;
+                    }
                     let current = app.live.stamp();
-                    let state = if current == stamp {
+                    let state = if current == stamp && checked.elapsed().as_secs() < interval {
                         crate::defense::status(&app.store.root)
                     } else {
                         stamp = current;
+                        checked = Instant::now();
                         crate::defense::inspect(&app.store.root)
                     };
                     if let Ok(s) = state {

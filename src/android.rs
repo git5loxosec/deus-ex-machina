@@ -556,15 +556,21 @@ impl Device {
             if old.state != "retirando" {
                 previous.get_mut(&id).context("Aviso ausente")?.state = "retirando".into();
                 commit(m, &previous)?;
-                if let Err(e) = self.action("notification-remove", &[&old.os_id]).await {
-                    previous.get_mut(&id).context("Aviso ausente")?.state =
-                        "retirada pendiente".into();
-                    commit(m, &previous)?;
-                    if force {
-                        return Err(e);
-                    }
-                    continue;
+            }
+            // La retirada por ID es idempotente. Un cierre entre guardar y retirar
+            // no implica que Android haya eliminado el aviso.
+            if let Err(e) = self.action("notification-remove", &[&old.os_id]).await {
+                let entry = previous.get_mut(&id).context("Aviso ausente")?;
+                entry.state = "retirada pendiente".into();
+                commit(m, &previous)?;
+                if force {
+                    return Err(e);
                 }
+                budget -= 1;
+                if budget == 0 {
+                    return Ok(());
+                }
+                continue;
             }
             previous.remove(&id);
             commit(m, &previous)?;
@@ -679,12 +685,57 @@ impl Device {
                         }
                     }
                 }
+                let seconds = if cfg!(debug_assertions)
+                    && !cfg!(target_os = "android")
+                    && std::env::var_os("DEM_TEST_SHORT").is_some()
+                {
+                    1
+                } else {
+                    60
+                };
                 tokio::select! {
-                    _=tokio::time::sleep(Duration::from_secs(60))=>(),
+                    _=tokio::time::sleep(Duration::from_secs(seconds))=>(),
                     _=app.android.wake.notified()=>(),
                 }
             }
         });
+    }
+    // Persistent agenda events are also visible without Android notification delivery.
+    pub fn inbox(&self, m: &Memory) -> Result<Value> {
+        let board = agenda::read(&m.db()?)?;
+        let previous = ledger(m)?;
+        let opts = Options::load(m)?;
+        let power = if opts.watch {
+            self.battery.try_lock().ok().and_then(|cache| {
+                cache.as_ref().and_then(|(at, sample)| {
+                    if at.elapsed() < Duration::from_secs(30) {
+                        sample.as_ref().ok().cloned()
+                    } else {
+                        None
+                    }
+                })
+            })
+        } else {
+            None
+        };
+        let wanted = board.events(power.as_ref());
+        let items: Vec<_> = wanted
+            .iter()
+            .rev()
+            .take(64)
+            .map(|(id, kind)| {
+                let state = previous
+                    .get(id)
+                    .filter(|e| e.kind == *kind)
+                    .map(|e| e.state.as_str())
+                    .unwrap_or("solo local");
+                json!({"id":id,"kind":kind,"delivery":state})
+            })
+            .collect();
+        Ok(
+            json!({"total":wanted.len(),"items":items,"at":now(),
+            "energy_observed":power.is_some(),"notification_enabled":opts.alerts}),
+        )
     }
     // Read-only capability evidence. Installation is not proof of device permission.
     pub fn evidence(&self, m: &Memory) -> Result<Value> {
@@ -757,7 +808,7 @@ impl Device {
             )
             .optional()?;
         Ok(
-            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper}),
+            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper,"inbox":self.inbox(m)?}),
         )
     }
 }
@@ -896,6 +947,13 @@ pub enum Request {
     Speak {
         key: String,
     },
+    ReplyText {
+        run: String,
+    },
+    SpeakReply {
+        key: String,
+        run: String,
+    },
     Stop {
         key: String,
     },
@@ -908,6 +966,34 @@ pub enum Request {
         confirmation: String,
     },
 }
+// Only speak completed, persisted replies in the selected project.
+fn reply_text(m: &Memory, id: &str) -> Result<String> {
+    ensure!(projects::valid_id(id), "Trabajo no válido");
+    let run = m.get_run(id)?;
+    ensure!(
+        matches!(run.status.as_str(), "done" | "waiting"),
+        "La respuesta aún no está disponible."
+    );
+    let clean = crate::memory::clean(&run.reply);
+    let mut words = Vec::new();
+    for (index, part) in clean.split("```").enumerate() {
+        if index % 2 == 1 {
+            words.push("Código en pantalla.");
+        } else {
+            for word in part.split_whitespace() {
+                if word.contains("http://") || word.contains("https://") {
+                    words.push("enlace en pantalla");
+                } else {
+                    words.push(word);
+                }
+            }
+        }
+    }
+    let text: String = words.join(" ").chars().take(900).collect();
+    ensure!(!text.trim().is_empty(), "No hay texto para leer.");
+    Ok(text)
+}
+
 fn parse_sensor_info(raw: &str) -> Result<Value> {
     let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
     let sensors = value["sensors"].as_array().context(BAD_FORMAT)?;
@@ -1011,6 +1097,13 @@ impl Device {
             Dictate { key } => Ok(json!({"text":self.voice(id,&key,"speech-to-text",&[]).await?})),
             Speak { key } => {
                 let text = agenda::read(&m.db()?)?.spoken();
+                self.voice(id, &key, "tts-speak", &["-l", "es", &text])
+                    .await?;
+                Ok(json!({"ok":true}))
+            }
+            ReplyText { run } => Ok(json!({"text":reply_text(&m, &run)?})),
+            SpeakReply { key, run } => {
+                let text = reply_text(&m, &run)?;
                 self.voice(id, &key, "tts-speak", &["-l", "es", &text])
                     .await?;
                 Ok(json!({"ok":true}))

@@ -141,8 +141,10 @@ pub fn status(root: &Path) -> Result<Status> {
         .context("No se pudo leer la protección")?;
     ensure!(
         s.generation.len() == 32
+            && s.generation.bytes().all(|b| b.is_ascii_hexdigit())
             && s.events.len() <= 32
-            && (s.active.is_empty() || s.active.len() == 64),
+            && (s.active.is_empty()
+                || (s.active.len() == 64 && s.active.bytes().all(|b| b.is_ascii_hexdigit()))),
         "Registro de protección inválido."
     );
     Ok(s)
