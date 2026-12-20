@@ -725,6 +725,9 @@ pub fn in_project(store: &Store, raw: &str) -> Result<Option<(String, String)>> 
         return Ok(None);
     };
     let task = task.trim();
+    if explicit_reminder_tail(request(task)).is_some() {
+        anyhow::bail!("Selecciona el proyecto antes de programar el aviso.");
+    }
     let name = fold(name.trim().trim_matches(['«', '»', '"']));
     if name.is_empty()
         || matches!(
@@ -773,11 +776,58 @@ enum Command<'a> {
     Show,
     ShowReminders,
     Add(&'a str, bool),
+    ExplicitReminder(Option<(&'a str, &'a str)>),
     Charged(&'a str, Condition),
     Plan(&'a str),
     Edit(&'static str, String),
     Step(&'a str),
 }
+fn explicit_reminder_tail(q: &str) -> Option<&str> {
+    strip(
+        q,
+        &[
+            "pon un aviso para",
+            "pon un recordatorio para",
+            "programa un recordatorio para",
+            "programa un aviso para",
+        ],
+    )
+}
+
+// Unlike the general Agenda parser, this new natural-language alias must
+// resolve exactly one time, without defaulting to 09:00 or reading recurrence.
+fn explicit_reminder<'a>(raw: &str, tail: &'a str) -> Option<(&'a str, &'a str)> {
+    if raw.len() > 320
+        || raw.contains([
+            '\n', '\r', ';', '|', '`', '/', '&', '=', '«', '»', '"', '?', '¿',
+        ])
+    {
+        return None;
+    }
+    let tail = tail.trim_end().strip_suffix('.').unwrap_or(tail);
+    let (title_date, time) = tail.rsplit_once(" a las ")?;
+    let (title, day) = title_date.rsplit_once(' ')?;
+    let (hours, minutes) = time.split_once(':')?;
+    if !(1..=2).contains(&hours.len())
+        || minutes.len() != 2
+        || !time.bytes().all(|b| b.is_ascii_digit() || b == b':')
+        || !matches!(fold(day).as_str(), "hoy" | "manana")
+    {
+        return None;
+    }
+    let title = title.trim();
+    if title.is_empty()
+        || title.contains([',', ':'])
+        || crate::intent::has(
+            &crate::intent::normalize(title),
+            "y|o|no|nunca|cuando|si|hoy|manana|a la|pasado manana|mediodia|medianoche|diario|semanal|cada dia|todos los dias|en el proyecto|en otro proyecto|en mi proyecto",
+        )
+    {
+        return None;
+    }
+    Some((title, &tail[title_date.rfind(' ')? + 1..]))
+}
+
 // Scope these read-only aliases to the selected project. Date filters, names
 // and compound requests are not treated as an unfiltered agenda query.
 fn reminder_listing(q: &str) -> bool {
@@ -821,6 +871,9 @@ fn command(raw: &str) -> Option<Command<'_>> {
     let q = request(raw);
     if reminder_listing(q) {
         return Some(Command::ShowReminders);
+    }
+    if let Some(tail) = explicit_reminder_tail(q) {
+        return Some(Command::ExplicitReminder(explicit_reminder(raw, tail)));
     }
     if let Some((title, c)) = energy_request(q) {
         return Some(Command::Charged(
@@ -1387,6 +1440,19 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 r.reply
                     .push_str(" Activa los avisos del proyecto en :android si quieres recibirlos.");
             }
+        }
+        Command::ExplicitReminder(value) => {
+            let (title, date) = value.context(
+                "Indica un solo aviso con día y hora, por ejemplo: «Pon un aviso para revisar el informe mañana a las 11:25».",
+            )?;
+            let when = due(&db, date)?;
+            ensure!(when > now(), "Esa hora ya pasó. Indica cuándo avisarte.");
+            let mut t = Item::new(title);
+            t.reminder = true;
+            t.due = Some(when);
+            t.validate()?;
+            let id = b.add(t)?;
+            r.reply = b.get(id)?.describe(&db)?;
         }
         Command::Add(raw, reminder) => {
             let t = task(&db, raw, reminder)?;

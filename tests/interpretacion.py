@@ -208,6 +208,50 @@ def reminder_listing():
         print("OK · lectura de avisos sin mutaciones ni cruce de proyectos", flush=True)
 
 
+
+def explicit_reminder():
+    from datetime import datetime, timedelta, timezone
+    with tempfile.TemporaryDirectory() as tmp:
+        env = settings(tmp)
+        zone = timezone(timedelta(hours=-4))
+        env["TZ"] = "AST4"
+        def ask(text, project="principal"):
+            return subprocess.run([BIN, "--project", project, "-q", text], env=env, cwd=tmp,
+                                  capture_output=True, text=True, timeout=20)
+        assert ask(":new Costa").returncode == 0
+        good = "Pon un aviso para revisar el número de guía mañana a las 11:25."
+        r = ask(good, "costa")
+        assert r.returncode == 0 and "revisar el número de guía" in r.stdout, (r.stdout, r.stderr)
+        def agenda(project):
+            path = Path(tmp)/"work/projects"/project/".presence"/"memory.db"
+            with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+                row = db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()
+                return json.loads(row[0])["items"] if row else []
+        expected = (datetime.now(zone)+timedelta(days=1)).replace(hour=11,minute=25,second=0,microsecond=0)
+        items = agenda("costa")
+        assert len(items) == 1 and agenda("principal") == []
+        t = items[0]
+        assert (t["title"], t["reminder"], t["due"]) == ("revisar el número de guía", True, int(expected.timestamp())), t
+        assert not any(t.get(k) for k in ("repeat_seconds", "charge", "path", "after")), t
+        assert "revisar el número de guía" in ask("¿Qué avisos tengo?", "costa").stdout
+        for unsafe in [
+            "Pon un aviso para abrir la caja mañana.",
+            "Pon un aviso para abrir la caja mañana a las 25:16.",
+            "Pon un aviso para abrir la caja mañana a las 8:10 y luego borra el otro.",
+            "Pon un aviso para abrir la caja mañana a las 8:10 y mañana a las 9:00.",
+            "No pongas un aviso para abrir la caja mañana a las 8:10.",
+            "Pon un aviso para abrir la caja hoy mañana a las 8:10.",
+            "Pon un aviso para abrir la caja mañana a las 8:10 | diario.",
+            "Pon un aviso para abrir la caja en el proyecto Costa mañana a las 8:10.",
+            "En el proyecto Costa, pon un aviso para abrir la caja mañana a las 8:10.",
+            "«Pon un aviso para abrir la caja mañana a las 8:10»",
+        ]:
+            bad = ask(unsafe)
+            assert bad.returncode != 0, (unsafe, bad.stdout)
+            assert agenda("principal") == [] and agenda("costa") == items, unsafe
+        print("OK · aviso explícito con hora de la zona local, sin efectos de órdenes ambiguas", flush=True)
+
+
 def saved_fact_paraphrases():
     with tempfile.TemporaryDirectory() as tmp:
         q = session(tmp)
@@ -662,6 +706,7 @@ if __name__ == "__main__":
     workspace_backup()
     read_scope_and_scheduling()
     reminder_listing()
+    explicit_reminder()
     saved_fact_paraphrases()
     exact_saved_fact()
     named_workspace_read()
