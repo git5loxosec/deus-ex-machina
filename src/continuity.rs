@@ -26,6 +26,11 @@ pub enum Local {
     Files,
     Create(String, String),
     OneColor(bool, String),
+    ReplaceColor {
+        from: String,
+        to: String,
+        keep: Option<String>,
+    },
     Ask(Need),
     Cancel,
     Decision(String),
@@ -262,8 +267,54 @@ fn request(id: &str, q: &str) -> Option<(Need, Vec<String>)> {
     if !own&&!has(&n,"paleta|el tema|los colores|colores de dem|tema de dem|colores del chat|colores de interfaz"){return None}
     Some((Need::Palette, values))
 }
+// Parse a change by its role, never by its position in an extracted list.
+fn replace_color(id: &str, q: &str) -> Option<Intent> {
+    if !matches!(id, DEFAULT | STUDIO) || !direct_text(q) || q.contains(['?', '¿']) {
+        return None;
+    }
+    let n = normalize(q);
+    let n = n.trim().strip_prefix("ahora ").unwrap_or(n.trim());
+    let n = n
+        .strip_prefix("cambia ")
+        .or_else(|| n.strip_prefix("reemplaza "))?;
+    let n = n
+        .strip_prefix("solamente ")
+        .or_else(|| n.strip_prefix("solo "))
+        .unwrap_or(n);
+    let (from, to) = n.split_once(" por ")?;
+    let (to, keep) = to
+        .split_once(" pero conserva ")
+        .or_else(|| to.split_once(" y conserva "))
+        .map_or((to, None), |(a, b)| (a, Some(b)));
+    let color = |s: &str| {
+        let s = s
+            .strip_prefix("el ")
+            .or_else(|| s.strip_prefix("la "))
+            .unwrap_or(s);
+        let s = s.strip_prefix("color ").unwrap_or(s);
+        if s.split_whitespace().count() == 1
+            || matches!(s, "azul marino" | "azul cielo" | "verde menta")
+        {
+            shade(s)
+        } else {
+            None
+        }
+    };
+    Some(Intent::Local(Local::ReplaceColor {
+        from: color(from)?,
+        to: color(to)?,
+        keep: match keep {
+            Some(name) => Some(color(name)?),
+            None => None,
+        },
+    }))
+}
+
 pub fn standalone(id: &str, q: &str) -> Option<Intent> {
     let q = q.trim();
+    if let Some(action) = replace_color(id, q) {
+        return Some(action);
+    }
     if let Some((head, reply)) = q.split_once("\nAclaración del usuario · ") {
         if let Some((need, original)) = request(id, head) {
             if original.is_empty() && direct_text(reply) {
@@ -622,6 +673,48 @@ pub async fn handle(
                 hits.join("\n\n")
             }
         }
+        Local::ReplaceColor { from, to, keep } => {
+            r.goal = "Sustituir un color de la interfaz".into();
+            r.objective.destination = STUDIO.into();
+            let ui = live.context(id, &r.client)?;
+            let c = &ui["apariencia"]["colors"];
+            let pair = c["accent"].as_str().zip(c["secondary"].as_str());
+            let desired = pair.and_then(|(a, b)| {
+                if ui["apariencia"]["spectrum"].as_bool() == Some(true) {
+                    return None;
+                }
+                let primary = a.eq_ignore_ascii_case(&from);
+                let secondary = b.eq_ignore_ascii_case(&from);
+                if primary == secondary {
+                    return None;
+                }
+                let preserved = if primary { b } else { a };
+                if keep
+                    .as_ref()
+                    .is_some_and(|color| !preserved.eq_ignore_ascii_case(color))
+                {
+                    return None;
+                }
+                let (primary, secondary) = if primary {
+                    (to, b.into())
+                } else {
+                    (a.into(), to)
+                };
+                Some(Op::Palette { primary, secondary })
+            });
+            if let Some(op) = desired {
+                let ops = [op];
+                let msg = live
+                    .apply(id, &r.client, ui["revision"].as_u64(), &ops)
+                    .await?;
+                crate::mission::record(r, &ops, &msg);
+                r.reply = applied(msg);
+            } else {
+                r.reply = "No coincide un único color de la paleta con lo que pediste cambiar y conservar. No hice cambios; indica el color principal o secundario.".into();
+                let msg = r.reply.clone();
+                crate::mission::record(r, &[], &msg);
+            }
+        }
         change @ (Local::Swap | Local::OneColor(..)) => {
             let ui = live.context(id, &r.client)?;
             let c = &ui["apariencia"]["colors"];
@@ -644,4 +737,30 @@ pub async fn handle(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod palette_replacement_tests {
+    use super::*;
+
+    #[test]
+    fn named_replacement_keeps_color_roles_and_scope() {
+        let request = "Ahora cambia solamente el rojo por violeta, pero conserva el azul";
+        let Some(Intent::Local(Local::ReplaceColor { from, to, keep })) =
+            replace_color(DEFAULT, request)
+        else {
+            panic!("La sustitución explícita debe resolverse localmente");
+        };
+        assert_eq!(from, "#F04454");
+        assert_eq!(to, "#8B5CF6");
+        assert_eq!(keep.as_deref(), Some("#438CFF"));
+        assert!(replace_color("otro-proyecto", request).is_none());
+        for non_action in [
+            "No cambies el rojo por violeta",
+            "¿Cambia el rojo por violeta?",
+            "Cambia el rojo por violeta y borra el código",
+        ] {
+            assert!(replace_color(DEFAULT, non_action).is_none(), "{non_action}");
+        }
+    }
 }
