@@ -523,7 +523,7 @@ def studio(browser, lab, name):
         loc('.devicePanel select').select_option('docs/nota.txt')
         press('Revisar archivo')
         with page.expect_download() as download:
-            press('Guardar copia')
+            page.get_by_role('link', name='Guardar copia').click()
         assert download.value.path().read_bytes()==data.encode()
         clear()
         # Imagen de prueba local, sin información de cámara ni archivos del usuario.
