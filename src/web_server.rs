@@ -155,6 +155,10 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
             post(gateway_query).layer(DefaultBodyLimit::max(32768)),
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route(
+            "/gateway/v1/projects/:id/agenda/items",
+            post(gateway_agenda_add),
+        )
         .route("/gateway/v1/projects/:id/events", get(proactive_events))
         .route("/gateway/v1/projects/:id/vision", get(vision_report))
         .route(
@@ -366,6 +370,39 @@ async fn gateway_query(
         StatusCode::ACCEPTED,
         Json(json!({"version":1,"project":id,"run":run})),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgendaAdd {
+    operation: String,
+    title: String,
+}
+
+async fn gateway_agenda_add(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(body): Json<AgendaAdd>,
+) -> std::result::Result<(StatusCode, Json<Value>), Error> {
+    w.trusted_ui()?;
+    let operation = body.operation.clone();
+    let receipt = tokio::task::spawn_blocking(move || -> Result<_> {
+        ensure!(!w.app.shutting_down(), "Daemon está cerrando");
+        crate::defense::inspect(&w.app.store.root)?.allow()?;
+        crate::agenda::add_once(&w.app.mem(&id)?, &body.operation, &body.title)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok(match receipt {
+        Some(receipt) => (
+            StatusCode::OK,
+            Json(json!({"version":1,"operation":operation,"item":receipt.id})),
+        ),
+        None => (
+            StatusCode::CONFLICT,
+            Json(json!({"ok":false,"error":"Ese ID ya corresponde a otra tarea"})),
+        ),
+    })
 }
 
 #[derive(Deserialize)]

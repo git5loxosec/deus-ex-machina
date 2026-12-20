@@ -81,6 +81,9 @@ exec qemu-aarch64 -L "$base/runtime" -E LD_LIBRARY_PATH="$base/runtime/system/li
 WRAPPER
 chmod +x "$area/arm64"
 DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/interpretacion.py"
+if [[ -n "$tree" ]]; then
+    DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/gateway_agenda.py"
+fi
 mkdir -p "$area/prueba-bin"
 ln -s "$area/arm64" "$area/prueba-bin/dem"
 DEM_BIN_DIR="$area/prueba-bin" bash "$comprobar"

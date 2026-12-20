@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
-          for suite in commands contracts workflow defense gateway gateway_restart orchestration evolution; do
+          for suite in commands contracts workflow defense gateway gateway_restart gateway_agenda orchestration evolution; do
             python3 "tests/$suite.py"
           done
           node --test tests/voice.cjs

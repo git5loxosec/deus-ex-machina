@@ -54,3 +54,16 @@ Al retirar la autoridad de la sesión, DEM cancela su cliente de voz en curso, i
 - GET /api/gateway/v1/projects/:id/events consulta hasta 64 eventos actuales de la agenda persistente, incluso sin avisos Android. Indica entrega local y el estado de los recibos; no inicia tareas ni solicita la batería. La condición de carga solo aparece con una observación reciente y seguimiento habilitado.
 - El panel de Android permite abrir una respuesta terminada, revisar el texto a leer y solicitar reproducción en el dispositivo. Solo se usa el trabajo del proyecto actual, se omiten bloques de código y enlaces, y se limita la lectura a 900 caracteres. La voz del sistema puede procesar el texto en línea.
 - El supervisor verifica el contenido del paquete activo periódicamente, incluso si no cambian sus metadatos. Si se detecta una diferencia, mantiene la contención local y exige recuperar la sesión.
+
+### Crear una tarea sin duplicarla al reintentar
+
+`POST /projects/:id/agenda/items` acepta solo `operation` (un ID de 16–48
+caracteres, con minúsculas ASCII, dígitos y guiones) y `title` (el título
+literal de la tarea). El cliente conserva el ID antes de enviar. Tras un
+corte, reenvía el mismo ID y título para recibir el mismo número de tarea.
+El mismo ID con otro título devuelve HTTP 409; otro ID permite crear otra
+tarea con el mismo título. Los IDs valen dentro de ese proyecto y se
+borran al vaciar su memoria. La tarea y su recibo se guardan juntos.
+
+Esto no reinterpreta peticiones, no dispara recordatorios ni extiende
+esta garantía al endpoint general `/query`.

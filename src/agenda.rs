@@ -416,6 +416,56 @@ pub fn context(db: &Connection, task_id: Option<u32>) -> Result<Value> {
     )
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct AddReceipt {
+    pub(crate) id: u32,
+    title: String,
+}
+
+/// A typed local operation: no models, reminders, commands or approvals.
+pub(crate) fn add_once(m: &Memory, operation: &str, title: &str) -> Result<Option<AddReceipt>> {
+    ensure!(
+        projects::valid_id(operation) && operation.len() >= 16,
+        "ID de operación inválido (16–48 caracteres)"
+    );
+    let title = title.trim();
+    let item = Item::new(title);
+    item.validate()?;
+    let key = format!("agenda:add:{operation}");
+    let _guard = m.lock()?;
+    let mut db = m.db()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(data) = tx
+        .query_row("SELECT value FROM prefs WHERE key=?1", [&key], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    {
+        let receipt: AddReceipt = serde_json::from_str(&data)?;
+        return Ok((receipt.title == title).then_some(receipt));
+    }
+    ensure!(
+        !Memory::latest(&tx, 1, None)?
+            .pop()
+            .is_some_and(|r| r.status == "pending"),
+        "Revisa primero el plan pendiente."
+    );
+    let mut b = read(&tx)?;
+    let id = b.add(item)?;
+    b.store(&tx)?;
+    let receipt = AddReceipt {
+        id,
+        title: title.into(),
+    };
+    tx.execute(
+        "INSERT INTO prefs(key,value) VALUES(?1,?2)",
+        rusqlite::params![key, serde_json::to_string(&receipt)?],
+    )?;
+    tx.execute("INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
+    tx.commit()?;
+    Ok(Some(receipt))
+}
+
 /// The task transition, the check and the run are committed together.
 pub fn persist(m: &Memory, db: &Connection, r: &mut Run) -> Result<()> {
     if let Some(b) = r.agenda_change.as_ref().filter(|_| r.status == "done") {
