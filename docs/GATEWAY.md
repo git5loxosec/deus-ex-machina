@@ -52,6 +52,7 @@ Al retirar la autoridad de la sesión, DEM cancela su cliente de voz en curso, i
 ### Proactividad y voz
 
 - GET /api/gateway/v1/projects/:id/events consulta hasta 64 eventos actuales de la agenda persistente, incluso sin avisos Android. Indica entrega local y el estado de los recibos; no inicia tareas ni solicita la batería. La condición de carga solo aparece con una observación reciente y seguimiento habilitado.
+- En `capabilities`, `notification_receipts` cuenta avisos activos aceptados por el cliente de Termux. La aceptación no garantiza que Android los haya mostrado. `pending_or_unconfirmed` cuenta envíos activos sin confirmar. Los eventos anteriores a la activación y los avisos retirados conservan su estado en la bandeja y quedan fuera de ambos contadores.
 - El panel de Android permite abrir una respuesta terminada, revisar el texto a leer y solicitar reproducción en el dispositivo. Solo se usa el trabajo del proyecto actual, se omiten bloques de código y enlaces, y se limita la lectura a 900 caracteres. La voz del sistema puede procesar el texto en línea.
 - El supervisor verifica el contenido del paquete activo periódicamente, incluso si no cambian sus metadatos. Si se detecta una diferencia, mantiene la contención local y exige recuperar la sesión.
 

@@ -111,6 +111,7 @@ with tempfile.TemporaryDirectory() as h:
         api('decision',dict(yes=True,ticket=r['ticket']))
         r=latest('done')
         assert r['rounds']==4 and r['version']==2 and r['reply']=='Color verificado.',r
+        print(f"Plan simulado · {r['rounds']} rondas · {r['context_chars']} caracteres de contexto · {r['elapsed_ms']} ms")
         assert api('file?path=index.html')['content']=='<p>turquesa</p>'
         assert api('file?path=index.html&version=1')['content']=='<p>azul</p>'
         api('chat',dict(query='Rechazo de prueba'))

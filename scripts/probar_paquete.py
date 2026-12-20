@@ -180,6 +180,20 @@ class Publicacion(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), '200')
 
+    def test_termux_incluye_fuentes_de_recompilacion(self):
+        files = pkg.termux_sources(self.files)
+        for path in pkg.embedded_paths(self.files):
+            with self.subTest(path=path):
+                self.assertEqual(files[path], self.files[path])
+        self.assertIn('qa/ANDROID.html', files)
+
+    def test_gateway_en_fuentes(self):
+        embedded = self.files['src/source.rs'].decode().split('= embedded!(', 1)[1].split(');', 1)[0]
+        for path in ('tests/gateway.py', 'tests/gateway_restart.py', 'tests/gateway_agenda.py'):
+            with self.subTest(path=path):
+                self.assertIn(path, self.files)
+                self.assertIn(f'"{path}"', embedded)
+
     def test_sin_datos_de_ejecucion(self):
         self.assertIn('LICENSE', self.files)
         self.assertFalse(any(name.startswith(('bin/', 'target/', 'dist/')) for name in self.files))

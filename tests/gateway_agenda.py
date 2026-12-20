@@ -1,4 +1,5 @@
 """Typed Agenda retries stay idempotent after a local Daemon restart."""
+from contextlib import closing
 import http.client
 import json
 import os
@@ -68,7 +69,7 @@ with tempfile.TemporaryDirectory() as folder:
     def tasks():
         if not dbfile.exists():
             return []
-        with sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
             # A cold project creates its schema with the first request.
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prefs'").fetchone():
                 return []
@@ -87,10 +88,11 @@ with tempfile.TemporaryDirectory() as folder:
             wire.request("POST", ENDPOINT, json.dumps(operation).encode(),
                          {"Content-Type": "application/json", "Authorization": "Bearer " + key})
             deadline = time.monotonic() + 10
-            while not tasks():
+            while not (saved := tasks()):
                 assert time.monotonic() < deadline, "No se guardó la tarea"
                 time.sleep(.03)
-            original = tasks()[0]["id"]
+            assert len(saved) == 1 and saved[0]["title"] == operation["title"]
+            original = saved[0]["id"]
         finally:
             wire.close()
     finally:

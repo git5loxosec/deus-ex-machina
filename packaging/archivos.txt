@@ -70,8 +70,8 @@ src/conversation.rs
 src/daemon.rs
 src/defense.rs
 src/dialogue.rs
-src/evolution.rs
 src/dot.sha256
+src/evolution.rs
 src/intent.rs
 src/journal.rs
 src/lab.rs
@@ -161,6 +161,7 @@ tests/dialogue.py
 tests/evolution.py
 tests/flow.py
 tests/gateway.py
+tests/gateway_agenda.py
 tests/gateway_restart.py
 tests/improve.py
 tests/interpret.py

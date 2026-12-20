@@ -98,6 +98,33 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  verify:
+    name: Aceptación y rendimiento local
+    needs: core
+    if: github.event_name == 'push' && github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && contains(github.event.head_commit.message, '[verify]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEM-CLI-prueba
+          path: ci-bin
+      - run: chmod 755 ci-bin/dem
+      - name: Comprobar fuentes e instalación sin generar paquetes
+        run: python3 scripts/probar_paquete.py
+      - name: Ejecutar los casos locales en proyectos temporales
+        if: ${{ !cancelled() }}
+        run: python3 qa/__main__.py --dem "$PWD/ci-bin/dem" --salida "$RUNNER_TEMP"
+      - name: Medir historial y sincronización
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 scripts/bench-state.py "$PWD/ci-bin/dem"
+          python3 scripts/bench-history.py "$PWD/ci-bin/dem"
+
   web:
     name: Studio · ${{ matrix.motor }}
     needs: core
@@ -176,6 +203,16 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
           fi
           bash scripts/build-android.sh
+      - name: Validar el ejecutable y las fuentes de Termux en memoria
+        run: |
+          python3 - <<'PY'
+          from scripts import empaquetar as pkg
+          files = pkg.sources()
+          contents = pkg.termux(files)
+          paths = pkg.embedded_paths(files)
+          assert all(contents[p] == files[p] for p in paths)
+          print(f'Termux · {len(paths)} archivos integrados verificados')
+          PY
       - name: Ejecutar el binario con bibliotecas Android reales
         run: |
           sudo apt-get update -qq

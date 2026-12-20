@@ -274,6 +274,45 @@ def background(lab):
     print('OK · Daemon inactivo, aviso vencido, reinicio sin duplicados, retirada recuperada y voz contenida')
 
 
+def notification_counts(lab):
+    """Retired and historical events stay in the inbox without pending delivery."""
+    lab.install()
+    lab.run(':tarea Anterior a los avisos')
+    lab.run(':hecha 1')
+    lab.run(':aviso Revisar mañana | 2000-01-01 09:00')
+    lab.run(':android avisos si')
+    (lab.base/'deny-notification').touch()
+    lab.run(':aviso Entrega fallida | 2000-01-01 10:00')
+    base, auth = lab.start(daemon=True).split('/#key=')
+    try:
+        def call(path, body=None):
+            req = Request(base+'/api/'+path, headers={'Authorization':'Bearer '+auth.split('&')[0],
+                                                      'Content-Type':'application/json'},
+                          data=None if body is None else json.dumps(body).encode())
+            with urlopen(req, timeout=8) as response:
+                return json.load(response)
+
+        route = 'gateway/v1/projects/principal/capabilities'
+        android = 'projects/principal/android'
+        before = call(route)['android']
+        assert before['notification_receipts'] == 1, before
+        assert before['pending_or_unconfirmed'] == 1, before
+        call(android, {'op':'dismiss', 'task':2})
+        after = call(route)
+        assert after['android']['notification_receipts'] == 0, after
+        assert after['android']['pending_or_unconfirmed'] == 1, after
+        rows = after['proactivity']['items']
+        assert {v['id']:v['delivery'] for v in rows} == {
+            1:'anterior', 2:'retirado', 3:'no confirmado'}, rows
+        assert call(android, {'op':'status'})['inbox']['items'] == rows
+        call(android, {'op':'dismiss', 'task':3})
+        assert call(route)['android']['pending_or_unconfirmed'] == 0
+        assert len(lab.calls('notification')) == 2
+    finally:
+        lab.stop()
+    print('OK · Los avisos retirados o anteriores no cuentan como entregas pendientes')
+
+
 def compilation(lab):
     # Compilación real de una caja mínima sin dependencias de red.
     cargo=shutil.which('cargo')
@@ -342,9 +381,35 @@ def providers(lab):
 
 
 if __name__=='__main__':
-    for flow in (terminal,background,compilation,providers):
+    for flow in (terminal,background,notification_counts,compilation,providers):
         with tempfile.TemporaryDirectory() as folder:
             flow(Lab(folder))
+
+
+def field_report(browser, name):
+    page = browser.new_page(viewport={'width':320,'height':568})
+    try:
+        page.set_default_timeout(6000)
+        page.goto((Path(__file__).resolve().parents[1]/'qa/ANDROID.html').as_uri())
+        assert page.locator('article').count() == 12
+        page.locator('#device input').last.fill('abc1234')
+        row = page.locator('article').first
+        row.locator('select').select_option('Pasó')
+        row.locator('input').fill('  ')
+        assert '1 sin evidencia' in page.locator('#summary').inner_text()
+        assert page.locator('progress').evaluate('p=>p.value') == 0
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        row.locator('input').fill('Observación de prueba')
+        assert page.locator('progress').evaluate('p=>p.value') == 1
+        with page.expect_download() as download:
+            page.locator('#export').click()
+        data = json.loads(download.value.path().read_text(encoding='utf-8'))
+        assert data['revision'] == 'abc1234' and len(data['casos']) == 12
+        assert data['casos'][0]['evidencia'] == 'Observación de prueba'
+        assert data['casos'][1]['estado'] == 'Pendiente'
+        print('OK ·',name,'informe Android parcial con revisión y evidencia')
+    finally:
+        page.close()
 
 
 def studio(browser, lab, name):
@@ -543,5 +608,6 @@ if __name__=='__main__' and '--cli' not in sys.argv:
             try:
                 with tempfile.TemporaryDirectory() as folder:
                     studio(browser,Lab(folder),engine)
+                field_report(browser,engine)
             finally:
                 browser.close()

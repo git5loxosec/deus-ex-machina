@@ -312,12 +312,11 @@ async fn proactive_events(State(w): State<Web>, Path(id): Path<String>) -> Reply
 async fn capability_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
     let m = w.app.mem(&id)?;
     let defense = crate::defense::inspect(&w.app.store.root)?;
-    ok(
-        json!({"version":1,"project":id,"defense":defense.evidence(),
-        "android":w.app.android.evidence(&m)?,
-        "proactivity":w.app.android.inbox(&m)?,
-        "vision":w.app.live.vision(&id, "")?}),
-    )
+    let (android, events) = w.app.android.evidence(&m)?;
+    let vision = w.app.live.vision(&id, "")?;
+    let data = json!({"version":1,"project":id,"defense":defense.evidence(),
+        "android":android,"proactivity":events,"vision":vision});
+    ok(data)
 }
 
 async fn evolution_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {

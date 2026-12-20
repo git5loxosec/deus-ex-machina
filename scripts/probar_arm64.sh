@@ -82,6 +82,9 @@ WRAPPER
 chmod +x "$area/arm64"
 DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/interpretacion.py"
 if [[ -n "$tree" ]]; then
+    printf 'DEM ARM64 · %s bytes de ejecutable\n' "$(stat -c %s "$app")"
+fi
+if [[ -n "$tree" || -f "$suite/tests/gateway_agenda.py" ]]; then
     DEM_TEST_BIN="$area/arm64" python3 -Bu "$suite/tests/gateway_agenda.py"
 fi
 mkdir -p "$area/prueba-bin"

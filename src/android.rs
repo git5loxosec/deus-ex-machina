@@ -441,8 +441,10 @@ struct Event {
 }
 type Ledger = BTreeMap<u32, Event>;
 fn ledger(m: &Memory) -> Result<Ledger> {
-    let raw: String = m
-        .db()?
+    read_ledger(&m.db()?)
+}
+fn read_ledger(db: &rusqlite::Connection) -> Result<Ledger> {
+    let raw: String = db
         .query_row(
             "SELECT value FROM prefs WHERE key='android.events'",
             [],
@@ -702,9 +704,13 @@ impl Device {
     }
     // Persistent agenda events are also visible without Android notification delivery.
     pub fn inbox(&self, m: &Memory) -> Result<Value> {
-        let board = agenda::read(&m.db()?)?;
-        let previous = ledger(m)?;
-        let opts = Options::load(m)?;
+        let db = m.db()?;
+        let tx = db.unchecked_transaction()?;
+        let board = agenda::read(&tx)?;
+        let previous = read_ledger(&tx)?;
+        Ok(self.inbox_view(&board, &previous, Options::load(m)?))
+    }
+    fn inbox_view(&self, board: &agenda::Board, previous: &Ledger, opts: Options) -> Value {
         let power = if opts.watch {
             self.battery.try_lock().ok().and_then(|cache| {
                 cache.as_ref().and_then(|(at, sample)| {
@@ -732,11 +738,11 @@ impl Device {
                 json!({"id":id,"kind":kind,"delivery":state})
             })
             .collect();
-        Ok(json!({"total":wanted.len(),"items":items,"at":now(),
-            "energy_observed":power.is_some(),"notification_enabled":opts.alerts}))
+        json!({"total":wanted.len(),"items":items,"at":now(),
+            "energy_observed":power.is_some(),"notification_enabled":opts.alerts})
     }
-    // Read-only capability evidence. Installation is not proof of device permission.
-    pub fn evidence(&self, m: &Memory) -> Result<Value> {
+    // The counters and the inbox must agree even while a notification is dismissed.
+    pub fn evidence(&self, m: &Memory) -> Result<(Value, Value)> {
         let options = Options::load(m)?;
         let results = self.results.lock().unwrap();
         let clients: BTreeMap<_, _> = CLIENTS
@@ -753,17 +759,24 @@ impl Device {
             })
             .collect();
         drop(results);
-        let events = ledger(m)?;
-        let confirmed = events
-            .values()
-            .filter(|e| e.state == "aceptado por el cliente")
-            .count();
-        Ok(
-            json!({"clients":clients,"alerts_enabled":options.alerts,"energy_watch":options.watch,
-            "haptics_enabled":options.haptics,"notification_receipts":confirmed,
-            "pending_or_unconfirmed":events.len().saturating_sub(confirmed),
-            "scope":"local_termux_clients"}),
-        )
+        let db = m.db()?;
+        let tx = db.unchecked_transaction()?;
+        let board = agenda::read(&tx)?;
+        let events = read_ledger(&tx)?;
+        let mut confirmed = 0;
+        let mut pending = 0;
+        for event in events.values().filter(|e| !e.os_id.is_empty()) {
+            if event.state == "aceptado por el cliente" {
+                confirmed += 1;
+            } else {
+                pending += 1;
+            }
+        }
+        let data = json!({"clients":clients,"alerts_enabled":options.alerts,
+            "energy_watch":options.watch,"haptics_enabled":options.haptics,
+            "notification_receipts":confirmed,
+            "pending_or_unconfirmed":pending,"scope":"local_termux_clients"});
+        Ok((data, self.inbox_view(&board, &events, options)))
     }
     fn report(&self, m: &Memory) -> Result<Value> {
         let results = self.results.lock().unwrap();
@@ -783,9 +796,13 @@ impl Device {
             })
             .collect();
         drop(results);
-        let db = m.db()?;
+        let conn = m.db()?;
+        let db = conn.unchecked_transaction()?;
         let b = agenda::read(&db)?;
-        let mut events = ledger(m)?
+        let previous = read_ledger(&db)?;
+        let options = Options::load(m)?;
+        let inbox = self.inbox_view(&b, &previous, options);
+        let mut events = previous
             .into_iter()
             .filter(|(_, e)| !e.os_id.is_empty())
             .map(|(id, e)| json!({"id":id,"kind":e.kind,"state":e.state,"at":e.at}))
@@ -806,7 +823,7 @@ impl Device {
             )
             .optional()?;
         Ok(
-            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper,"inbox":self.inbox(m)?}),
+            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":options,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper,"inbox":inbox}),
         )
     }
 }
