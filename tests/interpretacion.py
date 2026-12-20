@@ -196,6 +196,7 @@ def reminder_listing():
             before = db.execute(sql).fetchone()
             for prompt in ("Muéstrame mis avisos programados.",
                            "¿Qué recordatorios tengo pendientes?",
+                           "¿Qué avisos quedan pendientes?",
                            "Abre mi lista de recordatorios"):
                 r = q(prompt)
                 assert "radiobaliza529" in r["reply"], r
@@ -215,6 +216,8 @@ def saved_fact_paraphrases():
         for request, fact in (
             ("¿Qué figura en la memoria acerca del presupuesto de Azahar?", "66018"),
             ("¿Cuánto habíamos anotado para el presupuesto de Azahar?", "66018"),
+            ("Según lo que anotamos, ¿cuál era el presupuesto de Azahar?", "66018"),
+            ("¿Qué referencia quedó registrada de la etiqueta de Salitre?", "cumbre704"),
             ("Necesito lo que recuerdas acerca de la etiqueta de Salitre.", "cumbre704"),
         ):
             r = q(request)
@@ -238,7 +241,7 @@ def named_workspace_read():
         r = q("¿Qué pone en la página «Brújula verde»?")
         assert "salinas019" in r["reply"] and "coral846" not in r["reply"], r
         assert r["rounds"] == 0 and not r["steps"] and not r["ticket"]
-        r = q("Quisiera leer el documento Brújula verde.", project="isla")
+        r = q("¿Qué contiene la página Brújula verde?", project="isla")
         assert "coral846" in r["reply"] and "salinas019" not in r["reply"], r
         q("Crea una página Brújula verde | repetida371")
         r = q("Lee la página Brújula verde")

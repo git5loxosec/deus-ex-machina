@@ -805,6 +805,7 @@ fn reminder_listing(q: &str) -> bool {
             ]
             | ["la" | "mi", "lista", "de", "avisos" | "recordatorios"]
             | ["la", "lista", "de", "mis", "avisos" | "recordatorios"]
+            | ["avisos" | "recordatorios", "quedan", "pendientes"]
             | ["avisos" | "recordatorios", "tengo"]
             | [
                 "avisos" | "recordatorios",

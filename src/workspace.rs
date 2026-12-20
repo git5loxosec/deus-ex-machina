@@ -338,6 +338,10 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     let prefixes = [
         "enséñame el contenido de la página ",
         "enseñame el contenido de la pagina ",
+        "qué texto tiene la página ",
+        "que texto tiene la pagina ",
+        "qué contiene la página ",
+        "que contiene la pagina ",
         "qué pone en la página ",
         "que pone en la pagina ",
         "qué dice la página ",

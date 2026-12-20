@@ -54,6 +54,31 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
         .into_iter()
         .find_map(|prefix| recall.strip_prefix(prefix))
         .unwrap_or(recall);
+    let saved_qualifier = recall
+        .strip_prefix("segun lo que dejamos guardado ")
+        .or_else(|| recall.strip_prefix("segun lo que anotamos "))
+        .and_then(|tail| {
+            ["cual es ", "cual era ", "cuanto es "]
+                .into_iter()
+                .find_map(|mark| tail.strip_prefix(mark))
+        });
+    let saved_field = recall
+        .strip_prefix("que ")
+        .and_then(|tail| {
+            ["dato ", "cifra ", "numero ", "referencia ", "valor "]
+                .into_iter()
+                .find_map(|kind| tail.strip_prefix(kind))
+        })
+        .and_then(|tail| {
+            [
+                "quedo guardado ",
+                "quedo guardada ",
+                "quedo registrado ",
+                "quedo registrada ",
+            ]
+            .into_iter()
+            .find_map(|mark| tail.strip_prefix(mark))
+        });
     let frames = [
         "que quedo registrado en la memoria",
         "que quedo guardado",
@@ -67,6 +92,8 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
         "que es lo que recuerdas",
         "necesito lo que recuerdas",
         "recupera la nota",
+        "me recuperas de memoria",
+        "puedes recuperar de memoria",
         "confirmame el dato que guardaste",
         "dame el dato guardado",
         "dame el dato almacenado",
@@ -74,9 +101,11 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
         "segun nuestras notas cual era",
         "segun mis notas cual era",
     ];
-    let remainder = frames
-        .into_iter()
-        .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))?;
+    let remainder = saved_qualifier.or(saved_field).or_else(|| {
+        frames
+            .into_iter()
+            .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))
+    })?;
     let term = ["acerca de ", "sobre ", "del ", "de ", "para ", "con "]
         .into_iter()
         .find_map(|f| remainder.strip_prefix(f))

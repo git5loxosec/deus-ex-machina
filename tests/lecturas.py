@@ -76,6 +76,8 @@ def run(dem):
         check("1 nuevos" in ask(":biblioteca vincular " + str(folder)), "Vincular una carpeta")
         check("1 sin duplicar" in ask(":biblioteca sincronizar"), "Evitar duplicados al reiniciar")
         check("Astronomía.txt" in ask(":investigar paralaje"), "Recuperar el título")
+        natural = ask("Quiero saber qué dice mi biblioteca sobre paralaje, sin conexión.")
+        check("Astronomía.txt" in natural and "Sin conexión:" in natural, "Lectura natural con citas y sin conexión")
         check("Sin evidencia" in ask(":investigar fototropismo"), "Registrar una pregunta pendiente")
         (folder/"Biología.epub").write_bytes(epub())
         check("1 nuevos" in ask(":biblioteca sincronizar"), "Encontrar un libro nuevo")

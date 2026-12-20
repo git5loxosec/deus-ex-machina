@@ -262,6 +262,36 @@ pub fn question(raw: &str) -> Option<&str> {
         }
     }
     let norm = normalize(s);
+    // Keep only the original topic and its offline suffix after a
+    // recognizable, explicitly library-scoped read request.
+    let consultation = [
+        "quisiera saber que dice mi biblioteca acerca de ",
+        "quiero saber que dice mi biblioteca sobre ",
+        "dime que dice mi biblioteca acerca de ",
+        "encuentra en mi biblioteca la parte de ",
+        "localiza en mis libros el pasaje sobre ",
+    ];
+    if !s.contains(['\n', ';', '|', '`']) {
+        if let Some(prefix) = consultation
+            .iter()
+            .find(|p| norm.trim_start().starts_with(**p))
+        {
+            let skip = prefix.split_whitespace().count();
+            let mut in_word = false;
+            let mut count = 0;
+            for (index, ch) in s.char_indices() {
+                if ch.is_whitespace() {
+                    in_word = false;
+                } else if !in_word {
+                    if count == skip {
+                        return Some(&s[index..]);
+                    }
+                    count += 1;
+                    in_word = true;
+                }
+            }
+        }
+    }
     let starts = norm.trim_start();
     if (starts.starts_with("estudia ") || starts.starts_with("investiga "))
         && [
