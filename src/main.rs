@@ -176,7 +176,10 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
     defense::inspect(&app.store.root)?.allow()?;
     if cmd == ":vision" {
         let _ = app.mem(id)?;
-        println!("{}", serde_json::to_string_pretty(&app.live.vision(id, arg)?)?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&app.live.vision(id, arg)?)?
+        );
         return Ok(());
     }
     if cmd == ":evolucion" {

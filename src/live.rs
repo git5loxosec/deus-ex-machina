@@ -946,7 +946,9 @@ impl Live {
                 && screen.layout_proof.as_ref().is_none_or(|p| {
                     p.document_width <= 1_000_000
                         && p.controls.len() <= LAYOUT_TARGETS.len()
-                        && p.controls.keys().all(|k| LAYOUT_TARGETS.contains(&k.as_str()))
+                        && p.controls
+                            .keys()
+                            .all(|k| LAYOUT_TARGETS.contains(&k.as_str()))
                 })
                 && screen.selectors.len() <= 220
                 && screen.selectors.iter().all(|s| s.len() <= 160)
@@ -997,7 +999,10 @@ impl Live {
     }
     // Evidence of the browser tab, not a screenshot or independent pixel audit.
     pub fn vision(&self, project: &str, client: &str) -> Result<Value> {
-        ensure!(client.is_empty() || fsx::valid_id(client), "Sesión no válida");
+        ensure!(
+            client.is_empty() || fsx::valid_id(client),
+            "Sesión no válida"
+        );
         let rec = self.load()?;
         let tabs = self.screens.lock().unwrap();
         let latest = tabs

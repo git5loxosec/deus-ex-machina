@@ -156,7 +156,10 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
         .route("/gateway/v1/projects/:id/vision", get(vision_report))
-        .route("/gateway/v1/projects/:id/capabilities", get(capability_report))
+        .route(
+            "/gateway/v1/projects/:id/capabilities",
+            get(capability_report),
+        )
         .route("/gateway/v1/projects/:id/evolution", get(evolution_report))
         .route(
             "/gateway/v1/projects/:id/evolution/checkpoint",
@@ -300,9 +303,11 @@ async fn vision_report(
 async fn capability_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
     let m = w.app.mem(&id)?;
     let defense = crate::defense::inspect(&w.app.store.root)?;
-    ok(json!({"version":1,"project":id,"defense":defense.evidence(),
+    ok(
+        json!({"version":1,"project":id,"defense":defense.evidence(),
         "android":w.app.android.evidence(&m)?,
-        "vision":w.app.live.vision(&id, "")?}))
+        "vision":w.app.live.vision(&id, "")?}),
+    )
 }
 
 async fn evolution_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {

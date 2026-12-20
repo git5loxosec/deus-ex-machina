@@ -682,10 +682,12 @@ impl Device {
             .values()
             .filter(|e| e.state == "aceptado por el cliente")
             .count();
-        Ok(json!({"clients":clients,"alerts_enabled":options.alerts,"energy_watch":options.watch,
+        Ok(
+            json!({"clients":clients,"alerts_enabled":options.alerts,"energy_watch":options.watch,
             "haptics_enabled":options.haptics,"notification_receipts":confirmed,
             "pending_or_unconfirmed":events.len().saturating_sub(confirmed),
-            "scope":"local_termux_clients"}))
+            "scope":"local_termux_clients"}),
+        )
     }
     fn report(&self, m: &Memory) -> Result<Value> {
         let results = self.results.lock().unwrap();
