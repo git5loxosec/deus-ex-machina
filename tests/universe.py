@@ -20,14 +20,29 @@ def run(browser,engine):
         p.on('pageerror',lambda e:errors.append(str(e)))
         capture=lambda name:p.screenshot(path=os.environ['DEM_TEST_SHOTS']+'/'+engine+'-uni-'+name+'.png') if 'DEM_TEST_SHOTS' in os.environ else None
         q=p.locator
-        def task(text):
-            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=12000)
+        last_sent=None
+        last_run=q('.run').last
+        send=q('#send[aria-label="Enviar tarea"]:enabled')
+        def task(text,chat_run=True):
+            nonlocal last_sent
+            # Wait on one live actionable locator. The same button can stop or
+            # review a task; its earlier label alone does not make it a send.
+            before=last_run.get_attribute('data-task') if last_run.count() else None
             q('#prompt').fill(text)
-            q('#send').click()
+            send.click(timeout=12000)
             expect(q('#prompt')).to_have_value('')
+            if chat_run:
+                expect(last_run.locator('.question')).to_have_text(text,timeout=12000)
+                if before:
+                    expect(last_run).not_to_have_attribute('data-task',before,timeout=12000)
+                last_sent=last_run.get_attribute('data-task')
+            else:
+                last_sent=None
         def done():
-            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=16000)
-            expect(q('.run').last.locator('.answer.done')).to_be_visible()
+            if last_sent:
+                expect(last_run).to_have_attribute('data-task',last_sent)
+            expect(last_run.locator('.answer.done')).to_be_visible(timeout=16000)
+            expect(send).to_be_visible(timeout=16000)
         def activate():
             expect(q('#labActivate')).to_be_visible()
             q('#labActivate').click()
@@ -78,7 +93,7 @@ def run(browser,engine):
             q('#brand').click()
             expect(q('#welcome h1')).to_have_text('Universo de pruebas')
             print('OK',engine,'fondo, movimiento, instrucciones, estilos, deshacer, título y seis tamaños',flush=True)
-            task('Usa una foto de mi galería como fondo de pantalla')
+            task('Usa una foto de mi galería como fondo de pantalla',chat_run=False)
             expect(q('#photoFile')).to_be_visible()
             data=p.evaluate("""()=>{const c=document.createElement('canvas');c.width=260;c.height=380;const g=c.getContext('2d');g.fillStyle='#248561';g.fillRect(0,0,260,380);return c.toDataURL().split(',')[1]}""")
             q('#photoFile').set_input_files({'name':'foto.png','mimeType':'image/png','buffer':base64.b64decode(data)})
