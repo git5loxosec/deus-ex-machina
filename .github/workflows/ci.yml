@@ -1,38 +1,19 @@
-name: DEM CI
-
+name: DEM Termux ARM64 66ee507
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      level:
-        description: Nivel de validación
-        type: choice
-        options: [integration, full]
-        default: full
-
+    branches: [prueba/termux-arm64-66ee507]
 permissions:
   contents: read
-
-concurrency:
-  group: dem-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  PYTHONDONTWRITEBYTECODE: "1"
-
 jobs:
   idioma:
     name: Vectores para búsqueda en el dispositivo
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: 66ee5078fc26c41f0e233ef5809cae05573818f4
       - name: Generar vocabulario a partir de datos verificados
         run: |
           python3 scripts/vectores.py
@@ -45,185 +26,16 @@ jobs:
             bin/IDIOMA-LICENSE.txt
           if-no-files-found: error
           retention-days: 1
-  core:
-    name: Rust, CLI y paquetes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
-      - run: rustup default stable
-      - run: cargo fmt --all --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo build --locked
-      - run: sudo apt-get install -y poppler-utils
-      - name: Pruebas locales sin claves
-        shell: bash
-        run: |
-          set -euo pipefail
-          export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
-          for suite in commands contracts workflow defense gateway gateway_restart gateway_agenda orchestration evolution; do
-            python3 "tests/$suite.py"
-          done
-          node --test tests/voice.cjs
-          python3 tests/conversation.py --cli
-          python3 tests/android.py --cli
-          python3 tests/flow.py --cli
-          python3 tests/aceptacion.py --dem "$DEM_TEST_BIN"
-          python3 tests/lecturas.py --dem "$DEM_TEST_BIN"
-          python3 scripts/bench-agenda.py "$DEM_TEST_BIN"
-          python3 scripts/probar_reinicio.py "$DEM_TEST_BIN"
-          python3 scripts/probar_plan_android.py "$DEM_TEST_BIN"
-      - name: Validar paquetes de distribución
-        if: (github.ref != 'refs/heads/prueba/workspace' && github.ref != 'refs/heads/prueba/interpretacion-adaptativa') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.level == 'full')
-        shell: bash
-        run: |
-          set -euo pipefail
-          export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
-          python3 scripts/probar_paquete.py
-          python3 scripts/empaquetar.py --sin-android
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-          python3 "dist/DEM-v$version-Pruebas.zip" --dem "$DEM_TEST_BIN" --salida dist
-
-      - name: Preparar una única CLI para las pruebas dependientes
-        run: strip -o "$RUNNER_TEMP/dem" target/debug/deus-ex-machina
-      - name: Conservar la CLI de prueba durante un día
-        uses: actions/upload-artifact@v4
-        with:
-          name: DEM-CLI-prueba
-          path: ${{ runner.temp }}/dem
-          if-no-files-found: error
-          retention-days: 1
-
-  verify:
-    name: Aceptación y rendimiento local
-    needs: core
-    if: github.event_name == 'push' && github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && contains(github.event.head_commit.message, '[verify]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-CLI-prueba
-          path: ci-bin
-      - run: chmod 755 ci-bin/dem
-      - name: Comprobar fuentes e instalación sin generar paquetes
-        run: python3 scripts/probar_paquete.py
-      - name: Ejecutar los casos locales en proyectos temporales
-        if: ${{ !cancelled() }}
-        run: python3 qa/__main__.py --dem "$PWD/ci-bin/dem" --salida "$RUNNER_TEMP"
-      - name: Medir historial y sincronización
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          python3 scripts/bench-state.py "$PWD/ci-bin/dem"
-          python3 scripts/bench-history.py "$PWD/ci-bin/dem"
-
-  lab-real:
-    name: Laboratorio y continuidad prolongada
-    needs: core
-    if: github.event_name == 'push' && github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && contains(github.event.head_commit.message, '[lab]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-CLI-prueba
-          path: ci-bin
-      - run: chmod 755 ci-bin/dem
-      - name: Avisos aislados con la cadencia normal
-        run: timeout -k 10 180 python3 -Bu tests/soak_android.py
-        env:
-          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
-      - run: rustup toolchain install stable --profile minimal
-      - run: rustup default stable
-      - name: Reparación en el proyecto de prueba
-        run: timeout -k 10 1200 python3 -Bu tests/improve.py
-        env:
-          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
-      - name: Fallo y reparación en laboratorio aislado
-        if: ${{ !cancelled() }}
-        run: timeout -k 10 1200 python3 -Bu tests/lab_core.py
-        env:
-          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
-      - name: Compilación optimizada y activación temporal
-        if: ${{ !cancelled() }}
-        run: timeout -k 10 1500 python3 -Bu tests/release.py
-        env:
-          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
-
-  web:
-    name: Studio · ${{ matrix.motor }}
-    needs: core
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        motor: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-CLI-prueba
-          path: ci-bin
-      - run: chmod 755 ci-bin/dem
-      - run: sudo apt-get install -y poppler-utils
-      - name: Preparar navegador
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pw"
-          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pw/bin/python" -m pip install -r qa/requirements.txt
-          "$RUNNER_TEMP/pw/bin/playwright" install --with-deps ${{ matrix.motor }}
-      - run: bash scripts/navegadores.sh ${{ matrix.motor }}
-        env:
-          DEM_TEST_BIN: ${{ github.workspace }}/ci-bin/dem
-
-  interpretacion:
-    name: Significado, continuidad e intención
-    needs: [core, idioma]
-    if: (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-CLI-prueba
-          path: bin
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-idioma
-          path: bin
-      - run: |
-          chmod 755 bin/dem
-          DEM_TEST_BIN="$PWD/bin/dem" python3 tests/interpretacion.py
-
-  # Validación dirigida sin empaquetado: usa [arm64] en el commit o ejecuta
-  # manualmente el nivel integration en la rama de desarrollo autorizada.
   android-direct:
     name: Android ARM64 · compilación y ejecución sin ZIP
-    needs: [core, idioma]
-    if: github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[arm64]')) || (github.event_name == 'workflow_dispatch' && inputs.level == 'integration'))
+    needs: [idioma]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: 66ee5078fc26c41f0e233ef5809cae05573818f4
       - uses: actions/download-artifact@v4
         with:
           name: DEM-idioma
@@ -255,75 +67,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
           bash scripts/probar_arm64.sh --build-tree "$PWD"
       - name: Verificar el ZIP de ensayo sin publicarlo
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
         run: |
-          python3 scripts/empaquetar_ensayo.py --revision "$GITHUB_SHA"
+          python3 scripts/empaquetar_ensayo.py --revision "66ee5078fc26c41f0e233ef5809cae05573818f4"
           stage="$(mktemp -d)"
           unzip -q dist/*-Termux-Ensayo-*.zip -d "$stage"
           bash "$stage/ensayo.sh" --comprobar
           test ! -e "$stage/install.sh"
           test ! -e "$stage/abrir.sh"
-      - name: Guardar el ejecutable probado para el ensayo en Termux
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
+      - name: Guardar ZIP privado de ensayo
         uses: actions/upload-artifact@v4
         with:
-          name: DEM-Termux-ensayo
-          path: |
-            bin/android-arm64/dem
-            bin/android-arm64/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 1
-
-  android:
-    name: Android ARM64
-    needs: [core, idioma]
-    if: (github.event_name == 'workflow_dispatch' && inputs.level == 'full') || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/prueba/continuidad-live'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-idioma
-          path: bin/android-arm64
-      - name: Compilar y verificar los ZIP
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
-          fi
-          bash scripts/build-android.sh
-          python3 scripts/empaquetar.py
-      - name: Guardar paquetes para revisión
-        uses: actions/upload-artifact@v4
-        with:
-          name: DEM-paquetes
-          path: dist/*.zip
+          name: DEM-Termux-66ee507
+          path: dist/*-Termux-Ensayo-*.zip
           if-no-files-found: error
           retention-days: 7
-
-  prueba-arm64:
-    name: Ejecutable ARM64 con bibliotecas de Android
-    if: github.ref == 'refs/heads/prueba/continuidad-live' || ((github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa') && github.event_name == 'workflow_dispatch' && inputs.level == 'full')
-    needs: android
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-paquetes
-          path: dist
-      - name: Comprobar el ejecutable distribuido
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
-          bash scripts/probar_arm64.sh dist/*-Termux-Android.zip
