@@ -279,8 +279,7 @@ impl Memory {
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         Ok(db)
     }
-    // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
-    pub fn lock(&self) -> Result<WriteGuard> {
+    fn writer(&self) -> std::io::Result<WriteGuard> {
         let f = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -289,11 +288,50 @@ impl Memory {
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(self.home.join("writer"))?;
-        let f = WriteGuard::acquire(f).context("El proyecto ya tiene una tarea en marcha")?;
+        WriteGuard::acquire(f)
+    }
+    fn interrupt_run(&self, run: &mut Run) -> Result<()> {
+        run.finish(
+            "interrupted",
+            "La sesión se interrumpió. Comprueba los cambios y usa :continue para replantear la tarea.",
+        );
+        self.save(run, None)
+    }
+    pub(crate) fn reconcile_interrupted(dir: PathBuf) -> Result<()> {
+        let home = dir.join(".presence");
+        match home.symlink_metadata() {
+            Ok(metadata) => ensure!(metadata.is_dir(), "Memoria de proyecto no válida"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+        match home.join("memory.db").symlink_metadata() {
+            Ok(metadata) => ensure!(metadata.is_file(), "Base de datos no válida"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+        let m = Self::open(dir)?;
+        if !m.last()?.is_some_and(|r| r.busy()) {
+            return Ok(());
+        }
+        let _guard = match m.writer() {
+            Ok(guard) => guard,
+            // Una sesión externa sigue siendo dueña del proyecto.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(mut run) = m.last()?.filter(|r| r.busy()) {
+            m.interrupt_run(&mut run)?;
+        }
+        Ok(())
+    }
+    // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
+    pub fn lock(&self) -> Result<WriteGuard> {
+        let f = self
+            .writer()
+            .context("El proyecto ya tiene una tarea en marcha")?;
         if let Some(mut r) = self.last()? {
             if r.busy() {
-                r.finish("interrupted","La sesión se interrumpió. Comprueba los cambios y usa :continue para replantear la tarea.");
-                self.save(&mut r, None)?;
+                self.interrupt_run(&mut r)?;
             } else if r.status == "pending" && crate::defense::can_expire(&self.dir, &r.generation)
             {
                 r.finish(

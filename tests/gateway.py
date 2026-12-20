@@ -90,9 +90,13 @@ with tempfile.TemporaryDirectory() as home:
             proc.kill()
             proc.wait(timeout=8)
 
-    proc, _, _ = launch()
-    proc.kill()
-    proc.wait(timeout=8)
+    proc, base, token = launch()
+    try:
+        pending = call(prefix + "/runs/" + run)
+        assert pending["status"] == "pending" and pending["requires_approval"], pending
+    finally:
+        proc.kill()
+        proc.wait(timeout=8)
     assert status()["status"] == "interrupted"
     proc, _, _ = launch()
     try:

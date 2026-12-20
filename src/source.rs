@@ -55,6 +55,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/main.rs",
     "src/daemon.rs",
     "tests/gateway.py",
+    "tests/gateway_restart.py",
     "docs/GATEWAY.md",
     "src/live.rs",
     "src/lab.rs",

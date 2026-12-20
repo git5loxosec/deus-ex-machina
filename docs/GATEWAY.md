@@ -11,7 +11,9 @@ de red externas.
 - Ctrl+C o SIGTERM: rechaza nuevas peticiones, solicita detener los trabajos
   y espera hasta cinco segundos antes de guardar el cierre.
 - Un cierre inesperado queda identificado como `interrupted`. Solo puede
-  existir un Daemon por workspace. No se repiten trabajos automáticamente.
+  existir un Daemon por workspace. Al arrancar, identifica los trabajos
+  huérfanos antes de abrir Gateway, sin interferir con proyectos que
+  otra sesión sigue usando. No se repiten trabajos automáticamente.
 
 La supervivencia al cierre de Termux, ahorro de batería o reinicio depende
 del supervisor y las restricciones de Android. No se garantiza que el
@@ -19,9 +21,9 @@ proceso permanezca activo al cerrar la aplicación.
 
 ## API local
 
-Base: `http://127.0.0.1:<puerto>/api/gateway/v1`. Utiliza la clave del
-enlace privado como cabecera `Authorization: Bearer …`. Se comprueban
-Host, Origin y autorización, y se respeta la autoridad de defensa.
+Base: `http://127.0.0.1:<puerto>/api/gateway/v1`. Envía la clave del enlace privado
+en la cabecera HTTP `Authorization` con el esquema `Bearer`. Se comprueban Host,
+Origin y autorización, y se respeta la autoridad de defensa.
 
 | Método | Ruta | Resultado |
 |---|---|---|

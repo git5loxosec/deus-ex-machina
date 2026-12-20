@@ -575,7 +575,17 @@ async fn main() -> Result<()> {
         app.store.dir(&id)?.display()
     );
     let mut lease = if args.daemon {
-        Some(daemon::Lease::acquire(&app.store.root)?)
+        let lease = daemon::Lease::acquire(&app.store.root)?;
+        for project in app.store.list()? {
+            let result = app
+                .store
+                .dir(&project.id)
+                .and_then(memory::Memory::reconcile_interrupted);
+            if let Err(error) = result {
+                eprintln!("No se pudo revisar el estado de {} · {error}", project.id);
+            }
+        }
+        Some(lease)
     } else {
         None
     };

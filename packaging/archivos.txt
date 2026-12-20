@@ -156,6 +156,7 @@ tests/defense.py
 tests/dialogue.py
 tests/flow.py
 tests/gateway.py
+tests/gateway_restart.py
 tests/improve.py
 tests/interpret.py
 tests/interpretacion.py
