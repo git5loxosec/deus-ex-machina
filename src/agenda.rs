@@ -805,27 +805,43 @@ fn explicit_reminder<'a>(raw: &str, tail: &'a str) -> Option<(&'a str, &'a str)>
         return None;
     }
     let tail = tail.trim_end().strip_suffix('.').unwrap_or(tail);
-    let (title_date, time) = tail.rsplit_once(" a las ")?;
-    let (title, day) = title_date.rsplit_once(' ')?;
-    let (hours, minutes) = time.split_once(':')?;
-    if !(1..=2).contains(&hours.len())
-        || minutes.len() != 2
-        || !time.bytes().all(|b| b.is_ascii_digit() || b == b':')
-        || !matches!(fold(day).as_str(), "hoy" | "manana")
-    {
-        return None;
-    }
+    let (title, date) = if let Some((title_date, time)) = tail.rsplit_once(" a las ") {
+        let (title, day) = title_date.rsplit_once(' ')?;
+        let (hours, minutes) = time.split_once(':')?;
+        if !(1..=2).contains(&hours.len())
+            || minutes.len() != 2
+            || !hours.bytes().all(|b| b.is_ascii_digit())
+            || !minutes.bytes().all(|b| b.is_ascii_digit())
+            || !matches!(fold(day).as_str(), "hoy" | "manana")
+        {
+            return None;
+        }
+        (title, &tail[title.len() + 1..])
+    } else {
+        let (title, interval) = tail.rsplit_once(" en ")?;
+        let (amount, unit) = interval.split_once(' ')?;
+        if amount.is_empty()
+            || !amount.bytes().all(|b| b.is_ascii_digit())
+            || !matches!(
+                fold(unit).as_str(),
+                "minuto" | "minutos" | "hora" | "horas" | "dia" | "dias"
+            )
+        {
+            return None;
+        }
+        (title, &tail[title.len() + 1..])
+    };
     let title = title.trim();
     if title.is_empty()
         || title.contains([',', ':'])
         || crate::intent::has(
             &crate::intent::normalize(title),
-            "y|o|no|nunca|cuando|si|hoy|manana|a la|pasado manana|mediodia|medianoche|diario|semanal|cada dia|todos los dias|en el proyecto|en otro proyecto|en mi proyecto",
+            "y|o|no|nunca|cuando|si|hoy|manana|a la|pasado manana|mediodia|medianoche|minutos|horas|diario|semanal|cada dia|todos los dias|en el proyecto|en otro proyecto|en mi proyecto",
         )
     {
         return None;
     }
-    Some((title, &tail[title_date.rfind(' ')? + 1..]))
+    Some((title, date))
 }
 
 // Scope these read-only aliases to the selected project. Date filters, names

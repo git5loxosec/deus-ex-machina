@@ -18,6 +18,7 @@ const DECISION_PREFIXES: &[&str] = &[
     " recuerda esto ",
     " guarda en memoria ",
     " guarda en tu memoria ",
+    " guarda el dato de que ",
     " anota que ",
     " ten presente que ",
     " decidimos que ",
@@ -141,6 +142,9 @@ fn exact_saved_subject(raw: &str, lead: &str) -> Option<String> {
         "cuanto es ",
         "cuanto era ",
         "cuanto quedo ",
+        "donde esta ",
+        "donde estaba ",
+        "donde quedo ",
     ]
     .into_iter()
     .find_map(|p| line.strip_prefix(p))?;
@@ -305,6 +309,16 @@ pub fn local(q: &str) -> Option<Local> {
     }
     if let Some(query) = explicit_saved_fact(q, lead) {
         return Some(query);
+    }
+    if n.starts_with(" guarda el dato de que ")
+        && (q.starts_with(['«', '"'])
+            || q.contains([';', '|', '`'])
+            || crate::intent::has(
+                &n,
+                "y luego|y despues|y borra|y cambia|y edita|y elimina|y escribe|y crea|y envia|y comparte",
+            ))
+    {
+        return None;
     }
     if !q.contains('?')
         && DECISION_PREFIXES
@@ -621,6 +635,26 @@ mod saved_fact_tests {
             assert!(!matches!(local(line), Some(Local::Recall(_))), "{line}");
         }
     }
+    #[test]
+    fn explicit_save_preserves_original_fact_and_refuses_compound_request() {
+        let line = "Guarda el dato de que el contenedor Ícaro está en el estante 2.";
+        assert!(matches!(local(line), Some(Local::Decision(_))));
+        assert_eq!(
+            decision_body(line),
+            "el contenedor Ícaro está en el estante 2."
+        );
+        for prompt in [
+            "Guarda el dato de que Ícaro está en el estante 2 y luego cambia la nota",
+            "Guarda el dato de que Ícaro está en el estante 2; elimina la nota",
+            "«Guarda el dato de que Ícaro está en el estante 2»",
+        ] {
+            assert!(
+                !matches!(local(prompt), Some(Local::Decision(_))),
+                "{prompt}"
+            );
+        }
+    }
+
     #[test]
     fn exact_saved_question_only_accepts_single_local_subject() {
         assert!(matches!(

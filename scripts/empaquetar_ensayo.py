@@ -17,14 +17,19 @@ def contents(sources, revision):
     for old in ('abrir.sh', 'install.sh', 'LEEME.txt'):
         files.pop(old, None)
     files['ensayo.sh'] = sources['packaging/ensayo.sh']
+    files['pruebas-termux.py'] = sources['packaging/pruebas-termux.py']
     files['README.md'] = f"""# DEM · Ensayo privado para Android ARM64
 
 Revisión: {revision}. No es un APK ni una publicación.
 
 1. Extrae el ZIP en una carpeta de tu directorio personal de Termux, no en Descargas.
-2. Desde esa carpeta, ejecuta `bash ensayo.sh`.
-3. Si el navegador no se abre, usa el enlace local que imprime DEM.
+2. Cuando decidas probar en el teléfono, ejecuta `python pruebas-termux.py`.
+3. El comando comprueba integridad, memoria local y batería si la API está disponible.
+   Studio y las observaciones físicas son opcionales; lo no comprobado queda pendiente.
+   El informe JSON se guarda en la misma carpeta, sin enviar datos ni tocar DEM instalado.
 
+`python pruebas-termux.py --verificar` verifica archivos e identifica la revisión sin ejecutar DEM.
+`bash ensayo.sh` abre el ensayo separado de Studio sin correr el cuestionario.
 `bash ensayo.sh --comprobar` comprueba la integridad sin iniciar DEM.
 `bash ensayo.sh --sin-abrir` inicia DEM sin abrir el navegador.
 La copia usa un espacio de ensayo separado y no reemplaza tu DEM instalado.

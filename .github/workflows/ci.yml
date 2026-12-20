@@ -261,6 +261,7 @@ jobs:
           stage="$(mktemp -d)"
           unzip -q dist/*-Termux-Ensayo-*.zip -d "$stage"
           bash "$stage/ensayo.sh" --comprobar
+          python3 "$stage/pruebas-termux.py" --verificar
           test ! -e "$stage/install.sh"
           test ! -e "$stage/abrir.sh"
       - name: Guardar el ejecutable probado para el ensayo en Termux

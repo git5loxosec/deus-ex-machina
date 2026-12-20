@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import posixpath
 import re
 import subprocess
+import sys
 import unittest
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
@@ -41,8 +42,13 @@ class Publicacion(unittest.TestCase):
             (work/'SHA256SUMS.txt').write_text(''.join(f'{pkg.digest(v)}  ./{n}\n' for n, v in files.items()))
             command = ['bash', str(work/'ensayo.sh'), '--comprobar']
             subprocess.run(command, check=True, capture_output=True, timeout=5)
+            checker = [sys.executable, str(work/'pruebas-termux.py'), '--verificar']
+            result = subprocess.run(checker, check=True, capture_output=True, timeout=5)
+            self.assertIn(rev.encode(), result.stdout)
+            self.assertFalse(list(work.glob('pruebas-dem-*.json')))
             (work/'bin/android-arm64/dem').write_bytes(b'alterado')
             self.assertNotEqual(subprocess.run(command, capture_output=True, timeout=5).returncode, 0)
+            self.assertNotEqual(subprocess.run(checker, capture_output=True, timeout=5).returncode, 0)
 
     def test_redaccion_independiente_de_la_version(self):
         # Formato de la portada que acompañaba a v2.0.0 en GitHub.

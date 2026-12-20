@@ -234,6 +234,15 @@ def explicit_reminder():
         assert (t["title"], t["reminder"], t["due"]) == ("revisar el número de guía", True, int(expected.timestamp())), t
         assert not any(t.get(k) for k in ("repeat_seconds", "charge", "path", "after")), t
         assert "revisar el número de guía" in ask("¿Qué avisos tengo?", "costa").stdout
+        before = int(time.time()) + 2 * 3600
+        delay = ask("Programa un recordatorio para buscar el pedido en el almacén en 2 horas.", "costa")
+        assert delay.returncode == 0, (delay.stdout, delay.stderr)
+        items = agenda("costa")
+        assert len(items) == 2 and items[0] == t
+        later = items[1]
+        assert later["title"] == "buscar el pedido en el almacén" and later["reminder"], later
+        assert before <= later["due"] <= int(time.time()) + 2 * 3600, later
+        assert not later.get("repeat_seconds"), later
         for unsafe in [
             "Pon un aviso para abrir la caja mañana.",
             "Pon un aviso para abrir la caja mañana a las 25:16.",
@@ -241,6 +250,8 @@ def explicit_reminder():
             "Pon un aviso para abrir la caja mañana a las 8:10 y mañana a las 9:00.",
             "No pongas un aviso para abrir la caja mañana a las 8:10.",
             "Pon un aviso para abrir la caja hoy mañana a las 8:10.",
+            "Pon un aviso para abrir la caja en 0 minutos.",
+            "Programa un aviso para abrir la caja en 2 horas y en 3 horas.",
             "Pon un aviso para abrir la caja mañana a las 8:10 | diario.",
             "Pon un aviso para abrir la caja en el proyecto Costa mañana a las 8:10.",
             "En el proyecto Costa, pon un aviso para abrir la caja mañana a las 8:10.",
@@ -282,6 +293,8 @@ def exact_saved_fact():
         q("Recuerda que la referencia del pedido de cerámica Albatros es TQ562.")
         q("Recuerda que la referencia del pedido de cerámica Petrel es ZF941.")
         q("Anota que el depósito de la sala Estrella quedó en 477 dólares.")
+        result = q("Guarda el dato de que la reserva del taller Ícaro está en el estante norte.")
+        assert "Anoté tu decisión" in result["reply"], result
         pin = subprocess.run([BIN, "-q", ":remember La clave de inventario del puesto Cobalto es TELAR."],
                              cwd=tmp, env=settings(tmp), capture_output=True, text=True, timeout=20)
         assert pin.returncode == 0, pin.stderr
@@ -293,6 +306,8 @@ def exact_saved_fact():
             ("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?", "TQ562", ("ZF941", "LX183")),
             ("¿Cuál era el depósito de la sala Estrella que anotamos?", "477 dólares", ("TQ562",)),
             ("Según lo guardado, ¿cuánto era el depósito de la sala Estrella?", "477 dólares", ("LX183",)),
+            ("Según lo guardado, ¿dónde está la reserva del taller Ícaro?", "estante norte", ("LX183",)),
+            ("¿Dónde está la reserva del taller Ícaro que guardaste?", "estante norte", ("LX183",)),
             ("¿Cuál es la clave de inventario del puesto Cobalto que guardaste?", "TELAR", ("TQ562",)),
             ("¿Cuál era la referencia del pedido de cerámica Cisne que te pedí guardar?", "No encontré", ("TQ562", "LX183", "ZF941", "RELLENO329")),
         ]:
@@ -305,7 +320,7 @@ def exact_saved_fact():
         r = q("¿Cuál era la referencia del pedido de cerámica Albatros que guardaste?")
         assert "varias" in r["reply"].lower() and "TQ562" not in r["reply"] and "NF727" not in r["reply"], r
         with sqlite3.connect(Path(tmp)/"work/projects/principal/.presence/memory.db") as db:
-            assert db.execute("SELECT count(*) FROM runs WHERE json_extract(data,'$.decision') IS NOT NULL").fetchone()==(4,)
+            assert db.execute("SELECT count(*) FROM runs WHERE json_extract(data,'$.decision') IS NOT NULL").fetchone()==(5,)
             assert db.execute("SELECT count(*) FROM prefs WHERE key='agenda'").fetchone()==(0,)
         print("OK · pregunta explícita sobre un hecho guardado distingue evidencia, ambigüedad y proyecto", flush=True)
 

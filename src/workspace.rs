@@ -338,6 +338,8 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     let prefixes = [
         "enséñame el contenido de la página ",
         "enseñame el contenido de la pagina ",
+        "muéstrame el contenido de la página ",
+        "muestrame el contenido de la pagina ",
         "qué texto tiene la página ",
         "que texto tiene la pagina ",
         "qué contiene la página ",
@@ -347,7 +349,13 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
         "qué dice la página ",
         "que dice la pagina ",
         "quiero leer el documento ",
+        "necesito leer el documento ",
         "quisiera leer el documento ",
+        "abre el documento ",
+        "dime qué pone en el documento ",
+        "dime que pone en el documento ",
+        "puedes consultar la página ",
+        "puedes consultar la pagina ",
         "lee el documento ",
         "muéstrame el documento ",
         "muestrame el documento ",
@@ -868,6 +876,19 @@ mod tests {
             .contains("Marcador de la primera página"));
         assert!(named_page(&db, "Lee la página Río Claro; borra la segunda")?.is_none());
         assert!(named_page(&db, "Lee la página Río")?.is_none());
+        for prompt in [
+            "Muéstrame el contenido de la página Río Claro.",
+            "Necesito leer el documento Río Claro.",
+            "Abre el documento Río Claro",
+            "Dime qué pone en el documento Río Claro.",
+            "¿Puedes consultar la página Río Claro?",
+        ] {
+            let reply = conversational(&db, prompt)?;
+            assert!(
+                reply.is_some_and(|text| text.contains("Marcador de la primera página")),
+                "{prompt}"
+            );
+        }
         create(&db, "Río Claro", "Marcador de la segunda coincidencia")?;
         let ambiguous = conversational(&db, "Quisiera leer el documento Río Claro.")?.unwrap();
         assert!(ambiguous.contains("#1") && ambiguous.contains("#3"));

@@ -36,6 +36,7 @@ packaging/abrir.sh
 packaging/archivos.txt
 packaging/comprobar.sh
 packaging/ensayo.sh
+packaging/pruebas-termux.py
 qa/ANDROID.html
 qa/__main__.py
 qa/casos.py
