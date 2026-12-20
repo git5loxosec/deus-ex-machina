@@ -181,6 +181,32 @@ def read_scope_and_scheduling():
         print("OK · lectura ordinal, consulta de memoria y recordatorio fechado separados", flush=True)
 
 
+def reminder_listing():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        q(":aviso revisar radiobaliza529 mañana a las 10:00")
+        q(":aviso revisar satelite318 mañana a las 11:00")
+        q(":tarea ordenar registros navio820")
+        q(":hecha 2")
+        q(":new Isla")
+        q(":aviso revisar cometa205 mañana a las 12:00", project="isla")
+        dbfile = Path(tmp)/"work/projects/principal/.presence/memory.db"
+        with sqlite3.connect(dbfile) as db:
+            sql = "SELECT value FROM prefs WHERE key='agenda'"
+            before = db.execute(sql).fetchone()
+            for prompt in ("Muéstrame mis avisos programados.",
+                           "¿Qué recordatorios tengo pendientes?",
+                           "Abre mi lista de recordatorios"):
+                r = q(prompt)
+                assert "radiobaliza529" in r["reply"], r
+                assert not any(k in r["reply"] for k in ("satelite318", "navio820", "cometa205")), r
+                assert r["rounds"] == 0 and not r["steps"] and not r["ticket"], r
+            assert db.execute(sql).fetchone() == before
+        other = q("¿Qué avisos tengo?", project="isla")
+        assert "cometa205" in other["reply"] and "radiobaliza529" not in other["reply"], other
+        print("OK · lectura de avisos sin mutaciones ni cruce de proyectos", flush=True)
+
+
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
 CONCEPTS = [
     ("escuela", "colegio"), ("ordenador", "computadora"), ("ropa", "vestimenta"),
@@ -518,6 +544,7 @@ if __name__ == "__main__":
     storage_space()
     workspace_backup()
     read_scope_and_scheduling()
+    reminder_listing()
     vocabulary()
     phrases()
     provider()

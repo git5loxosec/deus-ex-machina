@@ -771,17 +771,56 @@ pub fn in_project(store: &Store, raw: &str) -> Result<Option<(String, String)>> 
 }
 enum Command<'a> {
     Show,
+    ShowReminders,
     Add(&'a str, bool),
     Charged(&'a str, Condition),
     Plan(&'a str),
     Edit(&'static str, String),
     Step(&'a str),
 }
+// Scope these read-only aliases to the selected project. Date filters, names
+// and compound requests are not treated as an unfiltered agenda query.
+fn reminder_listing(q: &str) -> bool {
+    if q.len() > 240 || q.contains([':', ';', '|', '/', '&', '\\']) {
+        return false;
+    }
+    let n = crate::intent::normalize(q);
+    let n = n.trim();
+    let n = n.strip_suffix(" por favor").unwrap_or(n);
+    let words = n.split_whitespace().collect::<Vec<_>>();
+    let tail = match words.as_slice() {
+        ["muestra" | "muestrame" | "ensena" | "ensename" | "lista" | "abre", tail @ ..]
+        | ["me", "muestras" | "ensenas", tail @ ..]
+        | ["quiero", "ver" | "repasar" | "revisar", tail @ ..]
+        | ["que", tail @ ..] => tail,
+        _ => return false,
+    };
+    matches!(
+        tail,
+        ["mis" | "los", "avisos" | "recordatorios"]
+            | [
+                "mis" | "los",
+                "avisos" | "recordatorios",
+                "pendientes" | "programados"
+            ]
+            | ["la" | "mi", "lista", "de", "avisos" | "recordatorios"]
+            | ["la", "lista", "de", "mis", "avisos" | "recordatorios"]
+            | ["avisos" | "recordatorios", "tengo"]
+            | [
+                "avisos" | "recordatorios",
+                "tengo",
+                "pendientes" | "programados"
+            ]
+    )
+}
 fn command(raw: &str) -> Option<Command<'_>> {
     if raw.len() > 24000 || raw.contains('\n') {
         return None;
     }
     let q = request(raw);
+    if reminder_listing(q) {
+        return Some(Command::ShowReminders);
+    }
     if let Some((title, c)) = energy_request(q) {
         return Some(Command::Charged(
             strip(
@@ -1303,6 +1342,27 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
             r.reply = format!("{}\n\n{}", b.summary(&db)?, crate::journal::overview(m)?);
             return Ok(());
         }
+        Command::ShowReminders => {
+            let mut items = b
+                .items
+                .iter()
+                .filter(|t| t.reminder && t.stage != Hecha)
+                .collect::<Vec<_>>();
+            items.sort_by_key(|t| (t.due.unwrap_or(u64::MAX), t.id));
+            let mut lines = vec![format!(
+                "{} avisos pendientes de este proyecto.",
+                items.len()
+            )];
+            for item in items.iter().take(18) {
+                lines.push(item.describe(&db)?);
+            }
+            if items.len() > 18 {
+                lines.push(format!("{} más en el plan de Studio.", items.len() - 18));
+            }
+            r.evidence = "Lectura de avisos del proyecto".into();
+            r.reply = lines.join("\n");
+            return Ok(());
+        }
         Command::Plan(raw) => {
             let (goal, steps, origin) = decompose(app, m, r, raw, stop).await?;
             let mut lines = vec![goal.clone(), origin];
@@ -1625,6 +1685,32 @@ pub fn list(store: &Store) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_reminders_without_swallowing_another_action() {
+        for prompt in [
+            "Muéstrame mis avisos programados.",
+            "¿Qué recordatorios tengo pendientes?",
+            "Quiero ver los recordatorios por favor",
+        ] {
+            assert!(
+                matches!(command(prompt), Some(Command::ShowReminders)),
+                "{prompt}"
+            );
+        }
+        for prompt in [
+            "No abras los avisos",
+            "Muestra mis avisos de mañana",
+            "Muestra los avisos y elimina el vencido",
+            "Muestra mis avisos: edita el primero",
+            "Muestra mis tareas",
+        ] {
+            assert!(
+                !matches!(command(prompt), Some(Command::ShowReminders)),
+                "{prompt}"
+            );
+        }
+    }
 
     #[test]
     fn una_condicion_de_carga_no_es_parte_del_titulo() {
