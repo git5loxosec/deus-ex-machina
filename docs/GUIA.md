@@ -305,6 +305,7 @@ En una petición abierta, la calidad de la interpretación sigue dependiendo del
 | `:projects`, `:new nombre`, `:use id` | Crear o cambiar de proyecto. |
 | `:contexto`, `:recordar tema` | Resumir el proyecto o recuperar referencias por tema sin llamar al proveedor. |
 | `:respaldo-memoria`, `:restaurar-memoria ID` | Crear una copia local o leerla desde el intérprete en un espacio vacío. |
+| `Crea una página con el título «Inventario» y el contenido «Faltan dos cajas.»` | Guarda y comprueba una página en el proyecto actual sin usar un modelo. Las comillas conservan la puntuación del contenido. |
 | `:respaldo-workspace`, `:restaurar-workspace ID` | Copia local de páginas, bloques, revisiones y relaciones. Solo restaura en un Workspace vacío del mismo ID de proyecto. |
 | `:remember texto`, `:memory`, `:find tema`, `:forget N` | Fijar, consultar, buscar o retirar notas. |
 | `:mapa tema`, `:files`, `:read ruta`, `:search texto` | Explorar el proyecto sin enviar órdenes a Bash. |

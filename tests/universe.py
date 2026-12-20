@@ -182,10 +182,41 @@ def run(browser,engine):
             app.terminate()
             app.wait(timeout=5)
 
+def workspace_creation(browser, engine):
+    """An explicit page from Studio must use the local project without a model."""
+    import sqlite3
+    with tempfile.TemporaryDirectory() as h:
+        env={k:os.environ[k] for k in ('PATH','LANG','LD_LIBRARY_PATH') if k in os.environ}
+        env.update(HOME=h,XDG_CONFIG_HOME=h+'/cfg',DEM_WORKSPACE=h+'/work')
+        app=subprocess.Popen([BIN,'--serve','-w','0'],env=env,stdout=subprocess.PIPE,text=True)
+        p=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
+        try:
+            for _ in range(3):
+                link=app.stdout.readline().strip()
+            p.goto(link)
+            q=p.locator
+            expect(q('#modelStatus')).to_contain_text('Modo local')
+            prompt='Crea una página con el título «Cuaderno del faro» y el contenido «arena148»'
+            q('#prompt').fill(prompt)
+            q('#send[aria-label="Enviar tarea"]:enabled').click()
+            expect(q('.run').last.locator('.question')).to_have_text(prompt)
+            expect(q('.run').last.locator('.answer.done')).to_contain_text('guardada y comprobada')
+            expect(q('#prompt')).to_have_value('')
+            path=Path(h)/'work/projects/principal/.presence/memory.db'
+            with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
+                assert db.execute('SELECT title,body,revision FROM workspace_pages').fetchall()==[('Cuaderno del faro','arena148',1)]
+            print('OK',engine,'creación explícita local desde el chat, sin proveedor',flush=True)
+        finally:
+            p.close()
+            app.terminate()
+            app.wait(timeout=6)
+
+
 if __name__=='__main__':
     with sync_playwright() as driver:
         for name in sys.argv[1:] or ['chromium','firefox','webkit']:
             opts={'executable_path':os.environ['DEM_CHROMIUM']} if name=='chromium' and os.getenv('DEM_CHROMIUM') else {}
             browser=getattr(driver,name).launch(**opts)
+            workspace_creation(browser,name)
             run(browser,name)
             browser.close()

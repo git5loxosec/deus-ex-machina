@@ -1084,6 +1084,9 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
         return ok(json!({"kind":"plugin","request":req,"target":id}));
     }
     let m = w.app.mem(id)?;
+    if crate::workspace::explicit_creation(q) {
+        return ok(json!({"kind":"local","target":id}));
+    }
     if crate::reaction::decide(&m, q)?.is_some() {
         return ok(json!({"kind":"reaction","target":id}));
     }

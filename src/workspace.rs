@@ -389,14 +389,88 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     }
 }
 
-pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
-    let raw = raw.trim();
-    let lower = raw.to_lowercase();
-    let input = if lower.starts_with("dem, ") {
-        &raw[5..]
+// Require an imperative and two labeled fields. These aliases can only
+// create a page in the same project; there is no semantic write fallback.
+fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
+    if input.len() > 16000 || input.contains(['\n', '\r', ';', '|', '?', '¿', '`']) {
+        return None;
+    }
+    let lower = input.to_lowercase();
+    if lower.len() != input.len()
+        || crate::intent::has(&crate::intent::normalize(input),
+            "y luego|y despues|y tambien|ademas|y crea|y anade|y edita|y cambia|y borra|y elimina|y envia|y ejecuta|y publica|y comparte|en otro proyecto|en el proyecto|en mi proyecto|fuera de este proyecto|en dem studio")
+    {
+        return None;
+    }
+    let prefix = [
+        "crea una página con el título ",
+        "crea una pagina con el titulo ",
+        "añade una página llamada ",
+        "anade una pagina llamada ",
+    ]
+    .into_iter()
+    .find(|prefix| lower.starts_with(prefix))?;
+    let offset = prefix.len();
+    let rest = lower.get(offset..)?;
+    let delimiters = [" y el contenido ", " con el contenido ", " con texto "];
+    let mut matches = delimiters
+        .into_iter()
+        .filter_map(|mark| rest.find(mark).map(|i| (i, mark)));
+    let (index, marker) = matches.next()?;
+    if matches.next().is_some() || rest.rfind(marker) != Some(index) {
+        return None;
+    }
+    let title = input
+        .get(offset..offset + index)?
+        .trim()
+        .trim_end_matches(',')
+        .trim_end();
+    let body = input.get(offset + index + marker.len()..)?.trim();
+    fn field(value: &str, prose_end: bool) -> Option<&str> {
+        let value = if prose_end {
+            value.strip_suffix('.').unwrap_or(value).trim_end()
+        } else {
+            value
+        };
+        let value = if let Some(rest) = value.strip_prefix('«') {
+            rest.strip_suffix('»')?
+        } else if let Some(rest) = value.strip_prefix('"') {
+            rest.strip_suffix('"')?
+        } else {
+            value
+        };
+        let value = value.trim();
+        if value.is_empty() || value.contains(['«', '»', '"']) {
+            return None;
+        }
+        Some(value)
+    }
+    Some((field(title, false)?, field(body, true)?))
+}
+
+fn without_address(raw: &str) -> &str {
+    let input = raw.trim();
+    if input
+        .get(..5)
+        .is_some_and(|lead| lead.eq_ignore_ascii_case("dem, "))
+    {
+        &input[5..]
     } else {
-        raw
-    };
+        input
+    }
+}
+
+// Pure classifier for Studio's preflight. The page is only written later in
+// Presence, with the normal per-project guards and verified receipt.
+pub(crate) fn explicit_creation(raw: &str) -> bool {
+    explicit_new_page(without_address(raw)).is_some()
+}
+
+pub fn conversational(db: &Connection, raw: &str) -> Result<Option<String>> {
+    let input = without_address(raw);
+    if let Some((title, body)) = explicit_new_page(input) {
+        return conversational(db, &format!("crea una página {title} | {body}"));
+    }
     // Normalize conversational decoration only for a bounded read-only grammar.
     let spoken = crate::intent::normalize(input);
     let words = spoken.trim();
@@ -770,6 +844,39 @@ mod tests {
         assert!(!ambiguous.contains("Marcador"));
         assert_eq!(get(&db, 1)?.revision, 1);
         assert_eq!(get(&db, 3)?.revision, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn natural_new_page_requires_one_clear_local_write() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        for prompt in [
+            "No crees una página con el título Río y el contenido Norte",
+            "¿Cómo crea una página con el título Río y el contenido Norte?",
+            "«Crea una página con el título Río y el contenido Norte»",
+            "Crea una página con el título Río",
+            "Crea una página con el título Río y el contenido Norte y luego borra todo",
+            "Crea una página con el título Río y el contenido Norte; borra la primera",
+            "Crea una página con el título Río y el contenido Norte y el contenido Sur",
+            "Crea una página con el título Río y el contenido Norte en el proyecto Cumbre",
+            "Crea una página con el título «Río y el contenido «Norte»",
+        ] {
+            conversational(&db, prompt)?;
+            assert!(list(&db, 0)?.is_empty(), "{prompt}");
+        }
+        conversational(
+            &db,
+            "Crea una página con el título «Informe Ámbar» y el contenido «Salida 509.»",
+        )?;
+        conversational(
+            &db,
+            "Añade una página llamada Acta Azul, con texto pino670.",
+        )?;
+        assert_eq!(get(&db, 1)?.title, "Informe Ámbar");
+        assert_eq!(get(&db, 1)?.body, "Salida 509.");
+        assert_eq!(get(&db, 2)?.title, "Acta Azul");
+        assert_eq!(get(&db, 2)?.body, "pino670");
+        assert_eq!(list(&db, 0)?.len(), 2);
         Ok(())
     }
 
