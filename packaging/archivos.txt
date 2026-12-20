@@ -19,6 +19,7 @@ docs/ARQUITECTURA.md
 docs/AUDITORIA.md
 docs/DOT.md
 docs/ESTUDIO.md
+docs/EVOLUTION.md
 docs/GATEWAY.md
 docs/GUIA.md
 docs/IDIOMA-LICENSE.txt
@@ -69,6 +70,7 @@ src/conversation.rs
 src/daemon.rs
 src/defense.rs
 src/dialogue.rs
+src/evolution.rs
 src/dot.sha256
 src/intent.rs
 src/journal.rs
@@ -156,6 +158,7 @@ tests/contracts.py
 tests/conversation.py
 tests/defense.py
 tests/dialogue.py
+tests/evolution.py
 tests/flow.py
 tests/gateway.py
 tests/gateway_restart.py

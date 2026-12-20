@@ -12,6 +12,7 @@ mod conversation;
 mod daemon;
 mod defense;
 mod dialogue;
+mod evolution;
 mod intent;
 mod journal;
 mod lab;
@@ -102,7 +103,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
 :files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
 :comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
-:run orden  ·  :objetivos  ·  :rutinas  ·  :hacer nombre
+:run orden  ·  :objetivos  ·  :evolucion [base|comparar]  ·  :rutinas  ·  :hacer nombre
 :rutina nombre | tarea  ·  :responder id texto
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
 :mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
@@ -173,6 +174,17 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
+    if cmd == ":evolucion" {
+        let m = app.mem(id)?;
+        let report = match arg {
+            "" | "informe" => evolution::report(&m)?,
+            "base" => evolution::checkpoint(&m)?,
+            "comparar" => evolution::compare(&m)?,
+            _ => bail!("Usa :evolucion [base|comparar]"),
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     if cmd == ":orquestar" {
         let (root, limit) = orchestration::parse(arg)?;
         let report = orchestration::execute(app, id, root, limit, true).await?;

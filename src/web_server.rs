@@ -155,6 +155,15 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
             post(gateway_query).layer(DefaultBodyLimit::max(32768)),
         )
         .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route("/gateway/v1/projects/:id/evolution", get(evolution_report))
+        .route(
+            "/gateway/v1/projects/:id/evolution/checkpoint",
+            post(evolution_checkpoint),
+        )
+        .route(
+            "/gateway/v1/projects/:id/evolution/comparison",
+            get(evolution_compare),
+        )
         .route(
             "/gateway/v1/projects/:id/orchestrate",
             post(gateway_orchestrate).layer(DefaultBodyLimit::max(4096)),
@@ -270,6 +279,31 @@ async fn info(State(w): State<Web>) -> Reply {
     info["safe_ui"] = json!(w.safe);
     ok(info)
 }
+async fn evolution_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::report(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+async fn evolution_checkpoint(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::checkpoint(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+async fn evolution_compare(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::compare(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
 async fn gateway_status(State(w): State<Web>) -> Reply {
     ok(json!({
         "version":1,
