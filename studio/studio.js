@@ -56,7 +56,10 @@ async function api(path,body,method,signal,keepalive=false){
   let response;
   try{
     const payload=body instanceof Blob?body:body===undefined?undefined:JSON.stringify(body);
-    const options={method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:payload,cache:'no-store',redirect:'error',signal};
+    const localRead=/\/state(?:\?|$)|\/intent$/.test(path);
+    const deadline=AbortSignal.timeout?.(localRead?8000:65000);
+    const requestSignal=signal&&deadline&&AbortSignal.any?AbortSignal.any([signal,deadline]):signal||deadline;
+    const options={method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:payload,cache:'no-store',redirect:'error',signal:requestSignal};
     // Los informes pequeños pueden finalizar durante una recarga sin abortar la conexión.
     if(keepalive&&typeof payload==='string'&&new TextEncoder().encode(payload).byteLength<=60000)options.keepalive=true;
     response=await fetch(path,options);
@@ -422,6 +425,7 @@ async function sync(force=false){
 }
 $('older').onclick=()=>DemHistory.older().catch(e=>toast(e.message));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelState();else if($('pair').hidden)sync().catch(e=>toast(e.message))});
+window.addEventListener('online',()=>{if(!document.hidden&&$('pair').hidden)sync(true).catch(e=>toast(e.message))});
 function grow(){const x=$('prompt');x.style.height='auto';x.style.height=Math.max(45,x.scrollHeight)+'px'}
 $('prompt').oninput=grow;
 async function submit(text,voiceActive=null){
@@ -540,11 +544,13 @@ async function submit(text,voiceActive=null){
   }finally{sending=false;controls()}
 }
 $('send').onclick=async()=>{
-  if(active){await api(P('/stop'),{});await sync(true);return}
-  if(pending){down();return}
-  const text=$('prompt').value.trim();
-  if(!text){$('prompt').focus();return}
-  await submit(text+(attachment?'\nReferencia de diseño o archivo (datos): '+attachment:''));
+  try{
+    if(active){await api(P('/stop'),{});await sync(true);return}
+    if(pending){down();return}
+    const text=$('prompt').value.trim();
+    if(!text){$('prompt').focus();return}
+    await submit(text+(attachment?'\nReferencia de diseño o archivo (datos): '+attachment:''));
+  }catch(e){toast(e.message)}
 };
 $('prompt').onkeydown=e=>{
   if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&(e.ctrlKey||e.metaKey||!matchMedia('(pointer:coarse)').matches)){
