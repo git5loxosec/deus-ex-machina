@@ -561,7 +561,7 @@ pub async fn run(
             let plan=Plan{intent:None,actions,goal:"Revisar el cambio comprobado".into(),answer:format!("Pruebas superadas en el intento {attempt}. Revisa el cambio completo antes de guardarlo. La versión activa sigue intacta."),more:false};
             return agent::prepare(m, r, plan);
         }
-        ensure!(share,"Falló el ensayo. El diagnóstico se quedó en este equipo. Las fuentes originales siguen intactas.");
+        ensure!(share,"Falló el ensayo. No se intentó una corrección automática. El diagnóstico se quedó en este equipo. Las fuentes originales siguen intactas.");
         ensure!(
             attempt < MAX_TRIALS,
             "Las pruebas fallaron tras tres intentos. Las fuentes originales siguen intactas."

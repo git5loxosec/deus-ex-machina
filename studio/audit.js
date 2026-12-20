@@ -58,7 +58,10 @@
           case 'checked':value=el?.checked;break;
           case 'event':value=events.length>count?events.at(-1)?.type:undefined;break;
         }
-        check(value!==undefined&&String(value)===step.value,'No se cumplió la parte '+step.part+' · '+step.expect);
+        const eventName=name=>name===undefined?'ninguno':
+          ['apply','theme','style','scene','palette','notify','navigate','ask','run','undo','redo'].includes(name)?name:'otro tipo';
+        const detail=step.expect==='event'?' · se esperaba '+eventName(step.value)+', se observó '+eventName(value):'';
+        check(value!==undefined&&String(value)===step.value,'No se cumplió la parte '+step.part+' · '+step.expect+detail);
       }
       proved++;
     }

@@ -129,7 +129,36 @@ assert(root.querySelector('details').open,'No se abre');
 root.querySelector('button').click();
 assert(events.at(-1).type==='style','No envió el estilo');"""
                     acts=[dict(tool='read_file',path='index.html')] if len(calls)==1 else [dict(tool='studio_module',name=ident,checks=[dict(part=1,selector='summary',click=True,expect='open',value='true'),dict(part=2,selector='button:first-of-type',click=True,expect='event',value='style'),dict(part=2,selector='button:last-of-type',click=True,expect='event',value='undo')],target='#pinForm',placement='before',code=code,test=test,css=':host {display:block;padding:3px}')]
-                    data=json.dumps(dict(response=json.dumps(dict(goal='Menú de matiz',answer='Propuesta',actions=acts)))).encode()
+                    goal='Menú de matiz'
+                    if 'tema claro y oscuro' in calls[-1]['peticion']:
+                        goal='Alternar colores de Studio'
+                        code="""const button=document.createElement('button');
+button.type='button'; button.textContent='Tema'; button.setAttribute('aria-pressed','false');
+root.append(button);
+let light=false;
+button.onclick=async()=>{
+  const next=!light;
+  await ui.theme(next
+    ? {background:'#F7F5EF',surface:'#FFFDF6',text:'#172133'}
+    : {background:'#101722',surface:'#192433',text:'#F5F0E4'});
+  light=next; button.setAttribute('aria-pressed',String(light));
+};"""
+                        test="""const button=root.querySelector('button');
+const before=events.length;
+button.click(); await Promise.resolve(); button.click(); await Promise.resolve();
+const [a,b]=events.slice(before);
+assert(a?.type==='theme'&&a.value.background==='#F7F5EF'&&a.value.text==='#172133','Falta el tema claro');
+assert(b?.type==='theme'&&b.value.background==='#101722'&&b.value.text==='#F5F0E4','Falta el tema oscuro');
+assert(!('accent' in a.value)&&!('accent' in b.value),'Modifica el acento');"""
+                        if 'Caso rechazo:' in calls[-1]['peticion']:
+                            code=code.replace('ui.theme(next','ui.apply(next').replace('{background:',"{op:'theme',background:")
+                        last_part = len(calls[-1]['objetivo']['partes'])
+                        checks = [dict(part=i, selector='button', expect='count', value='1')
+                                  for i in range(1, last_part)]
+                        checks += [dict(part=last_part, selector='button', click=True, expect='event', value='theme')] * 2
+                        acts=[dict(tool='studio_module',name='tema-claro-oscuro',target='#send',placement='before',
+                                   code=code,test=test,checks=checks)]
+                    data=json.dumps(dict(response=json.dumps(dict(goal=goal,answer='Propuesta',actions=acts)))).encode()
                     self.send_response(200);self.send_header('Content-Type','application/json')
                     self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             server=ThreadingHTTPServer(('127.0.0.1',0),Provider)
@@ -161,6 +190,34 @@ assert(events.at(-1).type==='style','No envió el estilo');"""
             q('[data-page=presence]').click()
             expect(q('#send')).to_have_css('background-color',before)
             print('OK',engine,'menú programado por proveedor simulado, destino real, estilo y deshacer',flush=True)
+            root=q('html')
+            saved_accent=page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+            saved_wallpaper=q('#universe').get_attribute('data-wallpaper')
+            before_case=len(calls)
+            apply('Caso rechazo: Crea un botón en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro',False)
+            expect(q('.run').last).to_contain_text('se esperaba theme, se observó apply')
+            expect(q('.run').last).to_contain_text('No se intentó una corrección automática')
+            assert len(calls)==before_case+1
+            assert not (folder/'modules/tema-claro-oscuro.js').exists()
+            expect(control('tema-claro-oscuro')).to_have_count(0)
+            apply('Crea un botón en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro')
+            assert (folder/'modules/tema-claro-oscuro.js').exists()
+            button=control('tema-claro-oscuro').get_by_role('button',name='Tema',exact=True)
+            page.set_viewport_size({'width':360,'height':800})
+            expect(button).to_be_visible()
+            run_id=q('.run').last.get_attribute('data-task')
+            for pressed,bg,color in [('true','rgb(247, 245, 239)','rgb(23, 33, 51)'),('false','rgb(16, 23, 34)','rgb(245, 240, 228)')]:
+                button.click()
+                expect(button).to_have_attribute('aria-pressed',pressed)
+                expect(root).to_have_css('background-color',bg)
+                expect(root).to_have_css('color',color)
+                expect(q('#send')).to_be_visible()
+                q('#send').click(trial=True)
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+                assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")==saved_accent
+                assert q('#universe').get_attribute('data-wallpaper')==saved_wallpaper
+                assert q('.run').last.get_attribute('data-task')==run_id
+            print('OK',engine,'tema generado: dos eventos, colores visibles y controles intactos',flush=True)
             assert not errors,errors
         except Exception:
             print(q('body').inner_text()[-1100:],errors,flush=True);shot('fallo');raise
