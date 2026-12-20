@@ -3,6 +3,7 @@ import argparse
 import io
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import zipfile
@@ -61,8 +62,8 @@ def run(dem):
         env = {k: v for k,v in os.environ.items() if k in ("PATH","TMPDIR","LD_LIBRARY_PATH","PREFIX","LANG")}
         env.update(HOME=tmp, DEM_WORKSPACE=tmp + "/work", XDG_CONFIG_HOME=tmp + "/cfg")
 
-        def ask(q):
-            p = subprocess.run([target, "-q", q], env=env, cwd=tmp, text=True, capture_output=True, timeout=110)
+        def ask(q, extra=None):
+            p = subprocess.run([target, "-q", q], env=env if extra is None else {**env, **extra}, cwd=tmp, text=True, capture_output=True, timeout=110)
             if p.returncode:
                 raise RuntimeError(p.stderr[:250] or p.stdout[:250])
             return p.stdout
@@ -86,6 +87,24 @@ def run(dem):
             answer = ask(":investigar préstamos en Rust")
             check("pág. 2" in answer and "Borrowing" in answer, "Buscar en otro idioma y citar la página")
             check("pendiente" in answer, "Distinguir una referencia local de una revisión en línea")
+            ask(":biblioteca oficial si")
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1",0))
+                probe.listen()
+                proxy = f"http://127.0.0.1:{probe.getsockname()[1]}"
+                extra = {"HTTPS_PROXY":proxy, "HTTP_PROXY":proxy, "ALL_PROXY":proxy, "NO_PROXY":""}
+                answer = ask(":explicar préstamos en Rust, sin conexión.", extra)
+                check("Sin conexión:" in answer and "pág. 2" in answer, "Consulta y citas sin internet")
+                probe.setblocking(False)
+                try:
+                    connection, _ = probe.accept()
+                except BlockingIOError:
+                    pass
+                else:
+                    connection.close()
+                    raise AssertionError("La consulta sin conexión intentó acudir a la red")
+            check("consulta oficial activa" in ask(":biblioteca"), "Conservar la preferencia oficial")
+            ask(":biblioteca oficial no")
         else:
             print("PENDIENTE · Faltan tres pruebas PDF. Instala Poppler en Termux con pkg install poppler.")
         ask(":clear CONFIRMAR")

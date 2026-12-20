@@ -971,7 +971,7 @@ function readStudy(q,explain){
     set('studyStatus',res.summary);
     if(page==='memory'&&$('study').open)$('studyForm').scrollIntoView({block:'start'});
     if(res.explanation)answers.append(el('p',res.explanation,'studyReason'));
-    if(res.sources.length&&!res.explanation)answers.append(btn('Explicar con IA',()=>askStudy(q,true),'secondary'));
+    if(!res.offline&&res.sources.length&&!res.explanation)answers.append(btn('Explicar con IA',()=>askStudy(q,true),'secondary'));
     res.sources.forEach((s,i)=>{
       const card=el('article'),unit=s.kind==='pdf'?'pág.':s.kind==='epub'?'sección':'bloque';
       card.append(studyLink(s.url,'['+(i+1)+'] '+s.title),el('small',unit+' '+s.location+' · '+(s.url?'consulta':'importación')+' · '+s.checked+' UTC'),el('blockquote',s.text));

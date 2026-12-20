@@ -11,7 +11,7 @@ pkg install poppler python
 dem --open
 ```
 
-Si estás actualizando desde el paquete de Android, ejecuta `bash abrir.sh` dentro del ZIP extraído para instalarlo y abrir la nueva copia. La terminal de DEM muestra `DEM · principal ›`. Los comandos que empiezan por `:` se escriben ahí.
+El paquete público de Android usa `bash abrir.sh`. Si tu ZIP se llama **Termux-Ensayo**, usa `bash ensayo.sh` en su lugar; no instala encima de DEM ni comparte su espacio de trabajo. La terminal de DEM muestra `DEM · principal ›`. Los comandos que empiezan por `:` se escriben ahí.
 
 1. Abre **Memoria → Biblioteca de estudio → Añadir libros** en Studio. Selecciona un archivo o varios en el selector de tu dispositivo. En Android, si tu selector solo admite uno, puedes repetir el paso o vincular la carpeta en Termux.
 2. Escribe **préstamos en Rust** en el buscador de la biblioteca. En el chat también puedes escribir **¿Qué dice mi PDF sobre préstamos en Rust?**. Las consultas de estudio se guardan en la biblioteca, separadas del historial habitual.
@@ -43,6 +43,7 @@ Solo la terminal local admite rutas. Si Termux aún no puede leer el almacenamie
 | `:biblioteca quitar 3` | Elimina del índice la fuente 3 y sus síntesis relacionadas. Si el archivo sigue en una carpeta vinculada, al sincronizar volverá a entrar. |
 | `:biblioteca oficial no` | Desactiva las consultas a la documentación. Puedes seguir buscando en el índice. |
 | `:biblioteca oficial si` | Reactiva la comprobación de capítulos al investigar. |
+| `:investigar préstamos en Rust, sin conexión` | Busca solo en el índice disponible. No consulta internet ni envía extractos a un modelo, y no cambia la preferencia del proyecto. |
 | `:explicar préstamos en Rust` | Autoriza una explicación con el primer modelo configurado. Envía la pregunta y hasta cuatro extractos si hace falta una lectura nueva. |
 | `:biblioteca contexto si` | Permite adjuntar hasta dos lecturas con sus preguntas, citas y títulos a las tareas de IA pertinentes en este proyecto. |
 | `:biblioteca contexto no` | Desactiva esa reutilización para tareas futuras. Es el valor inicial. |

@@ -516,6 +516,7 @@ fn evaluate(db: &Connection, q: &str, failed: bool) -> Result<(Vec<Source>, Stri
 
 #[derive(Serialize)]
 pub struct Answer {
+    pub offline: bool,
     pub text: String,
     pub pending: bool,
     pub sources: Vec<Source>,
@@ -602,19 +603,46 @@ pub fn review_local(db: &Connection) -> Result<()> {
     }
     Ok(())
 }
+fn offline_topic(raw: &str) -> Option<String> {
+    let n = normalize(raw);
+    let n = n.trim();
+    let suffix = ["sin conexion", "sin internet", "sin consultar internet"]
+        .into_iter()
+        .find(|suffix| {
+            n.strip_suffix(suffix)
+                .is_some_and(|head| head.ends_with(' '))
+        })?;
+    let words = raw.split_whitespace().collect::<Vec<_>>();
+    let end = words.len().checked_sub(suffix.split_whitespace().count())?;
+    let topic = words[..end].join(" ");
+    if suffix != "sin consultar internet" && !topic.ends_with([',', ':', ';']) {
+        // "Aplicaciones sin conexión" may be the topic, not a request mode.
+        return None;
+    }
+    let topic = topic.trim_end_matches([',', ':', ';', ' ']);
+    (!topic.is_empty()).then(|| topic.to_owned())
+}
+
 pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Answer> {
     let q = q.trim();
     ensure!(
         !q.is_empty() && q.len() <= 800 && !sensitive(q) && !q.chars().any(char::is_control),
         "Usa una pregunta breve, sin datos sensibles."
     );
+    // An explicit offline request overrides both external paths for this query;
+    // it never changes the saved project preference.
+    let offline = offline_topic(q);
+    let q = offline.as_deref().unwrap_or(q);
     let _lock = m.writable()?;
     let db = open(m)?;
     let mut notes = Vec::new();
+    if offline.is_some() {
+        notes.push("Sin conexión: no consulté internet ni un proveedor.".into());
+    }
     let mut failed = false;
     let topics = rust::chapters(q);
     ensure!(!groups(q).is_empty(), "Indica un concepto concreto.");
-    if !topics.is_empty() && online(&db)? {
+    if offline.is_none() && !topics.is_empty() && online(&db)? {
         let client = rust::client()?;
         for ch in topics.into_iter().take(2) {
             let msg = match rust::update(&client, m, ch, false).await {
@@ -637,7 +665,7 @@ pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Ans
             |r| r.get::<_, String>(0),
         )
         .optional()?;
-    if model && !sources.is_empty() && explanation.is_none() {
+    if offline.is_none() && model && !sources.is_empty() && explanation.is_none() {
         match explain(app, q, &sources).await {
             Ok(s) => {
                 db.execute(
@@ -658,6 +686,7 @@ pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Ans
         .collect::<Vec<_>>()
         .join("\n\n");
     Ok(Answer {
+        offline: offline.is_some(),
         text,
         sources,
         pending,
@@ -725,6 +754,20 @@ pub async fn refresh(m: &Memory) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_mode_does_not_strip_the_subject() {
+        assert_eq!(
+            offline_topic("Préstamos en Rust, sin conexión.").as_deref(),
+            Some("Préstamos en Rust")
+        );
+        assert_eq!(
+            offline_topic("Préstamos en Rust sin consultar internet").as_deref(),
+            Some("Préstamos en Rust")
+        );
+        assert!(offline_topic("Aplicaciones sin conexión").is_none());
+    }
+
     #[test]
     fn study_keeps_agent_work_separate() {
         assert!(question("Investiga este proyecto y corrige el texto").is_none());
