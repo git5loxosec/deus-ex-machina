@@ -146,7 +146,35 @@ fn combine(id: &str, q: &str, n: &str) -> Option<Intent> {
     (palette && (wall || glass)).then_some(Intent::Direct(result))
 }
 
+// Read one known filesystem. Never interpret an arbitrary path or a shell command.
+fn storage_question(q: &str) -> bool {
+    if q.trim() == ":espacio" {
+        return true;
+    }
+    if !simple(q) {
+        return false;
+    }
+    let n = normalize(q);
+    let n = n.trim();
+    let n = n.strip_prefix("dem ").unwrap_or(n);
+    let n = n.strip_suffix(" por favor").unwrap_or(n);
+    matches!(
+        n,
+        "comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuantos gb libres tengo"
+            | "cuanto espacio libre tengo"
+            | "cuantos gb libres tengo"
+            | "cuanto almacenamiento libre tengo"
+            | "cuanto espacio queda en termux"
+            | "cuanto espacio libre hay en termux"
+            | "dime cuanto espacio libre tengo"
+            | "espacio disponible de mi proyecto"
+    )
+}
+
 pub fn local(id: &str, q: &str) -> Option<Intent> {
+    if storage_question(q) {
+        return Some(Intent::Local(Local::DiskSpace));
+    }
     if !simple(q) {
         return None;
     }
@@ -377,4 +405,26 @@ pub fn follow(
         css: [(property, value)].into(),
     };
     Ok(Some((Intent::Direct(vec![op]), prior)))
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn storage_is_a_bounded_query_not_a_partial_interpretation() {
+        assert!(storage_question(":espacio"));
+        assert!(storage_question(
+            "DEM, ¿cuántos GB libres tengo, por favor?"
+        ));
+        assert!(storage_question("Comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuántos GB libres tengo."));
+        for other in [
+            ":espacio /sdcard",
+            "¿Cuánto espacio libre tengo? Después borra archivos",
+            "No me digas cuánto espacio libre tengo",
+            "Dime cómo usar df para consultar almacenamiento",
+        ] {
+            assert!(!storage_question(other), "{other}");
+        }
+    }
 }

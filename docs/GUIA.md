@@ -311,6 +311,7 @@ En una petición abierta, la calidad de la interpretación sigue dependiendo del
 | `:history`, `:pending`, `:approve CÓDIGO`, `:reject CÓDIGO` | Consultar pasos y resolver una propuesta en su proyecto. |
 | `:stop` | Detener una tarea de este proceso. |
 | `:status` | Ver el estado de la sesión. |
+| `:espacio` | Leer el espacio libre del volumen del proyecto, sin ejecutar comandos ni consultar un modelo. |
 
 En la web abre **Memoria → Misiones** para consultar objetivos o rutinas. Los disparadores automáticos de las rutinas se limitan a operaciones visuales locales reversibles. El código nuevo y la ejecución de Bash conservan la revisión del usuario. Si Android termina el proceso, DEM conserva el trabajo escrito y marca las tareas interrumpidas. Revisa lo que ocurrió antes de reanudar.
 

@@ -23,6 +23,7 @@ pub enum Local {
     Guide(crate::conversation::Guide),
     Thanks,
     Status,
+    DiskSpace,
     Files,
     Create(String, String),
     OneColor(bool, String),
@@ -590,6 +591,17 @@ pub async fn handle(
         Local::Thanks => {
             r.goal = "Conversación".into();
             r.reply = "De nada. Aquí sigo.".into();
+        }
+        Local::DiskSpace => {
+            r.goal = "Espacio disponible".into();
+            let bytes = fs2::available_space(&m.dir).map_err(|_| {
+                anyhow::anyhow!("No pude leer el espacio disponible del volumen del proyecto.")
+            })?;
+            r.reply = format!(
+                "Hay {:.2} GB libres ({} bytes) en el volumen donde DEM guarda este proyecto. No es la suma de todos los volúmenes del dispositivo.",
+                bytes as f64 / 1_000_000_000.0,
+                bytes
+            );
         }
         Local::Status | Local::Create(..) => anyhow::bail!("Falta resolver la operación local."),
         Local::Files => {

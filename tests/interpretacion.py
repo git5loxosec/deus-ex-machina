@@ -1,5 +1,7 @@
 """Regresión de interpretación en procesos independientes. Solo loopback y datos sintéticos."""
 import json
+import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -71,6 +73,20 @@ def recall_saved_facts():
         q(":new Isla")
         assert "No encontré" in q("¿Qué recuerdas sobre Faro Atlas?", project="isla")["reply"]
         print("OK · memoria guardada en forma de respuesta, dos reinicios y aislamiento", flush=True)
+
+
+def storage_space():
+    with tempfile.TemporaryDirectory() as tmp:
+        q = session(tmp)
+        request = "Comprueba el espacio de almacenamiento disponible en mi dispositivo y dime cuántos GB libres tengo."
+        for prompt in (request, ":espacio", "¿Cuánto espacio libre tengo?"):
+            result = q(prompt)
+            expected = os.statvfs(Path(tmp) / "work/projects/principal")
+            measured = re.search(r"\((\d+) bytes\)", result["reply"])
+            assert measured and "volumen" in result["reply"], result
+            assert abs(int(measured[1]) - expected.f_bavail * expected.f_frsize) < 32 * 1024 ** 2, result
+            assert result["rounds"] == 0 and not result["steps"] and not result["ticket"], result
+        print("OK · almacenamiento local verificado con statvfs, sin modelo ni comandos", flush=True)
 
 
 # Serie fija que detectó lagunas de vocabulario. No son estimaciones de precisión general.
@@ -407,6 +423,7 @@ def continuity_benchmark():
 if __name__ == "__main__":
     recall()
     recall_saved_facts()
+    storage_space()
     vocabulary()
     phrases()
     provider()
