@@ -254,6 +254,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
           bash scripts/probar_arm64.sh --build-tree "$PWD"
+      - name: Guardar el ejecutable probado para el ensayo en Termux
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEM-Termux-ensayo
+          path: |
+            bin/android-arm64/dem
+            bin/android-arm64/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
 
   android:
     name: Android ARM64
