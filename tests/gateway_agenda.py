@@ -69,6 +69,9 @@ with tempfile.TemporaryDirectory() as folder:
         if not dbfile.exists():
             return []
         with sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True) as db:
+            # A cold project creates its schema with the first request.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prefs'").fetchone():
+                return []
             row = db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()
             return [] if not row else json.loads(row[0])["items"]
 
