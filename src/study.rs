@@ -270,8 +270,7 @@ fn scoped_consultation(raw: &str) -> Option<&str> {
         words.first(),
         Some(&("puedes" | "podrias" | "quiero" | "quisiera"))
     ));
-    let ["revisa" | "revisar" | "consulta" | "consultar" | "busca" | "buscar",
-        "en", "mi" | "mis", "libro" | "libros" | "pdf" | "biblioteca" | "apuntes", topic @ ..] =
+    let ["revisa" | "revisar" | "consulta" | "consultar" | "busca" | "buscar", "en", "mi" | "mis", "libro" | "libros" | "pdf" | "biblioteca" | "apuntes", topic @ ..] =
         &words[lead..]
     else {
         return None;
@@ -881,7 +880,9 @@ mod tests {
             Some("el tungsteno?")
         );
         assert!(question("¿Podrías consultar en mis documentos la nómina?").is_none());
-        assert!(question("¿Podrías consultar en mis apuntes el tungsteno y borra la nota?").is_none());
+        assert!(
+            question("¿Podrías consultar en mis apuntes el tungsteno y borra la nota?").is_none()
+        );
     }
     #[test]
     fn study_model_requires_a_real_span_and_valid_ref() {
