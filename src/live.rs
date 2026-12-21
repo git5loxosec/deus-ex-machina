@@ -317,7 +317,7 @@ fn node(k: &str) -> bool {
                 && n.parse::<u16>().is_ok_and(|v| v <= 4096)
         })
 }
-fn target_allowed(t: &str) -> bool {
+pub(crate) fn target_allowed(t: &str) -> bool {
     let k = t.trim_start_matches('#');
     node(k)
         || TARGETS.contains(&k)

@@ -28,7 +28,15 @@ class Fixture(BaseHTTPRequestHandler):
         seen.append(data)
         evidence = data["contexto"].get("aprendizaje")
         plan = dict(intent="consulta", goal="Consultar manual", actions=[], answer="Sin datos")
-        if "anclaje" in data["peticion"]:
+        if "Convierte" in data["peticion"]:
+            assert data["proyecto"]["id"]=="dem-studio"
+            if not data["ajuste"]:
+                plan.update(intent="cambio", actions=[dict(tool="ui_inspect",target="#inexistente")])
+            else:
+                assert "ui_inspect" in data["ajuste"]
+                plan.update(intent="cambio",actions=[dict(tool="write_file",path="modules/cubo.js",
+                    content="export function mount({root}) { root.style.transform='rotateY(25deg)'; }")])
+        elif "anclaje" in data["peticion"]:
             if not data["ajuste"]:
                 plan.update(intent="cambio", actions=[dict(tool="patch_file", path="notas.txt",find="antiguo",replace="nuevo")])
             else:
@@ -61,6 +69,12 @@ with tempfile.TemporaryDirectory() as home:
     def ask(q):
         r=subprocess.run([binary,"-q",q],env=env,text=True,capture_output=True,timeout=150)
         if r.returncode:
+            tags=("HTTP 400","HTTP 403","HTTP 429","HTTP 503","plan JSON","Respuesta incompleta",
+                  "objetivo","checks","Elemento desconocido","comprobación","revisión","Defensa local",
+                  "misma acción","lectura","módulo","campo","consulta","pantalla","cambios","terminal",
+                  "patrón","rondas","confirmación","estudio","read_file","ui_inspect","list_dir",
+                  "prueba","archivo","Tarea incompleta","límite","válido","[failed]")
+            print("Diagnóstico",r.returncode,[tag for tag in tags if tag in r.stdout+r.stderr])
             raise RuntimeError("Falló el CLI en "+q.split()[0])
         return r.stdout
 
@@ -91,16 +105,16 @@ with tempfile.TemporaryDirectory() as home:
     ask(":biblioteca quitar 1")
     assert not rows("select * from study_extracts")
     print("OK invalidación tras retirar la fuente")
-    if "--gemini" in sys.argv:
+    if not local:
         ask("Convierte tu interfaz de DEM Studio en 3D con Blender online. Si no está disponible, prepara una alternativa local con un cubo 3D en CSS o WebGL en un módulo. Deja el código para revisión.")
         studio=Path(home)/"work/projects/dem-studio/.presence/memory.db"
         with sqlite3.connect(studio) as db:
             row=db.execute("select data,todo from runs order by seq desc limit 1").fetchone()
         run=json.loads(row[0])
-        assert run["status"]=="pending" and "Gemini" in run["provider"], (run["status"],run["provider"],run["rounds"])
+        assert run["status"]=="pending" and ("Gemini" if live else "Ollama") in run["provider"], (run["status"],run["provider"],run["rounds"])
         assert any(step["tool"] in ("write_file","patch_file") for step in run["steps"])
         assert any(term in row[1].lower() for term in ("rotatex","rotatey","translatez","webgl","perspective","matrix3d","three.js"))
-        print("OK Gemini · propuesta 3D en Studio para revisión, sin ejecutarla")
+        print("OK",run["provider"],"· propuesta 3D en Studio para revisión, sin ejecutarla")
     if not live:
         ask(":biblioteca contexto no")
         ask(question)

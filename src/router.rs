@@ -29,6 +29,17 @@ pub struct Router {
 }
 
 fn plan_schema() -> Value {
+    let checks = json!({
+        "type":"array","maxItems":16,"items":{
+            "type":"object","additionalProperties":false,
+            "required":["part","selector","click","expect","value"],
+            "properties":{
+                "part":{"type":"integer","minimum":1},"selector":{"type":"string"},
+                "click":{"type":"boolean"},"value":{"type":"string"},
+                "expect":{"type":"string","enum":["text","open","event","count","checked","value"]}
+            }
+        }
+    });
     let theme_colors = json!({
         "type":"object","additionalProperties":false,"required":["background","surface","text"],
         "properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}
@@ -49,7 +60,7 @@ fn plan_schema() -> Value {
                     "name":{"type":"string"},"placement":{"type":"string"},"command":{"type":"string"},
                     "code":{"type":"string"},"css":{"type":"string"},"test":{"type":"string"},"mode":{"type":"string"},
                     "changes":{"type":"array","items":{"type":"object","additionalProperties":true}},
-                    "checks":{"type":"array","items":{"type":"object","additionalProperties":true}},
+                    "checks":checks,
                     "theme_toggle":{"type":"object","additionalProperties":false,"required":["label","light","dark"],"properties":{
                         "label":{"type":"string"},
                         "light":theme_colors.clone(), "dark":theme_colors

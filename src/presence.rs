@@ -1293,6 +1293,13 @@ impl Presence {
                 r.status = "verifying".into();
                 m.save(r, None)?;
                 let (label, output, finalize) = match tool {
+                    Action::UiInspect { target: Some(t) }
+                        if !crate::live::target_allowed(t) && retries < 2 =>
+                    {
+                        retries += 1;
+                        correction = "El selector no está disponible en ui_inspect. Consulta el mapa sin target o lee index.html para ubicar el elemento.".into();
+                        continue;
+                    }
                     Action::UiInspect { target } => (
                         "ui_inspect",
                         self.live
