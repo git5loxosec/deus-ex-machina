@@ -254,6 +254,41 @@ pub fn catalog_text(m: &Memory) -> Result<String> {
     Ok(out.join("\n"))
 }
 
+fn scoped_consultation(raw: &str) -> Option<&str> {
+    if raw.len() > 800 || raw.contains(['\n', ';', '|', '`', ':']) {
+        return None;
+    }
+    let n = normalize(raw);
+    if crate::intent::has(
+        &n,
+        "no|nunca|y luego|y despues|ademas|y borra|y edita|y elimina|y crea|y envia",
+    ) {
+        return None;
+    }
+    let words = n.split_whitespace().collect::<Vec<_>>();
+    let lead = usize::from(matches!(
+        words.first(),
+        Some(&("puedes" | "podrias" | "quiero" | "quisiera"))
+    ));
+    let ["revisa" | "revisar" | "consulta" | "consultar" | "busca" | "buscar",
+        "en", "mi" | "mis", "libro" | "libros" | "pdf" | "biblioteca" | "apuntes", topic @ ..] =
+        &words[lead..]
+    else {
+        return None;
+    };
+    let framing = match topic {
+        ["que" | "como", _, "en" | "con" | "sobre", ..] => 3,
+        ["sobre" | "de", ..] => 1,
+        _ => 0,
+    };
+    let mut tail = raw;
+    for _ in 0..lead + 4 + framing {
+        tail = tail.trim_start().split_once(char::is_whitespace)?.1;
+    }
+    let tail = tail.trim_start();
+    (!groups(tail).is_empty()).then_some(tail)
+}
+
 pub fn question(raw: &str) -> Option<&str> {
     let s = raw.trim();
     for prefix in [":investigar ", ":explicar ", ":estudio "] {
@@ -345,7 +380,7 @@ pub fn question(raw: &str) -> Option<&str> {
     {
         return Some(s);
     }
-    None
+    scoped_consultation(s)
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -841,6 +876,12 @@ mod tests {
         assert!(question("Busca en mis documentos el informe de enero").is_none());
         assert!(question("No busques en mis documentos de estudio convección.").is_none());
         assert!(question("Localiza en mi biblioteca convección; cambia el proyecto").is_none());
+        assert_eq!(
+            question("¿Podrías consultar en mis apuntes cómo actúa sobre el tungsteno?"),
+            Some("el tungsteno?")
+        );
+        assert!(question("¿Podrías consultar en mis documentos la nómina?").is_none());
+        assert!(question("¿Podrías consultar en mis apuntes el tungsteno y borra la nota?").is_none());
     }
     #[test]
     fn study_model_requires_a_real_span_and_valid_ref() {
