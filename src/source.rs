@@ -287,7 +287,9 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
         }
         "studio.css"
             if projects::hash(source)
-                == "4c98572ed3627657620b310bff7d0443007c2e497db3ef23ec9679d19296fccc" =>
+                == "bd2042d27e89b318a402a7534c1814959d0bda68fa35e860308cd6897cee61b5"
+                || projects::hash(source)
+                    == "4c98572ed3627657620b310bff7d0443007c2e497db3ef23ec9679d19296fccc" =>
         {
             Some(include_str!("../studio/studio.css"))
         }

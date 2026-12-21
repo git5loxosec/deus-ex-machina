@@ -30,6 +30,7 @@ jobs:
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium firefox webkit
           python3 tests/latency.py
+          python3 tests/reasoning.py
           python3 tests/components.py
           DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
           python3 tests/vision_model.py /tmp/studio.png

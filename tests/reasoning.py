@@ -57,6 +57,8 @@ def check_browser(browser):
             page.reload()
             result=send('Me gustaría que fueran cian y violeta')
             assert result['rounds']==0 and result['ui_focus']=='palette'
+            assert page.evaluate('''()=>['#plus','#send','.composer'].every(sel=>
+                getComputedStyle(document.querySelector(sel)).transitionDuration==='0s')''')
             send('Solo cambia el secundario a rosa')
             assert page.evaluate('DemPalette.sample()')==['#00E5FF','#FF85AE']
             result=send('Cambia la UI a cian y violeta y pon un fondo de galaxia sin glass')

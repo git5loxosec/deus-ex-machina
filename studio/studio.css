@@ -496,6 +496,8 @@ body[data-spectrum] .composer{background:linear-gradient(var(--surface),var(--su
 [data-palette]:not(.hasScene) main{background:radial-gradient(ellipse at 88% 18%,color-mix(in srgb,var(--secondary) 10%,transparent),transparent 58%),radial-gradient(ellipse at 8% 92%,color-mix(in srgb,var(--accent) 6%,transparent),transparent 52%)}
 [data-palette] .primary{background:var(--accent);color:var(--on-accent)}
 [data-palette] .composer,[data-palette] .composer:focus-within{border-color:var(--secondary);transition:none;box-shadow:0 4px 28px color-mix(in srgb,var(--secondary) 13%,transparent)}
+/* Read a single palette revision even if the browser reports styles between frames. */
+[data-palette] #plus,[data-palette] #send{transition:none}
 [data-palette] #plus{background:var(--secondary);color:var(--on-secondary);border-color:transparent}
 [data-palette] .question{background:color-mix(in srgb,var(--secondary) 25%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--secondary) 40%,transparent)}
 [data-palette] .kicker,[data-palette] .identity i,[data-palette] #nav .active{color:color-mix(in srgb,var(--accent) 78%,white)}
