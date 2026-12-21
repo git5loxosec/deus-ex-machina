@@ -1004,7 +1004,10 @@ impl Live {
                 && screen.selectors.len() <= 220
                 && screen.selectors.iter().all(|s| s.len() <= 160)
                 && screen.modules.len() <= 96
-                && screen.modules.iter().all(|s| fsx::valid_id(s))
+                && screen
+                    .modules
+                    .iter()
+                    .all(|s| crate::component::valid_name(s))
                 && screen.visible.len() <= TARGETS.len() + 1288
                 && screen.visible.iter().all(|v| target_allowed(v))
                 && screen.measured.len() <= TARGETS.len() + 185

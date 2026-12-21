@@ -7,10 +7,13 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
+pub fn valid_name(id: &str) -> bool {
+    projects::valid_id(&id.replace('_', "-"))
+}
 pub fn name(path: &str) -> Option<&str> {
     path.strip_prefix("modules/")?
         .strip_suffix(".js")
-        .filter(|id| projects::valid_id(id))
+        .filter(|id| valid_name(id))
 }
 pub fn is_file(path: &str) -> bool {
     name(path).is_some()
@@ -285,8 +288,8 @@ pub fn compile(s: &Spec) -> Result<Action> {
         s
     };
     ensure!(
-        projects::valid_id(&s.name),
-        "Usa un nombre de módulo en minúsculas sin espacios."
+        valid_name(&s.name),
+        "Usa de 1 a 48 caracteres para el módulo: a-z, 0-9, guion o guion bajo."
     );
     ensure!(
         !s.target.trim().is_empty() && s.target.len() <= 360 && valid(&s.placement),
@@ -372,7 +375,7 @@ pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
         let placement = fields.next().unwrap_or_default();
         let target = fields.next().context("Falta el destino")?;
         ensure!(
-            projects::valid_id(key) && valid(placement),
+            valid_name(key) && valid(placement),
             "Revisa el módulo y la posición."
         );
         let path = format!("modules/{key}.js");
@@ -400,7 +403,7 @@ pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
         )
     } else {
         let key = cmd.strip_prefix(":quitar ").unwrap_or_default().trim();
-        ensure!(projects::valid_id(key), "Nombre de módulo incorrecto.");
+        ensure!(valid_name(key), "Nombre de módulo incorrecto.");
         (
             Action::RemoveFile {
                 path: format!("modules/{key}.js"),

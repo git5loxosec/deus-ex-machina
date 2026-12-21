@@ -9,6 +9,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   avd:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [46, 53]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -242,13 +246,14 @@ jobs:
               cdp(socket, "Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
           
           
-          def check46(socket, probe):
+          def check46(socket, probe, reconnect):
               previous = probe()
               provider = send_with_retry(socket, COMPLEX)
               first = visual_change(probe, previous["revision"], "#17263a", "pulse")
               first["provider"] = provider
               scene = probe()["look"]["scene"]
-              provider = send_with_retry(socket, REMOVE)
+              with closing(reconnect()) as current:
+                  provider = send_with_retry(current, REMOVE)
               second = visual_change(probe, first["revision"], "#17263a", "none")
               assert probe()["look"]["scene"] == scene, "Cambió la escena al quitar el pulso"
               second["provider"] = provider
@@ -378,11 +383,13 @@ jobs:
                               assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
                               wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
                               return chrome_socket(host, port)
-                      for number, check in [("53-avd", check49), ("46-avd", check46)]:
+                      for number, check in [("46-avd", check46), ("53-avd", check49)]:
+                          if number != "${{ matrix.case }}-avd":
+                              continue
                           try:
                               with closing(reconnect()) as socket:
                                   inputs = (socket, lambda: live(base, session, host))
-                                  evidence = check(*inputs, reconnect) if check == check49 else check(*inputs)
+                                  evidence = check(*inputs, reconnect)
                               report["checks"][number] = {"passed": True, "evidence": evidence}
                           except (RuntimeError, AssertionError, subprocess.SubprocessError,
                                   websocket.WebSocketException) as err:
@@ -423,7 +430,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DEM-Gemini-Real-AVD
+          name: DEM-Gemini-Real-AVD-${{ matrix.case }}
           path: studio-avd.json
           if-no-files-found: warn
   suites:
@@ -443,8 +450,10 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           python3 -m pip install playwright
-          sudo apt-get update -qq
-          sudo apt-get install -y poppler-utils
+          if ! command -v pdftotext; then
+            sudo apt-get update -qq
+            sudo apt-get install -y poppler-utils
+          fi
           export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
           failed=0
           run_test() {

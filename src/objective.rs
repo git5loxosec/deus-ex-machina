@@ -398,7 +398,7 @@ pub fn outline(project: &str, q: &str, intent: &Intent) -> Objective {
                     })
                 }
             } else if let Some(name) = cmd.strip_prefix(":quitar ") {
-                if projects::valid_id(name) {
+                if component::valid_name(name) {
                     goal.probes.push(Probe {
                         name: name.into(),
                         kind: "remove".into(),

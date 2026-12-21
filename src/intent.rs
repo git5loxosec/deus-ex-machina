@@ -828,7 +828,7 @@ pub fn snippet(dir: &Path, command: &str) -> Result<Plan> {
     if command.starts_with(":modulo ")
         || command.starts_with(":mover ")
         || command.strip_prefix(":quitar ").is_some_and(|key| {
-            projects::valid_id(key) && dir.join(format!("modules/{key}.js")).is_file()
+            crate::component::valid_name(key) && dir.join(format!("modules/{key}.js")).is_file()
         })
     {
         return crate::component::local(dir, command);

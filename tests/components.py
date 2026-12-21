@@ -114,6 +114,7 @@ def exercise(driver,engine):
             # comportamiento del menú proceden de su respuesta, fuera de la app.
             app.terminate();app.wait(timeout=6)
             calls=[]
+            invalid_event=False
             ident='tinte-'+secrets.token_hex(3)
             shade='#'+secrets.token_hex(3)
             class Provider(BaseHTTPRequestHandler):
@@ -133,28 +134,23 @@ root.querySelector('button').click();
 assert(events.at(-1).type==='style','No envió el estilo');"""
                     acts=[dict(tool='read_file',path='index.html')] if len(calls)==1 else [dict(tool='studio_module',name=ident,checks=[dict(part=1,selector='summary',click=True,expect='open',value='true'),dict(part=2,selector='button:first-of-type',click=True,expect='event',value='style'),dict(part=2,selector='button:last-of-type',click=True,expect='event',value='undo')],target='#pinForm',placement='before',code=code,test=test,css=':host {display:block;padding:3px}')]
                     goal='Menú de matiz'
-                    if 'tema claro y oscuro' in calls[-1]['peticion']:
+                    if calls[-1]['tarea']['interaccion_tipificada']=='theme_toggle':
                         goal='Alternar colores de Studio'
+                        palette=dict(label='Tema',
+                            light=dict(background='#F7F5EF',surface='#FFFDF6',text='#172133'),
+                            dark=dict(background='#101722',surface='#192433',text='#F5F0E4'))
+                        acts=[dict(tool='studio_module',name='tema-claro-oscuro',target='#send',
+                                   placement='before',theme_toggle=palette)]
+                    elif invalid_event:
+                        goal='Alternar colores de Studio'
+                        # El módulo pasa su propia prueba, pero emite una acción distinta de la declarada.
                         code="""const button=document.createElement('button');
-button.type='button'; button.textContent='Tema'; button.setAttribute('aria-pressed','false');
-root.append(button);
-let light=false;
-button.onclick=async()=>{
-  const next=!light;
-  await ui.theme(next
-    ? {background:'#F7F5EF',surface:'#FFFDF6',text:'#172133'}
-    : {background:'#101722',surface:'#192433',text:'#F5F0E4'});
-  light=next; button.setAttribute('aria-pressed',String(light));
-};"""
-                        test="""const button=root.querySelector('button');
-const before=events.length;
-button.click(); await Promise.resolve(); button.click(); await Promise.resolve();
-const [a,b]=events.slice(before);
-assert(a?.type==='theme'&&a.value.background==='#F7F5EF'&&a.value.text==='#172133','Falta el tema claro');
-assert(b?.type==='theme'&&b.value.background==='#101722'&&b.value.text==='#F5F0E4','Falta el tema oscuro');
-assert(!('accent' in a.value)&&!('accent' in b.value),'Modifica el acento');"""
-                        if 'Caso rechazo:' in calls[-1]['peticion']:
-                            code=code.replace('ui.theme(next','ui.apply(next').replace('{background:',"{op:'theme',background:")
+button.textContent='Tema';
+button.onclick=()=>ui.apply({op:'highlight',target:'send'});
+root.append(button);"""
+                        test="""const before=events.length;
+root.querySelector('button').click();
+assert(events.length===before+1,'El control no emitió una acción');"""
                         last_part = len(calls[-1]['objetivo']['partes'])
                         checks = [dict(part=i, selector='button', expect='count', value='1')
                                   for i in range(1, last_part)]
@@ -197,7 +193,9 @@ assert(!('accent' in a.value)&&!('accent' in b.value),'Modifica el acento');"""
             saved_accent=page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
             saved_wallpaper=q('#universe').get_attribute('data-wallpaper')
             before_case=len(calls)
-            apply('Caso rechazo: Crea un botón en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro',False)
+            invalid_event=True
+            apply('Crea un botón en tu interfaz justo antes de Enviar que aplique una paleta al tocarlo',False)
+            invalid_event=False
             expect(q('.run').last).to_contain_text('se esperaba theme, se observó apply')
             expect(q('.run').last).to_contain_text('No se intentó una corrección automática')
             assert len(calls)==before_case+1

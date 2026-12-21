@@ -803,9 +803,11 @@ fn typed_theme_compiles_real_theme_operations_and_checks() {
     };
     let query = "Añade en tu interfaz un interruptor para alternar el modo oscuro y claro";
     assert!(component::requests_theme_toggle(query));
+    assert_eq!(component::name("modules/tema_dual.js"), Some("tema_dual"));
+    assert!(component::name("modules/../tema_dual.js").is_none());
     let mut plan: Plan = serde_json::from_value(serde_json::json!({
         "goal":"Cambiar tema", "answer":"Interruptor", "actions":[{
-            "tool":"studio_module", "name":"tema", "target":"#module-float", "placement":"append",
+            "tool":"studio_module", "name":"tema_dual", "target":"#module-float", "placement":"append",
             "theme_toggle":{
                 "label":"Luz", "light":{"background":"#FFFFFF","surface":"#EEEEEE","text":"#151515"},
                 "dark":{"background":"#111111","surface":"#222222","text":"#FFFFFF"}
