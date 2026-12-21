@@ -4,6 +4,9 @@ on:
     branches: [prueba/gemini-real-avd]
 permissions:
   contents: read
+concurrency:
+  group: studio-gemini-real-avd
+  cancel-in-progress: true
 jobs:
   avd:
     runs-on: ubuntu-24.04
@@ -21,7 +24,9 @@ jobs:
             exit 1
           fi
       - name: Instalar cliente de depuración para introducir texto Unicode
-        run: python3 -m pip install --user websocket-client==1.8.0
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dem-verify"
+          "$RUNNER_TEMP/dem-verify/bin/python" -m pip install websocket-client==1.8.0
       - name: Compilar DEM con Bionic para el AVD
         run: |
           set -euo pipefail
@@ -101,6 +106,7 @@ jobs:
               raise RuntimeError(f"Chrome did not expose {labels}. Android controls: {controls[:80]}")
           
           
+          from contextlib import closing
           import os
           import tempfile
           from urllib.parse import urlsplit
@@ -282,7 +288,7 @@ jobs:
                       assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
                       wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
                       port = device.adb("forward", "tcp:0", "localabstract:chrome_devtools_remote")
-                      with chrome_socket(host, port) as socket:
+                      with closing(chrome_socket(host, port)) as socket:
                           for number, check in [("49", check49), ("46", check46)]:
                               try:
                                   report["checks"][number] = {"passed": True, "evidence": check(
@@ -315,7 +321,7 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           emulator-boot-timeout: 450
-          script: python3 tests/browser_gemini_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
+          script: '"$RUNNER_TEMP/dem-verify/bin/python" tests/browser_gemini_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
