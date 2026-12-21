@@ -773,10 +773,46 @@ enum Command<'a> {
     Show,
     ShowReminders,
     Add(&'a str, bool),
+    ScheduledReminder {
+        title: &'a str,
+        clock: &'a str,
+        day: &'static str,
+    },
     Charged(&'a str, Condition),
     Plan(&'a str),
     Edit(&'static str, String),
     Step(&'a str),
+}
+
+fn scheduled_reminder(q: &str) -> Option<Command<'_>> {
+    if q.contains(['?', '¿', '|', ';']) || q.contains("=>") {
+        return None;
+    }
+    let rest = strip(q, &["a las", "a la"])?;
+    let (clock, rest) = rest.split_once(' ')?;
+    let rest = strip(rest.trim_start(), &["de"])?;
+    let (day, rest) = rest.split_once(' ')?;
+    let day = match fold(day.trim_end_matches(',')).as_str() {
+        "hoy" => "hoy",
+        "manana" => "manana",
+        _ => return None,
+    };
+    let title = strip(
+        rest.trim_start_matches(|c: char| c.is_whitespace() || c == ','),
+        &[
+            "necesito un recordatorio para",
+            "pon un recordatorio para",
+            "programa un recordatorio para",
+            "recuerdame",
+            "avisame",
+        ],
+    )?
+    .trim_end_matches('.')
+    .trim_end();
+    if title.is_empty() {
+        return None;
+    }
+    Some(Command::ScheduledReminder { title, clock, day })
 }
 // Scope these read-only aliases to the selected project. Date filters, names
 // and compound requests are not treated as an unfiltered agenda query.
@@ -819,6 +855,9 @@ fn command(raw: &str) -> Option<Command<'_>> {
         return None;
     }
     let q = request(raw);
+    if let Some(reminder) = scheduled_reminder(raw.trim()) {
+        return Some(reminder);
+    }
     if reminder_listing(q) {
         return Some(Command::ShowReminders);
     }
@@ -1397,6 +1436,11 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
             let id = b.add(t)?;
             r.reply = b.get(id)?.describe(&db)?;
         }
+        Command::ScheduledReminder { title, clock, day } => {
+            let t = task(&db, &format!("{title} | {day} {clock}"), true)?;
+            let id = b.add(t)?;
+            r.reply = b.get(id)?.describe(&db)?;
+        }
         Command::Edit(op, args) => {
             let (n, detail) = args.split_once(' ').unwrap_or((args.as_str(), ""));
             let id = number(n)?;
@@ -1690,6 +1734,32 @@ pub fn list(store: &Store) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leading_deadline_keeps_the_reminder_title_and_exact_time() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        for (prompt, expected) in [
+            (
+                "A las 07:40 de mañana, recuérdame recoger la carpeta Índigo.",
+                "mañana a las 07:40",
+            ),
+            (
+                "A las 20:05 de hoy necesito un recordatorio para recoger la carpeta Índigo.",
+                "hoy a las 20:05",
+            ),
+        ] {
+            let Some(Command::ScheduledReminder { title, clock, day }) = command(prompt) else {
+                panic!("No se reconoció el plazo inicial: {prompt}");
+            };
+            let item = task(&db, &format!("{title} | {day} {clock}"), true)?;
+            assert_eq!(item.title, "recoger la carpeta Índigo");
+            assert_eq!(item.due, Some(due(&db, expected)?));
+        }
+        assert!(command("¿A las 10:00 de hoy necesito un recordatorio para salir?").is_none());
+        assert!(command("A las 10:00 de hoy no necesito un recordatorio para salir.").is_none());
+        assert!(task(&db, "recoger la carpeta | manana 25:12", true).is_err());
+        Ok(())
+    }
 
     #[test]
     fn parses_explicit_reminders_with_a_due_time() -> Result<()> {
