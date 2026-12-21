@@ -44,6 +44,12 @@ class Publicacion(unittest.TestCase):
             (work/'bin/android-arm64/dem').write_bytes(b'alterado')
             self.assertNotEqual(subprocess.run(command, capture_output=True, timeout=5).returncode, 0)
 
+    def test_complementos_opcionales(self):
+        files = pkg.termux_sources(self.files)
+        self.assertEqual({name for name in files if name.startswith("extras/")},
+                         {"extras/" + name for name in ("client.mjs", "blender.mjs", "export_scene.py",
+                                                       "package.json", "package-lock.json", "README.md")})
+
     def test_redaccion_independiente_de_la_version(self):
         # Formato de la portada que acompañaba a v2.0.0 en GitHub.
         text = (

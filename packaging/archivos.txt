@@ -30,6 +30,12 @@ docs/PUBLICAR.md
 docs/media/DEM-v2.0.0-Plugins.png
 docs/media/dem.svg
 docs/media/retrato-dem.png
+extras/README.md
+extras/blender.mjs
+extras/client.mjs
+extras/export_scene.py
+extras/package-lock.json
+extras/package.json
 install.sh
 packaging/LEEME.txt
 packaging/abrir.sh
@@ -74,6 +80,7 @@ src/defense.rs
 src/dialogue.rs
 src/dot.sha256
 src/evolution.rs
+src/graphics.rs
 src/intent.rs
 src/journal.rs
 src/lab.rs
@@ -165,6 +172,7 @@ tests/flow.py
 tests/gateway.py
 tests/gateway_agenda.py
 tests/gateway_restart.py
+tests/graphics.py
 tests/improve.py
 tests/interpret.py
 tests/interpretacion.py

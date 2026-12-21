@@ -481,6 +481,9 @@ jobs:
               done
               run_test fmt cargo fmt --all --check
               run_test clippy cargo clippy --locked --all-targets -- -D warnings
+              run_test recovery python3 tests/defense_recovery.py
+              run_test vocabulary python3 scripts/vectores.py target/debug/dem-idioma.dmv
+              run_test interpretation python3 tests/interpretacion.py
               ;;
             build)
               for name in improve lab_core release; do

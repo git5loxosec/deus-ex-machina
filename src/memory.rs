@@ -519,10 +519,11 @@ impl Memory {
         let c = self.db()?;
         Ok(crate::meaning::search(&c, text, &Self::read_pins(&c)?)?)
     }
+    #[cfg(test)]
     pub fn context(&self, prompt: &str) -> Result<String> {
-        self.task_context(prompt, None)
+        Ok(self.task_context(prompt, None)?.to_string())
     }
-    pub fn task_context(&self, prompt: &str, task_id: Option<u32>) -> Result<String> {
+    pub fn task_context(&self, prompt: &str, task_id: Option<u32>) -> Result<serde_json::Value> {
         let db = self.db()?;
         let c = db.unchecked_transaction()?;
         let (recent_limit, relevant_limit) = context_budget(prompt, task_id);
@@ -591,7 +592,7 @@ impl Memory {
         let pins = Self::read_pins(&c)?;
         let conflicts = pin_conflicts(&pins);
         let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"evaluacion_muestra":evaluation,"orientacion_planificacion":guidance,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
-        Ok(compact_task_context(data).to_string())
+        Ok(compact_task_context(data))
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
         let data: String =
