@@ -1143,11 +1143,16 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
         return ok(json!({"kind":"snippet","target":projects::STUDIO}));
     }
     let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
-    if direct.destination(id) == projects::STUDIO
-        && w.app.router.read().unwrap().names().is_empty()
-        && crate::component::offline_theme(q, &w.app.store.dir(projects::STUDIO)?).is_some()
+    if direct.destination(id) == projects::STUDIO && w.app.router.read().unwrap().names().is_empty()
     {
-        return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+        let dir = w.app.store.dir(projects::STUDIO)?;
+        if crate::component::offline_theme(q, &dir).is_some()
+            || (crate::intent::mutation(id, q)
+                && crate::intent::allows_studio(id, q)
+                && crate::component::offline_cube(q, &dir).is_some())
+        {
+            return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+        }
     }
     ok(json!({"kind":direct.kind(),"target":direct.destination(id)}))
 }
