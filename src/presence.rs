@@ -788,7 +788,15 @@ impl Presence {
                     self.live.context(id, &r.client)?.to_string()
                 } else {
                     let changes = crate::live::command(&arg)?;
-                    let msg = self.live.apply(id, &r.client, None, &changes).await?;
+                    let base = if matches!(
+                        changes.as_slice(),
+                        [crate::live::Op::ReplacePaletteColor { .. }]
+                    ) {
+                        Some(self.live.revision()?)
+                    } else {
+                        None
+                    };
+                    let msg = self.live.apply(id, &r.client, base, &changes).await?;
                     crate::mission::record(r, &changes, &msg);
                     msg
                 };
