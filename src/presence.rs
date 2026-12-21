@@ -63,6 +63,26 @@ pub fn rss() -> Option<u64> {
             .ok()
     })
 }
+pub(crate) fn studio_request(store: &Store, id: &str, query: &str) -> Result<Option<String>> {
+    if let Some(goal) = query.strip_prefix(":studio ").map(str::trim).filter(|goal| !goal.is_empty()) {
+        return Ok(Some(goal.into()));
+    }
+    if id == projects::STUDIO {
+        return Ok(None);
+    }
+    if crate::component::relocation(store, query)?.is_some() {
+        return Ok(Some(query.into()));
+    }
+    let memory = Memory::open(store.dir(id)?)?;
+    let intent = if query.starts_with(':') {
+        crate::intent::classify(id, query)
+    } else {
+        crate::continuity::resolve(id, query, &memory, None, true)?.0
+    };
+    Ok(matches!(intent, crate::intent::Intent::Studio | crate::intent::Intent::Snippet(_)
+        | crate::intent::Intent::Bundle(..)).then(|| query.to_owned()))
+}
+
 impl Presence {
     pub fn new(c: &Config) -> Result<Arc<Self>> {
         ensure!(valid_mode(&c.agent.mode), "Modo inválido");

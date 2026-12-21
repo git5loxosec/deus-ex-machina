@@ -802,6 +802,18 @@ fn typed_theme_compiles_real_theme_operations_and_checks() {
 }
 
 #[test]
+fn studio_operations_can_be_routed_from_another_project() {
+    let temp = Temp::new();
+    let store = Store::new(temp.0.clone()).unwrap();
+    let origin = store.create("Laboratorio").unwrap().id;
+    let command = r##":modulo {"name":"luz","target":"#settings-modules","placement":"append","code":"root.textContent = 'Luz'"}"##;
+    assert_eq!(crate::presence::studio_request(&store, &origin, command).unwrap().as_deref(), Some(command));
+    assert_eq!(crate::presence::studio_request(&store, &origin, ":studio Revisa la interfaz").unwrap().as_deref(), Some("Revisa la interfaz"));
+    assert!(crate::presence::studio_request(&store, &origin, "Crea un botón en mi página").unwrap().is_none());
+    assert!(crate::presence::studio_request(&store, &origin, ":files").unwrap().is_none());
+}
+
+#[test]
 fn moves_active_named_module_inside_settings_without_rewriting_behavior() {
     use crate::{agent::Action, component};
     let temp = Temp::new();

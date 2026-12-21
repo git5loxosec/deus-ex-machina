@@ -245,27 +245,30 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         }
         return Ok(());
     }
-    let line = match cmd {
-        ":improve" if !arg.is_empty() => {
-            *id = source::open(&app.store)?.id;
-            arg
-        }
-        ":studio" if !arg.is_empty() => {
-            *id = projects::STUDIO.into();
-            arg
-        }
-        _ => line,
+    let mut task_project = None;
+    let routed_studio = if !reaction::possible(line) {
+        presence::studio_request(&app.store, id, line)?
+    } else {
+        None
     };
-    if !reaction::possible(line) {
+    let line = if let Some(goal) = routed_studio.as_deref() {
+        task_project = Some(projects::STUDIO);
+        if *id != projects::STUDIO {
+            println!("Destino de esta tarea · DEM Studio");
+        }
+        goal
+    } else if cmd == ":improve" && !arg.is_empty() {
+        *id = source::open(&app.store)?.id;
+        arg
+    } else {
+        line
+    };
+    if task_project.is_none() && !reaction::possible(line) {
         let route = if line.starts_with(':') || agenda::recognized(line) {
             crate::intent::classify(id, line)
         } else {
             continuity::resolve(id, line, &app.mem(id)?, None, true)?.0
         };
-        if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
-            *id = projects::STUDIO.into();
-            println!("Destino · DEM Studio");
-        }
         if route.destination(id) == "dem-core" && *id != "dem-core" {
             *id = source::open(&app.store)?.id;
             println!("Destino · DEM Core");
@@ -484,6 +487,9 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let _ = m.lock();
             if let Some(r) = m.last()?.filter(|r| r.status == "pending") {
                 print_run(&r)
+            } else if let Some(r) = app.mem(projects::STUDIO)?.last()?.filter(|r| r.status == "pending") {
+                println!("Propuesta pendiente · DEM Studio");
+                print_run(&r)
             } else {
                 println!("Sin propuestas pendientes.")
             }
@@ -509,11 +515,8 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             }
         }
         ":activate" => {
-            ensure!(
-                id == projects::STUDIO,
-                "Entra con :studio para activar una versión."
-            );
-            let _guard = m.writable()?;
+            let studio = app.mem(projects::STUDIO)?;
+            let _guard = studio.writable()?;
             let v = arg.trim_start_matches('v').parse()?;
             app.store.activate(Some(v))?;
             app.live.notify();
@@ -558,10 +561,21 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
                 },
                 _ => Request::Query(line.into()),
             };
-            let mut task = app.start(id, req).await?;
+            let studio_ticket = if *id != projects::STUDIO {
+                match &req {
+                    Request::Decision { ticket, .. } if m.pending(ticket).is_err() => {
+                        app.mem(projects::STUDIO)?.pending(ticket).is_ok()
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            let destination = task_project.or(studio_ticket.then_some(projects::STUDIO)).unwrap_or(id.as_str());
+            let mut task = app.start(destination, req).await?;
             let run = tokio::select! {
                 res=&mut task=>res??,
-                _=tokio::signal::ctrl_c()=>{let _=app.stop(id);task.await??}
+                _=tokio::signal::ctrl_c()=>{let _=app.stop(destination);task.await??}
             };
             print_run(&run);
             if !interactive && (run.task_id.is_some() || run.agenda_change.is_some()) {

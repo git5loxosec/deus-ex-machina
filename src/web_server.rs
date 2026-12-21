@@ -595,12 +595,10 @@ struct Chat {
     client: String,
 }
 async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
-    drop(
-        w.app
-            .start_client(&id, Request::Query(b.query), &b.client)
-            .await?,
-    );
-    ok(json!({"ok":true}))
+    let routed = crate::presence::studio_request(&w.app.store, &id, &b.query)?;
+    let (target, query) = routed.map_or((id.as_str(), b.query), |query| (projects::STUDIO, query));
+    drop(w.app.start_client(target, Request::Query(query), &b.client).await?);
+    ok(json!({"ok":true,"target":target}))
 }
 #[derive(Deserialize)]
 struct Decision {
