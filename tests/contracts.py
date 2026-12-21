@@ -113,6 +113,19 @@ http.shutdown()
 http.server_close()
 with tempfile.TemporaryDirectory() as h:
     env,root=init(h)
+    assert call(env,'Cambia los colores de la interfaz a rojo y azul')[0]==0
+    before=getlook(root)
+    replacement={'op':'replace_palette_color','from':'#F04454','to':'#8B5CF6','preserve':'#438CFF'}
+    rc,out,err=call(env,':ui '+json.dumps(replacement))
+    assert rc==0,(out,err)
+    before['colors']['accent']='#8B5CF6'
+    assert getlook(root)==before
+    state=(root/'.studio-state.json').read_bytes()
+    assert call(env,':ui '+json.dumps(replacement))[0]!=0
+    assert (root/'.studio-state.json').read_bytes()==state
+    print('OK sustitución de acento desde terminal y rechazo atómico de un origen obsoleto')
+with tempfile.TemporaryDirectory() as h:
+    env,root=init(h)
     call(env,':status')
     base=root/'principal'
     for n in range(750):
