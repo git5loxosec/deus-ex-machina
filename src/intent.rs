@@ -974,7 +974,7 @@ pub fn focus(op: &Op) -> Option<String> {
         Op::Scene { .. } => Some("scene".into()),
         Op::ChatGlass { .. } => Some("chat_glass".into()),
         Op::Theme { .. } => Some("accent".into()),
-        Op::Palette { .. } => Some("palette".into()),
+        Op::Palette { .. } | Op::ReplacePaletteColor { .. } => Some("palette".into()),
         _ => None,
     }
 }
