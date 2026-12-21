@@ -62,7 +62,7 @@ def studio():
                 if link:
                     port, key = [x.decode() for x in link.groups()]
                     forwarded = adb("forward", "tcp:0", f"tcp:{port}")
-                    yield f"http://127.0.0.1:{forwarded}", key
+                    yield f"http://127.0.0.1:{forwarded}", key, f"127.0.0.1:{port}"
                     return
         raise RuntimeError("Studio no abrió en el emulador.")
     finally:
@@ -75,8 +75,8 @@ def studio():
             adb("forward", "--remove", f"tcp:{forwarded}")
 
 
-def info(base, key):
-    request = Request(base + "/api/info", headers={"Authorization": "Bearer " + key})
+def info(base, key, host):
+    request = Request(base + "/api/info", headers={"Authorization": "Bearer " + key, "Host": host})
     try:
         with urlopen(request, timeout=8) as res:
             return res.status
@@ -114,10 +114,10 @@ def verify(binary, vocab, receipt):
         live = projects + "/.live.json"
         previous = shell("sha256sum", live).split()[0]
         pending = ticket(cli(":css pendiente #brand {color:plum}"))
-        with studio() as (base, key):
-            assert info(base, key) == 200
+        with studio() as (base, key, host):
+            assert info(base, key, host) == 200
             cli(":proteger")
-            assert info(base, key) == 423
+            assert info(base, key, host) == 423
         assert "En contención" in cli(":defensa")
         cli(":recuperar", success=False)
         assert shell("sha256sum", live).split()[0] == previous
@@ -129,9 +129,9 @@ def verify(binary, vocab, receipt):
         assert "Bruma" in cli(":memory", "costa")
         assert "Llegaron tres bolsas" in cli("Lee la página Diario del faro", "costa")
         cli(f":approve {pending}", "dem-studio", success=False)
-        with studio() as (new_base, new_key):
-            assert new_key != key and info(new_base, key) == 401
-            assert info(new_base, new_key) == 200
+        with studio() as (new_base, new_key, host):
+            assert new_key != key and info(new_base, key, host) == 401
+            assert info(new_base, new_key, host) == 200
         result = {"revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3", "android_api": int(sdk),
                   "abi": shell("getprop", "ro.product.cpu.abi"), "bionic_binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                   "checks": ["containment", "stale_session_revoked", "stale_approval_revoked",
