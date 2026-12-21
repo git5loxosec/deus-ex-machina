@@ -40,6 +40,7 @@ jobs:
           import re
           import subprocess
           import sys
+          import tempfile
           import time
           import uuid
           from xml.etree import ElementTree as ET
@@ -131,17 +132,21 @@ jobs:
                       print("Guardar copia pulsado en Chrome.", flush=True)
                       deadline = time.monotonic() + 30
                       actual = None
-                      while time.monotonic() < deadline:
-                          read = subprocess.run(["adb", "exec-out", "cat", destination],
-                                                capture_output=True, timeout=8)
-                          if read.returncode == 0 and len(read.stdout) >= len(original):
-                              actual = read.stdout
-                              break
-                          time.sleep(0.5)
-                      assert actual is not None, "Chrome no guardó la copia en Descargas."
-                      digest = hashlib.sha256(original).hexdigest()
+                      with tempfile.TemporaryDirectory() as temp:
+                          copy = Path(temp) / name
+                          while time.monotonic() < deadline:
+                              pulled = subprocess.run(["adb", "pull", destination, str(copy)],
+                                                      capture_output=True, timeout=8)
+                              if pulled.returncode == 0:
+                                  actual = copy.read_bytes()
+                                  break
+                              time.sleep(0.5)
+                      assert actual is not None, f"ADB pull de Descargas falló: {pulled.stderr!r}"
+                      digest = hashlib.sha256(read_original).hexdigest()
                       actual_digest = hashlib.sha256(actual).hexdigest()
-                      assert actual == original, f"Original {digest}; copia {actual_digest}"
+                      assert actual == read_original, (
+                          f"Original {len(read_original)} bytes {digest}; copia {len(actual)} bytes "
+                          f"{actual_digest}; contenido sintético exportado: {actual!r}")
                       version = re.search(r"versionName=(\S+)", device.shell("dumpsys", "package", "com.android.chrome"))
                       result = {"criterion": 52, "source_revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
                                 "android_api": device.shell("getprop", "ro.build.version.sdk"),
