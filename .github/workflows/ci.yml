@@ -1,7 +1,7 @@
 name: Studio en Chrome para Android
 on:
   push:
-    branches: [prueba/studio-chrome-avd]
+    branches: [prueba/studio-descargas-avd]
 permissions:
   contents: read
 jobs:
@@ -30,107 +30,133 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Instalar controlador de Chrome Android
-        run: npm install --no-save --ignore-scripts playwright@1.51.1
-      - name: Preparar configuración de Chrome para el AVD
+      - name: Preparar la comprobación de Descargas
         run: |
-          cat > "$RUNNER_TEMP/dem-chrome-flags.py" <<'PY'
-          """Enable Chrome's documented automation flag on an empty test AVD."""
+          cat > tests/browser_download_avd.py <<'PY'
+          """Verify a real Studio download in Chrome on a disposable Android emulator."""
+          import hashlib
+          import json
+          from pathlib import Path
           import re
           import subprocess
+          import sys
           import time
+          import uuid
           from xml.etree import ElementTree as ET
           
-          PATH = "/data/local/tmp/dem-chrome-hierarchy.xml"
+          import defense_recovery_avd as device
+          
+          HIERARCHY = "/data/local/tmp/dem-download.xml"
+          CHROME = "com.android.chrome/com.google.android.apps.chrome.Main"
+          ONBOARDING = {"use without an account", "continue without an account", "accept & continue",
+                        "continue", "no thanks", "got it", "not now", "don't turn on"}
           
           
-          def adb(*argv):
-              return subprocess.check_output(["adb", *argv], timeout=16, text=True).strip()
-          
-          
-          def hierarchy():
-              adb("shell", "uiautomator", "dump", PATH)
-              return ET.fromstring(adb("shell", "cat", PATH))
+          def matches(node, choices):
+              return any(node.get(k, "").casefold() in choices for k in ("text", "content-desc"))
           
           
           def tap(node):
-              values = list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
-              x1,y1,x2,y2=values
-              adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+              x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+              device.shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
           
           
-          def label(root, choices):
-              return next((node for node in root.iter("node")
-                           if any(node.get(k,"").strip().lower() in choices for k in ("text","content-desc"))), None)
-          
-          
-          def wait_for(choices, seconds, proceed=None):
-              end=time.monotonic()+seconds
-              while time.monotonic()<end:
+          def wait_for(*labels, onboarding=False, seconds=55):
+              deadline = time.monotonic() + seconds
+              choices = {label.casefold() for label in labels}
+              nodes = []
+              while time.monotonic() < deadline:
                   try:
-                      root=hierarchy()
+                      device.shell("uiautomator", "dump", HIERARCHY)
+                      nodes = list(ET.fromstring(device.shell("cat", HIERARCHY)).iter("node"))
                   except (subprocess.SubprocessError, ET.ParseError):
-                      time.sleep(1)
                       continue
-                  found=label(root, choices)
-                  if found is not None:
-                      return root,found
-                  if proceed:
-                      action=label(root, proceed)
+                  for node in nodes:
+                      if ((matches(node, choices) or (onboarding and node.get("resource-id", "").endswith(("/url_bar", "/search_box_text")) and "search or type url" in choices))
+                              and node.get("bounds") != "[0,0][0,0]"):
+                          return node
+                  if onboarding:
+                      action = next((n for n in nodes if matches(n, ONBOARDING)), None)
                       if action is not None:
                           tap(action)
-                  time.sleep(1)
-              raise RuntimeError("No apareció el control de configuración de Chrome: "+", ".join(choices))
+                  time.sleep(0.4)
+              # Never print the Chrome address bar or the ephemeral studio key.
+              controls = [(node.get("package"), node.get("class"), node.get("resource-id"),
+                           [label for label in (*labels, *ONBOARDING) if matches(node, {label.casefold()})])
+                          for node in nodes]
+              raise RuntimeError(f"Chrome did not expose {labels}. Android controls: {controls[:80]}")
           
           
-          def main():
-              adb("shell","am","start","-n","com.android.chrome/com.google.android.apps.chrome.Main")
-              first_run={"use without an account","continue without an account","accept & continue",
-                         "continue","no thanks","got it","not now"}
-              for _ in range(18):
-                  try:
-                      nodes=hierarchy()
-                  except (subprocess.SubprocessError, ET.ParseError):
-                      time.sleep(1)
-                      continue
-                  address=next((n for n in nodes.iter("node")
-                                if n.get("resource-id","").endswith(("/url_bar","/search_box_text"))),None)
-                  if address is not None:
-                      tap(address)
-                      adb("shell","input","keyevent","KEYCODE_MOVE_END")
-                      adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
-                      adb("shell","input","text","chrome://flags/#enable-command-line-on-non-rooted-devices")
-                      adb("shell","input","keyevent","KEYCODE_ENTER")
-                      break
-                  proceed=label(nodes,first_run)
-                  if proceed is not None:
-                      tap(proceed)
-                  time.sleep(1)
-              else:
-                  raise RuntimeError("Chrome no presentó su barra de direcciones en el AVD.")
-              root, flag=wait_for({"enable command line on non-rooted devices"}, 45,
-                                  first_run)
-              parents={child:parent for parent in root.iter() for child in parent}
-              node=flag
-              selected=None
-              for _ in range(4):
-                  selected=label(node, {"default","disabled","enabled"})
-                  if selected is not None or node not in parents:
-                      break
-                  node=parents[node]
-              if selected is None:
-                  raise RuntimeError("No se identificó el selector de la opción de Chrome.")
-              if selected.get("text","").lower() != "enabled" and selected.get("content-desc","").lower() != "enabled":
-                  tap(selected)
-                  _, enabled=wait_for({"enabled"}, 12)
-                  tap(enabled)
-              adb("shell","am","force-stop","com.android.chrome")
-              print("Opción de línea de comandos configurada dentro del AVD.",flush=True)
+          def run(binary, vocab):
+              assert device.shell("getprop", "ro.kernel.qemu") == "1"
+              assert device.shell("pm", "path", "com.android.chrome").startswith("package:")
+              name = f"dem-export-{uuid.uuid4().hex[:8]}.txt"
+              original = "DEM — Exportación Android\nLínea 2: ñ, á, 🟣\n\nFin.\n".encode()
+              source = f"{device.projects}/principal/{name}"
+              destination = f"/sdcard/Download/{name}"
+              device.shell("mkdir", "-p", device.remote)
+              try:
+                  device.adb("push", binary, f"{device.remote}/dem")
+                  device.adb("push", vocab, f"{device.remote}/dem-idioma.dmv")
+                  device.shell("chmod", "700", f"{device.remote}/dem")
+                  device.cli(":status")
+                  device.shell("sh", "-c", f"printf %s {device.shlex.quote(original.decode())} > {source}")
+                  read_original = subprocess.check_output(["adb", "exec-out", "cat", source], timeout=8)
+                  assert read_original == original
+                  device.shell("test", "!", "-e", destination)
+                  with device.studio() as (_, key, host):
+                      url = f"http://{host}/#key={key}&project=principal"
+                      device.shell("am", "start", "-n", CHROME)
+                      # Complete first run before issuing the Studio deep link.
+                      wait_for("Search or type URL", "Search Google or type a URL", onboarding=True,
+                               seconds=50)
+                      print("Chrome listo para abrir Studio.", flush=True)
+                      launched = subprocess.run(
+                          ["adb", "shell", device.shlex.join(
+                              ["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])],
+                          capture_output=True, timeout=15)
+                      assert launched.returncode == 0, "No se pudo abrir Studio en Chrome"
+                      tap(wait_for("Tarea para DEM", "Escribe una tarea para DEM…", onboarding=True))
+                      device.shell("input", "text", ":exportar")
+                      device.shell("input", "keyevent", "KEYCODE_BACK")
+                      tap(wait_for("Enviar tarea"))
+                      print("Solicitud enviada desde Studio.", flush=True)
+                      tap(wait_for("Revisar archivo"))
+                      save = wait_for("Guardar copia")
+                      device.shell("test", "!", "-e", destination)
+                      tap(save)
+                      print("Guardar copia pulsado en Chrome.", flush=True)
+                      deadline = time.monotonic() + 30
+                      actual = None
+                      while time.monotonic() < deadline:
+                          read = subprocess.run(["adb", "exec-out", "cat", destination],
+                                                capture_output=True, timeout=8)
+                          if read.returncode == 0 and len(read.stdout) >= len(original):
+                              actual = read.stdout
+                              break
+                          time.sleep(0.5)
+                      assert actual is not None, "Chrome no guardó la copia en Descargas."
+                      digest = hashlib.sha256(original).hexdigest()
+                      actual_digest = hashlib.sha256(actual).hexdigest()
+                      assert actual == original, f"Original {digest}; copia {actual_digest}"
+                      version = re.search(r"versionName=(\S+)", device.shell("dumpsys", "package", "com.android.chrome"))
+                      result = {"criterion": 52, "source_revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
+                                "android_api": device.shell("getprop", "ro.build.version.sdk"),
+                                "android_abi": device.shell("getprop", "ro.product.cpu.abi"),
+                                "chrome_version": version.group(1), "download": destination,
+                                "original_sha256": digest, "download_sha256": actual_digest,
+                                "bytes": len(actual), "identical": True}
+                      receipt = json.dumps(result, ensure_ascii=False, indent=2)
+                      Path("studio-avd.json").write_text(receipt + "\n", encoding="utf-8")
+                      print(receipt, flush=True)
+              finally:
+                  device.shell("rm", "-rf", device.remote, HIERARCHY)
           
           
-          if __name__=="__main__":
-              main()
+          if __name__ == "__main__":
+              run(*sys.argv[1:])
           PY
+          python3 -m py_compile tests/browser_download_avd.py
       - name: Arrancar Android y comprobar Studio
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -138,7 +164,7 @@ jobs:
           target: google_apis_playstore
           arch: x86_64
           emulator-boot-timeout: 450
-          script: python3 "$RUNNER_TEMP/dem-chrome-flags.py" && python3 tests/studio_browser_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
+          script: python3 tests/browser_download_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - if: always()
         uses: actions/upload-artifact@v4
         with:
