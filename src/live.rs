@@ -1397,9 +1397,7 @@ fn relative_palette_replacement_uses_values_and_rejects_ambiguity() -> Result<()
         assert!(matches!(op, Op::Palette { primary, secondary }
             if (primary.as_str(), secondary.as_str()) == expected));
         assert!(resolve_palette_replacement(&look, "#FFFFFF", "#8B5CF6", None).is_err());
-        assert!(
-            resolve_palette_replacement(&look, "#F04454", "#8B5CF6", Some("#000000")).is_err()
-        );
+        assert!(resolve_palette_replacement(&look, "#F04454", "#8B5CF6", Some("#000000")).is_err());
         look.colors.insert("accent".into(), "#F04454".into());
         look.colors.insert("secondary".into(), "#F04454".into());
         assert!(resolve_palette_replacement(&look, "#F04454", "#8B5CF6", None).is_err());
