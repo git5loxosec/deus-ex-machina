@@ -370,8 +370,8 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     } else {
         let n = crate::intent::normalize(input);
         let words = n.split_whitespace().collect::<Vec<_>>();
-        let ["busca" | "localiza" | "encuentra" | "consulta" | "lee",
-             "el" | "la" | "un" | "una", "documento" | "pagina", rest @ ..] = words.as_slice()
+        let ["busca" | "localiza" | "encuentra" | "consulta" | "lee", "el" | "la" | "un" | "una", "documento" | "pagina", rest @ ..] =
+            words.as_slice()
         else {
             return Ok(None);
         };
