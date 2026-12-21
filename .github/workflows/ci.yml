@@ -24,6 +24,7 @@ jobs:
           export AR_x86_64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
           cargo build --locked --target x86_64-linux-android
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug target/x86_64-linux-android/debug/deus-ex-machina
           python3 scripts/vectores.py
       - name: Habilitar KVM en el ejecutor desechable
         run: |
@@ -174,6 +175,7 @@ jobs:
           api-level: 34
           target: google_apis_playstore
           arch: x86_64
+          ram-size: 3072M
           emulator-boot-timeout: 450
           script: python3 tests/browser_theme_touch_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - if: always()
