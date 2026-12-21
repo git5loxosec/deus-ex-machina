@@ -939,11 +939,19 @@ impl Presence {
         let mut previous = String::new();
         let mut seen_reads = crate::review::Reads::default();
         let mut read_retries = 0;
+        let mut studied = std::collections::HashSet::new();
 
         let mut changing = (inherited || crate::intent::mutation(id, &scope))
             && !crate::resolution::read_only(&scope);
         r.reasoning_graph = crate::cognition::graph(r, changing);
         crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
+        if let Some(topic) = crate::study::automatic_topic(m, &effective)? {
+            context["aprendizaje"] = tokio::select! {
+                _=stop.notified()=>bail!("Tarea detenida"),
+                result=crate::study::learn(m,&effective,&topic)=>result?,
+            };
+            studied.insert(crate::intent::normalize(&topic));
+        }
         let _ = crate::cognition::rerank(&mut context, &effective).await;
         context["dominio_estimado"] = json!(crate::cognition::domain(&effective));
         if let Some(v) = crate::cognition::procedure(m, &effective) {
@@ -974,6 +982,7 @@ impl Presence {
         let mut retries = 0u8;
         while r.rounds < 8 {
             crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
+            r.context_chars = context.to_string().chars().count();
             let observation = crate::review::observations(r, share);
             crate::cognition::track(r);
             let missing = crate::review::pending(r);
@@ -1037,6 +1046,24 @@ impl Presence {
                 bail!("Defensa local · El modelo solicitó una operación de terminal que queda fuera de la tarea. No se concedió acceso.");
             }
             r.provider = provider;
+            if plan.intent == Some(agent::Purpose::Estudio) {
+                ensure!(studied.len()<3 && r.rounds<8,"Se agotaron las consultas de estudio. Revisa las fuentes pendientes en :biblioteca.");
+                if studied.insert(crate::intent::normalize(&plan.goal)) {
+                    context["aprendizaje"] = tokio::select! {
+                        _=stop.notified()=>bail!("Tarea detenida"),
+                        result=crate::study::learn(m,&effective,&plan.goal)=>result?,
+                    };
+                    correction="Usa la evidencia de contexto.aprendizaje. Si falta, prueba otra vía o identifica qué fuente concreta necesitas.".into();
+                } else {
+                    ensure!(
+                        retries < 2,
+                        "La consulta de estudio ya está resuelta o pendiente de fuente."
+                    );
+                    retries += 1;
+                    correction="Ese tema ya se consultó. Usa lo encontrado y continúa sin repetir la consulta.".into();
+                }
+                continue;
+            }
             // La interpretación puede exigir más evidencia, nunca ampliar el acceso.
             if plan.intent == Some(agent::Purpose::Cambio) && !read_only {
                 changing = true;
@@ -1204,7 +1231,7 @@ impl Presence {
             if changing && plan.actions.is_empty() && !acted {
                 if retries == 0 && r.rounds < 8 {
                     retries += 1;
-                    correction="El cambio solicitado aún no se ejecutó. Devuelve una acción real, inspecciona el archivo si hace falta o formula una pregunta concreta. No afirmes que ya lo cambiaste.".into();
+                    correction="El cambio solicitado sigue pendiente. Si la herramienta preferida no está disponible, usa ui_inspect, list_dir o read_file para comprobar el entorno y prepara una alternativa compatible. Consulta las lecturas verificadas y los fallos previos del contexto. Si una condición explícita impide seguir, pregunta solo por el dato o acceso que falta. No declares cambios sin evidencia.".into();
                     continue;
                 }
                 r.evidence = "Sin cambios".into();
@@ -1314,6 +1341,18 @@ impl Presence {
                     r.reply = output;
                     return Ok(None);
                 }
+                continue;
+            }
+            if let Some(key) = crate::review::failed_patch_key(m, &plan.actions) {
+                let repeated = crate::review::repeated_patch(m, &key)?;
+                let reason = if repeated {
+                    "El mismo patrón ya falló sobre esta versión. Cambia el anclaje o la estrategia."
+                } else {
+                    "El patrón no identifica una coincidencia única. Lee el archivo y elige otro anclaje."
+                };
+                ensure!(retries < 2, "{reason}");
+                retries += 1;
+                correction = reason.into();
                 continue;
             }
             match agent::prepare(m, r, plan) {

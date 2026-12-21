@@ -129,7 +129,7 @@ pub(crate) fn project_ref(n: &str) -> bool {
         || (!studio_surface(n) && has(n, "esta pagina|la pagina"))
 }
 fn asks_change(n: &str) -> bool {
-    has(n,"remueve|remuevas|remover|retires|retirar|elimines|quites|saques|desactives|agregues|apliques|coloques|ponerme|agregarme|anadirme|colocarme|pon|ponme|ponle|poner|ponlo|pongas|anadas|cambies|quiero|necesito|haz|hazme|hazlo|muestra|mostrar|agrega|agregame|agregar|anade|anademe|anadir|crea|crear|construye|edita|editar|cambia|cambialo|cambiala|cambiame|cambiale|cambiar|modifica|modificar|transforma|incluye|aplica|aplicar|agregale|implementa|inserta|personaliza|rediseña|redisena|mejora|activa|activar|usa|establece|configura|quita|quitame|quitale|quitar|retira|elimina|eliminar|borra|oculta|esconde|desactiva|deten|reemplaza|sustituye|renombra|vuelve|devuelve|recupera|redondea|aumenta|reduce|coloca|colocale|colocame|colocar|set|remove|change|add|hide|show|make|enable|disable|switch|apply")
+    has(n,"remueve|remuevas|remover|retires|retirar|elimines|quites|saques|desactives|agregues|apliques|coloques|ponerme|agregarme|anadirme|colocarme|pon|ponme|ponle|poner|ponlo|pongas|anadas|cambies|quiero|necesito|haz|hazme|hazlo|muestra|mostrar|agrega|agregame|agregar|anade|anademe|anadir|crea|crear|construye|edita|editar|cambia|cambialo|cambiala|cambiame|cambiale|cambiar|modifica|modificar|transforma|transformar|convierte|convertir|convierteme|incluye|aplica|aplicar|agregale|implementa|inserta|personaliza|rediseña|redisena|mejora|activa|activar|usa|establece|configura|quita|quitame|quitale|quitar|retira|elimina|eliminar|borra|oculta|esconde|desactiva|deten|reemplaza|sustituye|renombra|vuelve|devuelve|recupera|redondea|aumenta|reduce|coloca|colocale|colocame|colocar|set|remove|change|add|hide|show|make|enable|disable|switch|apply")
 }
 pub(crate) fn language(q: &str) -> String {
     let mut out = String::new();
@@ -334,6 +334,15 @@ pub(crate) fn base(id: &str, q: &str) -> Intent {
             if let Some(action) = crate::commands::natural(plain, &n) {
                 return action;
             }
+        }
+        if (self_ref(&n) || id == STUDIO)
+            && !project_ref(&n)
+            && has(&n, "3d|tridimensional|webgl|blender")
+            && has(&n, "interfaz|ui|studio")
+            && mutation(id, plain)
+            && allows_studio(id, plain)
+        {
+            return Intent::Studio;
         }
         if crate::component::feature(&n)
             && !project_ref(&n)
@@ -1114,4 +1123,21 @@ pub fn follow(
         }]));
     }
     Ok(intent)
+}
+
+#[cfg(test)]
+mod studio_3d_tests {
+    use super::*;
+
+    #[test]
+    fn routes_3d_conversion_to_studio_without_authorizing_a_consultation() {
+        let request = "Puedes convertir tu interfaz en 3D con Blender online";
+        assert!(mutation(DEFAULT, request));
+        assert!(matches!(base(DEFAULT, request), Intent::Studio));
+        assert!(!mutation(
+            DEFAULT,
+            "Solo explica cómo convertir tu interfaz en 3D"
+        ));
+        assert!(!allows_studio(DEFAULT, "Convierte mi página en 3D"));
+    }
 }

@@ -460,7 +460,7 @@ impl Memory {
     pub fn clear(&self) -> Result<()> {
         crate::oauth::clear(self)?;
         self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols;
-        DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
+        DROP TABLE IF EXISTS failed_patches; DROP TABLE IF EXISTS study_extracts; DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
         DROP TABLE IF EXISTS study_paths; DROP TABLE IF EXISTS study_shelves;
         DROP TABLE IF EXISTS study_fts; DROP TABLE IF EXISTS study_parts;
         DROP TABLE IF EXISTS study_docs; DROP TABLE IF EXISTS workspace_fts; DROP TABLE IF EXISTS workspace_index_meta; DROP TABLE IF EXISTS workspace_history; DROP TABLE IF EXISTS workspace_links; DROP TABLE IF EXISTS workspace_blocks; DROP TABLE IF EXISTS workspace_parents; DROP TABLE IF EXISTS workspace_focus; DROP TABLE IF EXISTS workspace_pages; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;

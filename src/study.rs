@@ -29,6 +29,9 @@ pub fn open(m: &Memory) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS study_questions(q TEXT PRIMARY KEY,checked INTEGER NOT NULL,pending INTEGER NOT NULL,reason TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS study_used(q TEXT NOT NULL,doc INTEGER NOT NULL,PRIMARY KEY(q,doc));
     CREATE INDEX IF NOT EXISTS study_used_docs ON study_used(doc);
+    CREATE TABLE IF NOT EXISTS study_extracts(q TEXT PRIMARY KEY,digest TEXT NOT NULL,body TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS expire_extract AFTER DELETE ON study_used BEGIN
+        DELETE FROM study_extracts WHERE q=old.q AND NOT EXISTS(SELECT 1 FROM study_docs WHERE id=old.doc); END;
     CREATE TABLE IF NOT EXISTS study_notes(q TEXT PRIMARY KEY,digest TEXT NOT NULL,answer TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS part_in AFTER INSERT ON study_parts BEGIN
         INSERT INTO study_fts(rowid,body) VALUES(new.id,new.body); END;
@@ -144,7 +147,7 @@ fn online(db: &Connection) -> Result<bool> {
     )?)
 }
 pub fn set_context(m: &Memory, enabled: bool) -> Result<()> {
-    m.db()?.execute(
+    open(m)?.execute(
         "INSERT OR REPLACE INTO prefs(key,value) VALUES('study_context',?)",
         [if enabled { "yes" } else { "no" }],
     )?;
@@ -572,6 +575,10 @@ fn evaluate(db: &Connection, q: &str, failed: bool) -> Result<(Vec<Source>, Stri
         "DELETE FROM study_notes WHERE q=? AND digest<>?",
         params![q, digest(&sources)],
     )?;
+    tx.execute(
+        "DELETE FROM study_extracts WHERE q=? AND (digest<>? OR ?)",
+        params![q, digest(&sources), gap],
+    )?;
     tx.execute("DELETE FROM study_used WHERE q=?", [q])?;
     for source in &sources {
         tx.execute(
@@ -829,6 +836,136 @@ pub async fn refresh(m: &Memory) -> Result<String> {
         notes.push("Sin preguntas pendientes ni capítulos por actualizar.".into())
     }
     Ok(notes.join("\n"))
+}
+
+// Project-local evidence. The task already holds the writer lock, so never
+// call ask() here or hold a SQLite connection across a network request.
+pub(crate) fn automatic_topic(m: &Memory, task: &str) -> Result<Option<String>> {
+    let db = m.db()?;
+    if !connected(&db)? || sensitive(task) || offline_topic(task).is_some() {
+        return Ok(None);
+    }
+    let chapters = rust::chapters(task);
+    if let Some(chapter) = chapters.first() {
+        if let Some(alias) = chapter.aliases.split_whitespace().next() {
+            return Ok(Some(format!("rust {alias}")));
+        }
+    }
+    let mut terms = Vec::new();
+    let mut lookup =
+        db.prepare("SELECT EXISTS(SELECT 1 FROM study_fts WHERE study_fts MATCH ?)")?;
+    for word in crate::meaning::terms(task) {
+        if word.len() < 3
+            || matches!(
+                word.as_str(),
+                "explica"
+                    | "crea"
+                    | "archivo"
+                    | "proyecto"
+                    | "como"
+                    | "codigo"
+                    | "quiero"
+                    | "usar"
+                    | "puedes"
+                    | "necesito"
+                    | "estudia"
+                    | "aplica"
+                    | "implementa"
+                    | "documentacion"
+                    | "libro"
+            )
+        {
+            continue;
+        }
+        if lookup.query_row([format!("\"{word}\"")], |r| r.get::<_, bool>(0))? {
+            terms.push(word);
+            if terms.len() == 3 {
+                break;
+            }
+        }
+    }
+    let topic = terms.join(" ");
+    Ok((!groups(&topic).is_empty()).then_some(topic))
+}
+
+pub(crate) async fn learn(m: &Memory, task: &str, topic: &str) -> Result<Value> {
+    let q = normalize(topic);
+    let q = q.trim();
+    if q.is_empty()
+        || q.len() > 160
+        || sensitive(task)
+        || sensitive(topic)
+        || groups(q).is_empty()
+        || !groups(q).iter().any(|group| {
+            group
+                .iter()
+                .any(|w| normalize(task).split_whitespace().any(|v| v == w))
+        })
+    {
+        return Ok(json!({"estado":"Se necesita un tema breve relacionado con el objetivo"}));
+    }
+    let allow_web = {
+        let db = m.db()?;
+        if !connected(&db)? {
+            return Ok(
+                json!({"estado":"Biblioteca privada. Para compartir lecturas en este proyecto usa :biblioteca contexto si"}),
+            );
+        }
+        online(&db)? && offline_topic(task).is_none()
+    };
+    let chapters = rust::chapters(q);
+    let mut stale = false;
+    if allow_web && !chapters.is_empty() {
+        let client = rust::client()?;
+        for chapter in chapters.into_iter().take(2) {
+            stale |= rust::update(&client, m, chapter, false).await.is_err();
+        }
+    }
+    let db = open(m)?;
+    if !connected(&db)? {
+        return Ok(Value::Null);
+    }
+    let (sources, reason, pending) = evaluate(&db, q, stale)?;
+    if pending
+        || sources
+            .iter()
+            .any(|s| sensitive(&s.text) || sensitive(&s.title))
+    {
+        return Ok(json!({"tema":q,"estado":reason,"pendiente":true}));
+    }
+    let key = digest(&sources);
+    let saved: Option<String> = db
+        .query_row(
+            "SELECT answer FROM study_notes WHERE q=? AND digest=?",
+            params![q, key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let excerpt = sources
+        .iter()
+        .take(2)
+        .enumerate()
+        .map(|(i, s)| s.cite(i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Store extracts separately from model syntheses so :explicar can still
+    // generate and verify its own answer for the same topic.
+    let prior: Option<String> = db
+        .query_row(
+            "SELECT body FROM study_extracts WHERE q=? AND digest=?",
+            params![q, key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if prior.is_none() {
+        db.execute(
+            "INSERT OR REPLACE INTO study_extracts VALUES(?,?,?)",
+            params![q, key, excerpt],
+        )?;
+    }
+    Ok(
+        json!({"tema":q,"estado":reason,"reutilizada":prior.is_some(),"pasajes":prior.unwrap_or(excerpt),"sintesis":saved.map(|s|clip(&s,900))}),
+    )
 }
 
 #[cfg(test)]

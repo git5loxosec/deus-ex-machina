@@ -17,12 +17,27 @@ jobs:
           cargo test --locked
           cargo build --locked
           python3 tests/cognition.py
+          python3 tests/learning.py
           python3 tests/contracts.py
           python3 tests/evolution.py
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium firefox webkit
           python3 tests/components.py
           python3 tests/vision_local.py
+  aprendizaje:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo build --locked
+      - name: Lectura con Gemini en un proyecto temporal
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: |
+          test -n "$GEMINI_API_KEY"
+          python3 tests/learning.py --gemini
   arm64:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

@@ -36,7 +36,7 @@ fn plan_schema() -> Value {
     json!({
         "type":"object",
         "properties":{
-            "intent":{"type":"string","enum":["consulta","cambio","aclaracion","propuesta"]},
+            "intent":{"type":"string","enum":["consulta","cambio","aclaracion","propuesta","estudio"]},
             "goal":{"type":"string"},
             "answer":{"type":"string"},
             "actions":{"type":"array","maxItems":6,"items":{
