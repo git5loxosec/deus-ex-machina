@@ -130,6 +130,7 @@ Usa los identificadores de pantalla para editar componentes nuevos, incluidos lo
 Una acción exclusiva {"tool":"ui_inspect","target":"send"} consulta la sesión visible. Sin target devuelve el mapa.
 Una acción exclusiva {"tool":"ui_apply","changes":[...]} cambia Studio en vivo. Hasta 12 operaciones, sin pedir al usuario que escriba código. Ejemplos de operaciones:
 {"op":"theme","accent":"#2DD4BF","background":"#101320","surface":"#151A23","text":"#F7F9FF","scale":110,"motion":false} (todo opcional, escala 85..130).
+Para sustituir solo uno de los dos acentos usa exclusivamente {"op":"replace_palette_color","from":"#2DD4BF","to":"#39DAAE"} dentro de ui_apply. Lee from de apariencia.colors en studio_en_vivo; no deduzcas su posición por el orden de la petición. Si el otro acento se especifica, incluye preserve con su valor actual. Si el origen no existe o coincide con ambos acentos, pide aclaración. Reserva palette para cambiar ambos acentos por petición explícita. Mantén las otras superficies intactas.
 {"op":"style","target":"send","css":{"background-color":"#39DAAE","border-radius":"14px","color":"#161616"}} admite colores hex de 6 dígitos, font-size 11..42px, font-weight 400..900, border-radius 0..50px, border-color, padding 0..24px, gap 0..24px, text-align, font-family, letter-spacing. Cadena vacía retira una propiedad.
 {"op":"text","target":"title","value":"¿Qué hacemos?"} solo title, kicker, prompt.
 {"op":"order","pages":["code","presence","memory","preview","terminal"]} incluye cada vista una vez.
@@ -213,6 +214,11 @@ pub enum Op {
     Palette {
         primary: String,
         secondary: String,
+    },
+    ReplacePaletteColor {
+        from: String,
+        to: String,
+        preserve: Option<String>,
     },
     Theme {
         accent: Option<String>,
@@ -343,6 +349,48 @@ pub(crate) fn valid_css(name: &str, value: &str) -> bool {
 fn label(v: &str, max: usize) -> bool {
     v.chars().count() <= max && !v.chars().any(char::is_control) && !sensitive(v)
 }
+pub(crate) fn resolve_palette_replacement(
+    look: &Look,
+    from: &str,
+    to: &str,
+    preserve: Option<&str>,
+) -> Result<Op> {
+    ensure!(color(from) && color(to), "Usa colores #RRGGBB");
+    ensure!(
+        !look.spectrum,
+        "Desactiva el tema arcoíris antes de cambiar un acento."
+    );
+    let a = look
+        .colors
+        .get("accent")
+        .context("Falta el acento principal.")?;
+    let b = look
+        .colors
+        .get("secondary")
+        .context("Falta el acento secundario.")?;
+    let primary = a.eq_ignore_ascii_case(from);
+    ensure!(
+        primary != b.eq_ignore_ascii_case(from),
+        "El origen debe identificar un solo acento."
+    );
+    let other = if primary { b } else { a };
+    ensure!(
+        preserve.is_none_or(|expected| other.eq_ignore_ascii_case(expected)),
+        "El otro acento especificado no coincide con la paleta."
+    );
+    Ok(if primary {
+        Op::Palette {
+            primary: to.into(),
+            secondary: b.clone(),
+        }
+    } else {
+        Op::Palette {
+            primary: a.clone(),
+            secondary: to.into(),
+        }
+    })
+}
+
 fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
     ensure!(
         (1..=12).contains(&changes.len()),
@@ -447,6 +495,9 @@ fn update(rec: &mut Record, changes: &[Op], dir: &Path) -> Result<()> {
                 rec.look
                     .colors
                     .insert("secondary".into(), secondary.to_uppercase());
+            }
+            Op::ReplacePaletteColor { .. } => {
+                bail!("La sustitución de paleta requiere una revisión de Studio.")
             }
             Op::Theme {
                 accent,
@@ -1158,6 +1209,23 @@ impl Live {
         base: Option<u64>,
         changes: &[Op],
     ) -> Result<String> {
+        let replacement;
+        let changes: &[Op] = if let [Op::ReplacePaletteColor { from, to, preserve }] = changes {
+            let rec = self.load()?;
+            ensure!(
+                base == Some(rec.revision),
+                "La paleta cambió. Revisa la interfaz antes de sustituir el color."
+            );
+            replacement = [resolve_palette_replacement(
+                &rec.look,
+                from,
+                to,
+                preserve.as_deref(),
+            )?];
+            &replacement
+        } else {
+            changes
+        };
         let mut rx = self.ack.subscribe();
         let (event, rev) = self.change(project, client, base, changes)?;
         let palette = changes.iter().rev().find_map(|c| match c {
@@ -1313,4 +1381,28 @@ fn captions_only_replace_legacy_number_labels() {
     assert!(obsolete_caption("Presencia activa · v1.0.5"));
     assert!(!obsolete_caption("Presencia activa · Aurora"));
     assert!(!obsolete_caption("Mi espacio · v1.0"));
+}
+
+#[cfg(test)]
+#[test]
+fn relative_palette_replacement_uses_values_and_rejects_ambiguity() -> Result<()> {
+    for (a, b, expected) in [
+        ("#F04454", "#438CFF", ("#8B5CF6", "#438CFF")),
+        ("#438CFF", "#F04454", ("#438CFF", "#8B5CF6")),
+    ] {
+        let mut look = Look::default();
+        look.colors.insert("accent".into(), a.into());
+        look.colors.insert("secondary".into(), b.into());
+        let op = resolve_palette_replacement(&look, "#f04454", "#8B5CF6", Some("#438CFF"))?;
+        assert!(matches!(op, Op::Palette { primary, secondary }
+            if (primary.as_str(), secondary.as_str()) == expected));
+        assert!(resolve_palette_replacement(&look, "#FFFFFF", "#8B5CF6", None).is_err());
+        assert!(
+            resolve_palette_replacement(&look, "#F04454", "#8B5CF6", Some("#000000")).is_err()
+        );
+        look.colors.insert("accent".into(), "#F04454".into());
+        look.colors.insert("secondary".into(), "#F04454".into());
+        assert!(resolve_palette_replacement(&look, "#F04454", "#8B5CF6", None).is_err());
+    }
+    Ok(())
 }
