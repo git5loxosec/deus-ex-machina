@@ -349,6 +349,37 @@ pub(crate) fn paint(id: &str, q: &str) -> Option<Intent> {
     if values.is_empty() {
         return Some(Intent::Local(Local::Ask(need)));
     }
+    if need == Need::Palette && values.len() > 1 {
+        let n = language(q);
+        let atom = |s: &str| {
+            if s.split_whitespace().count() == 1
+                || matches!(s, "azul marino" | "azul cielo" | "verde menta")
+            {
+                shade(s)
+            } else {
+                None
+            }
+        };
+        let mut words = n.split_whitespace();
+        let list = words.find(|word| atom(word).is_some());
+        // Two mentioned colors are not necessarily two assigned colors.
+        // Execute directly only when the rest is one coordinated color list.
+        let explicit = list.is_some_and(|first| {
+            let tail = std::iter::once(first)
+                .chain(words)
+                .collect::<Vec<_>>()
+                .join(" ");
+            [" y ", " e ", " and "]
+                .into_iter()
+                .find_map(|sep| tail.split_once(sep))
+                .is_some_and(|(left, right)| {
+                    atom(left).as_ref() == values.first() && atom(right).as_ref() == values.get(1)
+                })
+        });
+        if !explicit || values.len() != 2 {
+            return Some(Intent::Studio);
+        }
+    }
     fill(&need, &values).or(Some(Intent::Studio))
 }
 
@@ -752,6 +783,17 @@ pub async fn handle(
 #[cfg(test)]
 mod palette_replacement_tests {
     use super::*;
+
+    #[test]
+    fn mentioned_colors_do_not_become_a_positional_palette() {
+        let relative =
+            "En tu interfaz cambia el acento que ya ves en rojo: déjalo violeta y respeta lo demás.";
+        assert!(matches!(paint(DEFAULT, relative), Some(Intent::Studio)));
+        assert!(matches!(
+            paint(DEFAULT, "Cambia los colores de la interfaz a azul y rojo"),
+            Some(Intent::Direct(_))
+        ));
+    }
 
     #[test]
     fn named_replacement_keeps_color_roles_and_scope() {
