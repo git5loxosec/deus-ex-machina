@@ -218,6 +218,21 @@ assert(events.length===before+1,'El control no emitió una acción');"""
                 assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")==saved_accent
                 assert q('#universe').get_attribute('data-wallpaper')==saved_wallpaper
                 assert q('.run').last.get_attribute('data-task')==run_id
+            before_calls=len(calls)
+            apply('Mueve el botón «Tema» a Ajustes')
+            q('#settings').click()
+            placed=q('#settings-modules [data-dem-module="tema-claro-oscuro"] button')
+            expect(placed).to_be_visible()
+            state=placed.get_attribute('aria-pressed')
+            for step in range(2):
+                placed.click()
+                state='false' if state=='true' else 'true'
+                expect(placed).to_have_attribute('aria-pressed',state)
+                shot('ajustes-'+state)
+            page.keyboard.press('Escape')
+            apply('Mueve el botón «Tema» antes de Enviar')
+            expect(button).to_be_visible()
+            assert len(calls)==before_calls
             print('OK',engine,'tema generado: dos eventos, colores visibles y controles intactos',flush=True)
             assert not errors,errors
         except Exception:

@@ -1143,6 +1143,12 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
         return ok(json!({"kind":"snippet","target":projects::STUDIO}));
     }
     let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
+    if direct.destination(id) == projects::STUDIO
+        && w.app.router.read().unwrap().names().is_empty()
+        && crate::component::offline_theme(q, &w.app.store.dir(projects::STUDIO)?).is_some()
+    {
+        return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+    }
     ok(json!({"kind":direct.kind(),"target":direct.destination(id)}))
 }
 fn ensure_size(s: &str) -> Result<()> {

@@ -20,6 +20,7 @@ struct Model {
     family: &'static str,
     cfg: ProviderConfig,
     schema_disabled: Arc<AtomicBool>,
+    cooldown: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
 }
 #[derive(Clone)]
 pub struct Router {
@@ -91,6 +92,9 @@ impl Model {
             "Gemini"=>gemini(structured),
             "Ollama"=>client.post(format!("{url}/api/generate"))
               .json(&json!({"model":c.model,"system":system,"prompt":input,"format":"json","stream":false})),
+            "llama.cpp"=>client.post(format!("{url}/chat/completions"))
+                .json(&json!({"model":c.model,"stream":false,"response_format":{"type":"json_object"},
+                "messages":[{"role":"system","content":system},{"role":"user","content":input}]})),
             name=>{
                 let mut request=client.post(format!("{url}/chat/completions")).bearer_auth(&c.api_key);
                 if name=="MiMo"{request=request.header("api-key",&c.api_key);}
@@ -104,7 +108,21 @@ impl Model {
                 anyhow!("No hubo conexión con {}. Puedes usar :tareas, :files o :bateria y retomar después.", self.family)
             }
         };
-        let mut res = req.send().await.map_err(offline)?;
+        // Retry inference only. No execution or authorization is replayed here.
+        if self
+            .cooldown
+            .lock()
+            .unwrap()
+            .is_some_and(|t| t > std::time::Instant::now())
+        {
+            bail!("{} · HTTP 503 · Proveedor en pausa temporal", self.family);
+        }
+        let mut res = req
+            .try_clone()
+            .context("Solicitud no reproducible")?
+            .send()
+            .await
+            .map_err(offline)?;
         if structured && res.status().as_u16() == 400 {
             // Algunos modelos antiguos solo entienden JSON sin esquema.
             let unsupported = res.chunk().await.ok().flatten().is_some_and(|chunk| {
@@ -116,6 +134,39 @@ impl Model {
                 self.schema_disabled.store(true, Ordering::Relaxed);
                 res = gemini(false).send().await.map_err(offline)?;
             }
+        }
+        for attempt in 0..=2 {
+            let code = res.status().as_u16();
+            if !matches!(code, 429 | 502 | 503 | 504) {
+                break;
+            }
+            let retry = res.headers().get("retry-after").map(|v| {
+                v.to_str()
+                    .ok()
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .unwrap_or(60)
+            });
+            if attempt == 2 || retry.is_some_and(|n| n > 3) || (code == 429 && retry.is_none()) {
+                *self.cooldown.lock().unwrap() = Some(
+                    std::time::Instant::now()
+                        + Duration::from_secs(retry.unwrap_or(15).clamp(1, 3600)),
+                );
+                break;
+            }
+            let jitter = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .subsec_nanos() as u64
+                % 150;
+            let delay = (250u64 << attempt).max(retry.unwrap_or(0) * 1000) + jitter;
+            drop(res);
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            let next = if structured && self.schema_disabled.load(Ordering::Relaxed) {
+                gemini(false)
+            } else {
+                req.try_clone().context("Solicitud no reproducible")?
+            };
+            res = next.send().await.map_err(offline)?;
         }
         ensure!(
             res.status().is_success(),
@@ -191,10 +242,27 @@ impl Router {
                 if cfg.model.trim().is_empty() {
                     cfg.model = d.model;
                 }
+                let family =
+                    if family == "Ollama" && cfg.endpoint.trim_end_matches('/').ends_with("/v1") {
+                        let parsed = reqwest::Url::parse(&cfg.endpoint)?;
+                        ensure!(
+                            matches!(parsed.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
+                                && parsed.path().trim_end_matches('/') == "/v1"
+                                && parsed.query().is_none()
+                                && parsed.fragment().is_none()
+                                && parsed.username().is_empty()
+                                && parsed.password().is_none(),
+                            "llama.cpp requiere un servidor local /v1"
+                        );
+                        "llama.cpp"
+                    } else {
+                        family
+                    };
                 models.push(Model {
                     family,
                     cfg,
                     schema_disabled: Arc::default(),
+                    cooldown: Arc::default(),
                 });
             }
         }
@@ -273,7 +341,24 @@ impl Router {
             return Ok((judge.label(), valid.remove(0).1));
         }
         let mut errors = Vec::new();
-        for m in &self.models {
+        let mut ordered = self.models.iter().collect::<Vec<_>>();
+        // Respect explicit single/ensemble selection and the default provider order.
+        if mode != "single" && std::env::var("DEM_ADAPTIVE").as_deref() == Ok("1") {
+            let request = serde_json::from_str::<Value>(input).unwrap_or_default();
+            let complex = request["grafo"]["estrategia"] == "descompuesta";
+            let short = request["grafo"]["estrategia"] == "directa";
+            ordered.sort_by_key(|m| {
+                let local = matches!(m.family, "llama.cpp" | "Ollama");
+                let reasoner = m.cfg.model.to_ascii_lowercase().contains("reason");
+                let paused = m
+                    .cooldown
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|t| t > std::time::Instant::now());
+                (paused, !(short && local || complex && reasoner))
+            });
+        }
+        for m in ordered {
             match m.plan(&self.client, system, input).await {
                 Ok(p) => return Ok((m.label(), p)),
                 Err(e) => {

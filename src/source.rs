@@ -6,6 +6,7 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/cognition.rs",
     "src/pre_concepts.sha256",
     "src/conceptos.txt",
     "src/pre_meaning.sha256",

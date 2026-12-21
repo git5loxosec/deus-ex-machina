@@ -431,9 +431,6 @@ pub fn relocation(store: &projects::Store, query: &str) -> Result<Option<String>
     let Some((target, placement)) = place(&n) else {
         return Ok(None);
     };
-    if target != "#settings-modules" {
-        return Ok(None);
-    }
     let active = store.assets(None)?;
     let explicit = quoted(query).map(|label| normalize(&label));
     let theme = has(&n, "tema|modo|apariencia") && has(&n, "claro|oscuro|tema");
@@ -657,4 +654,63 @@ assert(!panel.open && events.some(x => x.type==='navigate'), 'No funciona la acc
         spec.css = format!(":host > button {{ color: {color}; }}");
     }
     Some(format!(":modulo {}", serde_json::to_string(&spec).ok()?))
+}
+
+// Narrow offline fallback, using the same declarative contract and laboratory.
+pub(crate) fn offline_theme(query: &str, dir: &Path) -> Option<Plan> {
+    let n = language(query);
+    if !requests_theme_toggle(query)
+        || !has(&n, "crea|agrega|anade|crear|agregar|anadir")
+        || has(
+            &n,
+            "no|sin|excepto|tambien|ademas|ejecuta|elimina|borra|reemplaza",
+        )
+        || query.contains(['#', ';', '\n'])
+        || query.chars().count() > 190
+        || dir.join("modules/tema-claro-oscuro.js").try_exists().ok()?
+    {
+        return None;
+    }
+    let (target, placement) = place(&n)?;
+    let label = quoted(query).unwrap_or_else(|| "Tema".into());
+    let colors = |bg: &str, surface: &str, text: &str| ThemeColors {
+        background: bg.into(),
+        surface: surface.into(),
+        text: text.into(),
+    };
+    let spec = Spec {
+        name: "tema-claro-oscuro".into(),
+        target: target.into(),
+        placement: placement.into(),
+        theme_toggle: Some(ThemeToggle {
+            label,
+            light: colors("#F7F5EF", "#FFFFFF", "#172133"),
+            dark: colors("#101722", "#172133", "#F5F0E4"),
+        }),
+        ..Spec::default()
+    };
+    Some(Plan{intent:Some(crate::agent::Purpose::Cambio),goal:"Crear interruptor de tema".into(),
+        answer:"Propuesta local de tema claro y oscuro. Comprueba su ubicación y los dos estados en el laboratorio.".into(),
+        actions:vec![Action::StudioModule(Box::new(spec))],more:false})
+}
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+    #[test]
+    fn offline_is_typed_and_scoped() {
+        let q="Crea un botón en tu interfaz dentro de Ajustes para alternar entre tema claro y oscuro";
+        let dir = std::env::temp_dir().join(projects::random_id(10).unwrap());
+        let mut p = offline_theme(q, &dir).unwrap();
+        prepare_theme(&mut p, true, 2).unwrap();
+        let Action::StudioModule(s) = &p.actions[0] else {
+            panic!()
+        };
+        assert_eq!(s.target, "#settings-modules");
+        assert_eq!(s.checks.len(), 2);
+        assert!(offline_theme(&format!("No {q}"), &dir).is_none());
+        std::fs::create_dir_all(dir.join("modules")).unwrap();
+        std::fs::write(dir.join("modules/tema-claro-oscuro.js"), "custom").unwrap();
+        assert!(offline_theme(q, &dir).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -217,6 +217,11 @@ fn inspect(a: &Action, dir: &Path) -> Result<(&'static str, String, String)> {
                 .take(n)
                 .collect::<Vec<_>>()
                 .join("\n");
+            let t = if let Some(symbols) = crate::cognition::symbols(path, &s) {
+                format!("AST Rust · {symbols}\n{t}")
+            } else {
+                t
+            };
             Ok(("read_file", path.clone(), t))
         }
         Action::Search { text } => Ok(("search", text.clone(), file_matches(dir, text)?)),

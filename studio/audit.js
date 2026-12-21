@@ -19,6 +19,17 @@
       if(rule.placement==='before'||rule.placement==='after'){
         check(root.parentNode===anchor.parentNode&&!!(root.compareDocumentPosition(anchor)&(rule.placement==='before'?4:2)),'Posición incorrecta');
       }
+      function reachable(button) {
+        if (!button) return;
+        const r=button.getBoundingClientRect();
+        const x=r.left+r.width/2, y=r.top+r.height/2;
+        check(r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1,
+          'El botón no cabe en pantalla');
+        check(button.contains(document.elementFromPoint(x,y)),
+          'El centro del botón está tapado o fuera de pantalla');
+        check(!button.disabled && !!(button.textContent.trim() || button.getAttribute('aria-label') || button.getAttribute('aria-labelledby') || button.title),
+          'El botón debe tener un nombre accesible y estar habilitado');
+      }
       if (rule.target === '#settings-modules') {
         document.getElementById('settings').click();
         try {
@@ -32,6 +43,8 @@
             check(['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(key=>style[key]===reference[key]),
               'El control debe conservar la tipografía, alineación y dimensiones de Ajustes');
           }
+          root.scrollIntoView({block:'nearest',behavior:'instant'});
+          reachable(root.querySelector('button'));
           const bounds=root.getBoundingClientRect();
           check(document.getElementById('sheet').open && bounds.width>0 && bounds.height>0,
             'El módulo debe estar visible dentro de Ajustes');
@@ -41,6 +54,7 @@
         }
       }
       const button=root.querySelector('button');
+      if(rule.target!=='#settings-modules' && button?.getClientRects().length)reachable(button);
       if(rule.label)check(button?.textContent.includes(rule.label),'Falta la etiqueta solicitada');
       const last=(type,value)=>events.at(-1)?.type===type&&events.at(-1)?.value===value;
       if(rule.kind==='counter'){

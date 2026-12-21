@@ -35,7 +35,7 @@ struct Sample {
     tasks: BTreeMap<String, Observation>,
 }
 
-fn quality(r: &Run) -> u8 {
+pub(crate) fn quality(r: &Run) -> u8 {
     if r.status != "done" {
         return 0;
     }

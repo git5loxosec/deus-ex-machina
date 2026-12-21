@@ -4,6 +4,7 @@ mod android;
 mod api_manager;
 mod archive;
 mod catalog;
+mod cognition;
 mod commands;
 mod component;
 mod config;

@@ -1,0 +1,49 @@
+name: DEM · cognición y ARM64
+on:
+  push:
+    branches: [prueba/cognicion-nueve-ce5494d]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          cargo fmt --all --check
+          cargo test --locked
+          cargo build --locked
+          python3 tests/cognition.py
+          python3 tests/contracts.py
+          python3 tests/evolution.py
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium firefox webkit
+          python3 tests/components.py
+          python3 tests/vision_local.py
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+          fi
+          export CC_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --release --target aarch64-linux-android
+          file target/aarch64-linux-android/release/deus-ex-machina
+          sha256sum target/aarch64-linux-android/release/deus-ex-machina
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEM-ARM64-cognicion
+          path: target/aarch64-linux-android/release/deus-ex-machina

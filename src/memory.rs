@@ -107,6 +107,8 @@ pub struct Step {
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Run {
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub reasoning_graph: serde_json::Value,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub revisions: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
@@ -360,6 +362,7 @@ impl Memory {
         Ok(f)
     }
     pub fn save(&self, r: &mut Run, todo: Option<&str>) -> Result<()> {
+        crate::cognition::track(r);
         r.updated = now();
         let mut conn = self.db()?;
         let t = conn.transaction()?;
