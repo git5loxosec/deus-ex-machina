@@ -139,10 +139,10 @@ window.Lab=(()=>{
       }else button.disabled=false;
     }catch(e){node.textContent=e.message}
   }
-  function offer(panel,r,decide){
-    if(!['dem-studio','dem-core'].includes(id)||r.lab||(!r.rounds&&r.provider!=='Editor local')||demo||window.demSafe)return;
-    if(id==='dem-core'&&info.local_approval)return;
-    const core=id==='dem-core',steps=r.steps.slice(r.pending_at);
+  function offer(panel,r,decide,project=id){
+    if(!['dem-studio','dem-core'].includes(project)||r.lab||(!r.rounds&&r.provider!=='Editor local')||demo||window.demSafe)return;
+    if(project==='dem-core'&&info.local_approval)return;
+    const core=project==='dem-core',steps=r.steps.slice(r.pending_at);
     if(!steps.length||!steps.every(s=>(['patch_file','write_file'].includes(s.tool)||(!core&&s.tool==='remove_file'&&s.label.startsWith('modules/')))&&(core?/^(src\/.*\.rs|studio\/.*\.(js|css|html))$/.test(s.label):supported(s.label))))return;
     const box=el('div',undefined,'labOffer');
     const label=el('label'),share=el('input');share.id='labRepair';share.type='checkbox';

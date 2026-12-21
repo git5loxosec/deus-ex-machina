@@ -270,10 +270,24 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 
 // Reconocer el paquete completo antes de servir un recurso. Si solo se añadieron
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
+fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
+    match path {
+        "studio.js" if original_studio(source) || previous_settings_studio(source)
+            || projects::hash(source) == "dd5f309f5c92a2da55969c2cde16328529b29137214aeac74b916604e371ebb6" =>
+            Some(include_str!("../studio/studio.js")),
+        "lab.js" if projects::hash(source) == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c" =>
+            Some(include_str!("../studio/lab.js")),
+        _ => None,
+    }
+}
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
-    // Actualiza solo el recurso distribuido intacto. Conserva los módulos y el CSS propio.
-    if let Some(js) = data.get_mut("studio.js").filter(|s| original_studio(s) || previous_settings_studio(s)) {
-        *js = include_str!("../studio/studio.js").into();
+    // Actualiza solo recursos distribuidos intactos. Conserva el código personalizado.
+    for path in ["studio.js", "lab.js"] {
+        if let Some(text) = data.get_mut(path) {
+            if let Some(new) = refreshed_studio_asset(path, text) {
+                *text = new.into();
+            }
+        }
     }
     let plus = data.contains_key("progress.js")
         && data.get("agenda.js").is_some_and(|s| previous_agenda(s));
@@ -498,18 +512,16 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     let Ok(_guard) = guard.writable() else {
         return Ok(());
     };
-    if studio && (voice || projects::read_text(dir, "studio.js").is_ok_and(|s| previous_settings_studio(&s))) {
-        // Solo cambió studio.js. No restablecer el resto de archivos personalizados.
-        let old = projects::read_text(dir, "studio.js")?;
-        if original_studio(&old) || previous_settings_studio(&old) {
-            let edit = (
-                "studio.js".to_string(),
-                Some(include_str!("../studio/studio.js").to_string()),
-                projects::hash(&old),
-            );
-            projects::apply(dir, &[edit])?;
+    if studio {
+        let edits = ["studio.js", "lab.js"].into_iter().filter_map(|path| {
+            let old = projects::read_text(dir, path).ok()?;
+            let new = refreshed_studio_asset(path, &old)?;
+            Some((path.into(), Some(new.into()), projects::hash(&old)))
+        }).collect::<Vec<_>>();
+        if !edits.is_empty() && !dialogue && !study && !plugins {
+            projects::apply(dir, &edits)?;
+            return Ok(());
         }
-        return Ok(());
     }
     let expected: Vec<_> = legacy
         .lines()

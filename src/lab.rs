@@ -501,7 +501,7 @@ pub async fn run(
                 app.live.notify()
             } else {
                 app.live
-                    .change_with(id, &r.client, r.look_base, &r.accompany, activate)?;
+                    .change_with(r.ui_project.as_deref().unwrap_or(id), &r.client, r.look_base, &r.accompany, activate)?;
                 crate::mission::focus(r, &r.accompany.clone());
             }
             let hashes = app.store.live_hashes()?;
@@ -520,7 +520,7 @@ pub async fn run(
                 .collect::<Vec<_>>();
             let confirm = app
                 .live
-                .verified(id, &r.client, hashes, &r.criteria, &modules)
+                .verified(r.ui_project.as_deref().unwrap_or(id), &r.client, hashes, &r.criteria, &modules)
                 .await;
             if let Err(reason) = confirm {
                 r.evidence = "Resultado parcial".into();

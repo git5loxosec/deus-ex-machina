@@ -50,7 +50,30 @@ if(!/^[a-z0-9-]{1,48}$/.test(id))id='principal';
 if(!demo && location.hash)history.replaceState(null,'',location.pathname);
 let info={},proj={},runs=[],pins=[],page='presence',previewKey='',attachment='',focusElement=null;
 let active=false,pending=false,sending=false,connecting=false,generation=0,pollId,signature='',inspect=false,loadedFiles=[],versions=[],currentFile='',currentVersion='',revision='',saved='',dirty=false;
-const P=path=>'/api/projects/'+id+path;
+const P=(path,project=id)=>'/api/projects/'+project+path;
+const studioProject='dem-studio';
+const studioLane=el('div');
+studioLane.id='studio-task-lane';
+$('timeline').after(studioLane);
+let studioTask=null,studioSignature='';
+const pendingStudio=()=>studioTask&&(working(studioTask)||studioTask.status==='pending');
+async function syncStudio(project,signal){
+  const key=cached('dem.studioTask.'+project);
+  if(project===studioProject||!key)return null;
+  return api(P('/studio-task/'+encodeURIComponent(key),project),undefined,'GET',signal)
+    .catch(()=>id===project?studioTask:null);
+}
+function paintStudio(task){
+  studioTask=task;
+  const sig=JSON.stringify(task);
+  if(sig===studioSignature)return;
+  studioSignature=sig;
+  studioLane.replaceChildren();
+  if(task)studioLane.append(renderRun(task,false,studioProject));
+  show('welcome',runs.length===0&&!task);
+  controls();
+  if(task)down();
+}
 async function api(path,body,method,signal,keepalive=false){
   if(demo)throw Error('Esta es una vista previa del diseño.');
   let response;
@@ -146,7 +169,7 @@ async function switchTo(target,submitted=false,restore=true){
   window.DemProgress?.leave(id,submitted);
   closeSheet();cancelState();generation++;
   id=target;keep('dem.project',id);
-  runs=[];pins=[];DemHistory.reset();signature='';taskCursor='';active=false;pending=false;
+  runs=[];pins=[];DemHistory.reset();signature='';taskCursor='';active=false;pending=false;paintStudio(null);
   $('history').replaceChildren();$('console').replaceChildren();$('matches').replaceChildren();
   resetStudy();resetJournal();$('term').value=$('pin').value=$('prompt').value=$('command').value='';
   clearEditor();resetSelection();window.DemProgress?.enter(id,restore);await go('presence');
@@ -244,7 +267,7 @@ const states={archived:'Archivada',partial:'Resultado parcial',waiting:'Falta tu
 const labels={lab_check:'Laboratorio',ui_inspect:'Inspeccionar',ui_apply:'Interfaz',core_check:'Validar núcleo',run_shell:'Bash',read_file:'Leer',write_file:'Escribir',patch_file:'Editar',remove_file:'Eliminar',cd:'Directorio',list_dir:'Explorar',search:'Buscar',check:'Verificar'};
 const working=r=>['planning','running','verifying'].includes(r?.status);
 function controls(){
-  const last=runs.at(-1);
+  const last=pendingStudio()?studioTask:runs.at(-1);
   active=working(last);pending=last?.status==='pending';
   document.body.classList.toggle('reviewing',pending);
   $('send').disabled=sending||connecting;
@@ -256,7 +279,7 @@ function controls(){
   $('saveFile').disabled=saving||!dirty||!!currentVersion||active||pending;
 }
 $('seeTask').onclick=()=>go('presence');
-function review(r,node){
+function review(r,node,project=id){
   const panel=el('div',undefined,'review');
   panel.append(el('p','Revisa los pasos pendientes. Tu aprobación se aplica una sola vez y caduca a los 30 minutos.'));
   const share=el('input');share.type='checkbox';
@@ -266,19 +289,19 @@ function review(r,node){
   async function decide(yes,lab=false,consent=false,activate=false){
     if(sending)return;
     sending=true;controls();
-    try{await api(P('/decision'),{ticket:r.ticket,yes,lab,activate,share:lab?consent:share.checked,client:window.DEM?.client});await sync(true)}
+    try{await api(P('/decision',project),{ticket:r.ticket,yes,lab,activate,share:lab?consent:share.checked,client:window.DEM?.client});await sync(true)}
     finally{sending=false;controls()}
   }
   if(r.steps.at(-1)?.tool==='run_shell')panel.append(el('code','$ '+r.steps.at(-1).label));
   if(info.local_approval&&['run_shell','core_check','cd'].includes(r.steps.at(-1)?.tool)){
-    panel.append(el('strong','Revisión en Termux'),el('p','Esta interfaz usa código personalizado. Revisa la propuesta en la terminal de DEM. La decisión se reflejará aquí.'),el('pre',':use '+id+'\n:pending\n:approve '+r.ticket),btn('Descartar',()=>decide(false),'secondary'));
+    panel.append(el('strong','Revisión en Termux'),el('p','Esta interfaz usa código personalizado. Revisa la propuesta en la terminal de DEM. La decisión se reflejará aquí.'),el('pre',':use '+project+'\n:pending\n:approve '+r.ticket),btn('Descartar',()=>decide(false),'secondary'));
     node.append(panel);return
   }
   panel.append(row(btn('Descartar',()=>decide(false),'secondary'),btn(r.lab?'Guardar versión':'Aprobar',()=>decide(true),'primary')));
-  window.Lab?.offer(panel,r,decide);
+  window.Lab?.offer(panel,r,decide,project);
   node.append(panel);
 }
-function renderRun(r,resolved){
+function renderRun(r,resolved,project=id){
   const block=el('article',undefined,'run');
   block.dataset.task=r.id;
   if(r.reaction&&r.status==='done'&&r.rounds===0&&!r.steps.length){
@@ -329,7 +352,7 @@ function renderRun(r,resolved){
     if(r.goal==='Biblioteca de estudio')block.append(btn('Abrir biblioteca',()=>openStudy(''),'secondary'));
   }
   if(r.portrait && r.status==='done')DemPortrait.mount(block,r.portrait);
-  if(r.status==='pending')review(r,block);
+  if(r.status==='pending')review(r,block,project);
   if(!working(r)){
     const foot=el('div',undefined,'receipt');
     foot.append(el('span',[r.provider||'Local',r.rounds?r.rounds+(r.rounds===1?' ronda':' rondas'):'',r.elapsed_ms+' ms',new Date(r.created*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})].filter(Boolean).join(' · ')));
@@ -337,8 +360,10 @@ function renderRun(r,resolved){
       if(!concise)foot.append(btn('Ver inicio',()=>{$('brand').click()}));
       foot.append(btn('Deshacer',()=>submit(':ui deshacer')));
     }
-    if(r.version&&r.lab?.phase==='activated')foot.append(btn('Ver código',async()=>{await go('code');if(!dirty&&r.steps[r.pending_at])await openFile(r.steps[r.pending_at].label)}),btn('Revertir',()=>DEM.review(null)));
-    else if(r.version)foot.append(id==='dem-studio'?btn('Activar v'+r.version,()=>DEM.review(r.version)):btn('Ver v'+r.version,()=>go(id==='dem-core'?'code':'preview')));
+    if(r.version&&r.lab?.phase==='activated'){
+      if(project===id)foot.append(btn('Ver código',async()=>{await go('code');if(!dirty&&r.steps[r.pending_at])await openFile(r.steps[r.pending_at].label)}));
+      foot.append(btn('Revertir',()=>DEM.review(null)));
+    }else if(r.version)foot.append(project===studioProject?btn('Activar v'+r.version,()=>DEM.review(r.version)):btn('Ver v'+r.version,()=>go(id==='dem-core'?'code':'preview')));
     if(id==='dem-core'&&r===runs.at(-1)&&r.status==='done'&&window.Lab){
       if(r.package&&!r.package.backup)foot.append(btn('Revisar instalación',()=>Lab.install(r),'installButton'));
       else if(r.lab?.phase==='saved')foot.append(btn('Preparar actualización',()=>submit(':core release')));
@@ -346,9 +371,9 @@ function renderRun(r,resolved){
     if(r.goal==='Plan del proyecto'||r.task_id)foot.append(btn('Ver plan',()=>Agenda.board()));
     if(concise)infoBox.append(foot);
     if(r.reply)foot.append(btn('Copiar',async()=>{await navigator.clipboard.writeText(r.reply);toast('Copiado')}));
-    if(r.reply&&['done','waiting'].includes(r.status)&&!demo&&window.DemAndroid)
+    if(project===id&&r.reply&&['done','waiting'].includes(r.status)&&!demo&&window.DemAndroid)
       foot.append(btn('Escuchar',()=>DemAndroid.open('reply',r.id)));
-    if(r===runs.at(-1)&&['interrupted','expired','failed','stopped','partial'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
+    if((r===runs.at(-1)||r===studioTask)&&['interrupted','expired','failed','stopped','partial'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id,null,project===id?null:r.id)));
     if(!concise)block.append(foot);
     window.DemProgress?.attach(r,block);
   }
@@ -356,7 +381,7 @@ function renderRun(r,resolved){
 }
 function paint(keepScroll=false){
   const chat=$('stream'),prevHeight=chat.scrollHeight;
-  show('welcome',runs.length===0);show('timeline',runs.length>0);show('resumeChat',false);window.DEM?.report();
+  show('welcome',runs.length===0&&!studioTask);show('timeline',runs.length>0);show('resumeChat',false);window.DEM?.report();
   DemHistory.paint(runs,renderRun);
   const consoleEl=$('console');
   consoleEl.replaceChildren(el('p','Bash · Una orden por sesión. Usa cd para conservar el directorio. Cada orden se revisa en Presencia.'));
@@ -404,8 +429,14 @@ async function sync(force=false){
   stateRequests.add(request);
   clearTimeout(pollId);
   try{
-    const data=await api(P('/state')+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''),undefined,'GET',request.signal);
+    const project=id;
+    const [data,studio]=await Promise.all([
+      api(P('/state',project)+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''),undefined,'GET',request.signal),
+      syncStudio(project,request.signal)
+    ]);
     if(g!==generation||n!==refreshCount)return;
+    paintStudio(studio);
+    if(studio)window.Lab?.observe(studio);
     info=data.info;proj=data.project;window.Agenda?.refresh(!data.idle&&(force||taskCursor!==data.cursor)&&!working(data.runs.at(-1)||{}));if(data.idle){paintInfo();return}taskCursor=data.cursor||'';pins=data.pins;
     set('cwd',data.cwd);paintInfo();
     window.Lab?.observe(data.runs.at(-1));
@@ -434,7 +465,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelState
 window.addEventListener('online',()=>{if(!document.hidden&&$('pair').hidden)sync(true).catch(e=>toast(e.message))});
 function grow(){const x=$('prompt');x.style.height='auto';x.style.height=Math.max(45,x.scrollHeight)+'px'}
 $('prompt').oninput=grow;
-async function submit(text,voiceActive=null){
+async function submit(text,voiceActive=null,studioRun=null){
   if(!voiceActive)window.DemVoice?.stop();
   if(!text.trim()||sending||connecting)return;
   let routed=false,reaction=false;
@@ -493,7 +524,7 @@ async function submit(text,voiceActive=null){
     if(action.target==='dem-studio'&&info.studio_legacy&&['studio','snippet'].includes(action.kind)){
       DEM.panel('source');set('liveNotice','Tu borrador es de una versión anterior. Actualiza la base para usar el laboratorio. Conservaré tu mensaje.');return;
     }
-    if(action.target!==id){
+    if(action.target!==id&&!(action.target===studioProject&&['studio','snippet'].includes(action.kind))){
       if(!canDiscard())return;
       if(action.target==='dem-core')await api('/api/source',{});
       routed=true;dirty=false;await switchTo(action.target,true,false);
@@ -515,11 +546,15 @@ async function submit(text,voiceActive=null){
     return;
   }
   if(text.startsWith(':improve ')||text.startsWith(':studio ')){
-    const goal=text.slice(text.indexOf(' ')+1).trim();if(!goal||!canDiscard())return;
-    if(text.startsWith(':improve ')&&!info.providers.length){modelSetup();return}
-    const destination=text.startsWith(':improve ')?(await api('/api/source',{})).project.id:'dem-studio';
-    if(id!==destination){dirty=false;await switchTo(destination,true,false)}
-    $('prompt').value=goal;await submit(goal);return
+    const goal=text.slice(text.indexOf(' ')+1).trim();if(!goal)return;
+    if(text.startsWith(':improve ')){
+      if(!canDiscard())return;
+      if(!info.providers.length){modelSetup();return}
+      const destination=(await api('/api/source',{})).project.id;
+      if(id!==destination){dirty=false;await switchTo(destination,true,false)}
+      $('prompt').value=goal;await submit(goal);return
+    }
+    if(!info.providers.length){modelSetup();return}
   }
   if(text===':proteger'){clearSent();await settings();Array.from($('sheetBody').querySelectorAll('.item')).find(x=>x.textContent.includes('Proteger sesión'))?.click();return}
   if(text===':misiones'){clearSent();await Missions.open();return}
@@ -542,7 +577,11 @@ async function submit(text,voiceActive=null){
   try{
     await go('presence');if(!reaction)await window.DEM?.feedback();
     if(g!==generation||voiceActive&&!voiceActive())return;
-    await api(P('/chat'),{query:text.trim(),client:window.DEM?.client});
+    const origin=id;
+    const result=await api(P('/chat',origin),{query:text.trim(),client:window.DEM?.client,studio_run:studioRun});
+    if(result.target===studioProject&&origin!==studioProject&&result.run){
+      keep('dem.studioTask.'+origin,result.run);
+    }
     if(g!==generation)return;
     clearSent();if(!typed&&$('command').value===originalCommand)$('command').value='';
     await sync(true);
@@ -551,7 +590,7 @@ async function submit(text,voiceActive=null){
 }
 $('send').onclick=async()=>{
   try{
-    if(active){await api(P('/stop'),{});await sync(true);return}
+    if(active){await api(P('/stop',working(studioTask)?studioProject:id),{});await sync(true);return}
     if(pending){down();return}
     const text=$('prompt').value.trim();
     if(!text){$('prompt').focus();return}

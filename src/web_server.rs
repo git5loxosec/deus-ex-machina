@@ -232,6 +232,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/projects/:id/publish", post(publish))
         .route("/projects/:id/state", get(state_view))
         .route("/projects/:id/chat", post(chat))
+        .route("/projects/:id/studio-task/:run", get(studio_task))
         .route("/projects/:id/decision", post(decision))
         .route("/projects/:id/stop", post(stop))
         .route(
@@ -593,12 +594,34 @@ struct Chat {
     query: String,
     #[serde(default)]
     client: String,
+    #[serde(default)]
+    studio_run: Option<String>,
+}
+fn scoped_studio_run(w: &Web, origin: &str, run: &str) -> anyhow::Result<crate::memory::Run> {
+    ensure!(projects::valid_id(run), "ID de trabajo no válido");
+    w.app.store.meta(origin)?;
+    let task = w.app.mem(projects::STUDIO)?.get_run(run)?;
+    ensure!(task.ui_project.as_deref() == Some(origin), "La tarea pertenece a otro proyecto.");
+    Ok(task)
+}
+async fn studio_task(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {
+    ok(json!(scoped_studio_run(&w, &id, &run)?))
 }
 async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
-    let routed = crate::presence::studio_request(&w.app.store, &id, &b.query)?;
+    let routed = if let Some(run) = &b.studio_run {
+        scoped_studio_run(&w, &id, run)?;
+        if b.query != format!(":continue {run}") {
+            return Err(Error(anyhow::anyhow!("Usa la tarea indicada para retomar.")));
+        }
+        Some(b.query.clone())
+    } else {
+        crate::presence::studio_request(&w.app.store, &id, &b.query)?
+    };
     let (target, query) = routed.map_or((id.as_str(), b.query), |query| (projects::STUDIO, query));
-    drop(w.app.start_client(target, Request::Query(query), &b.client).await?);
-    ok(json!({"ok":true,"target":target}))
+    let origin = (target != id).then_some(id.as_str());
+    let (run, job) = w.app.start_tracked_from(target, Request::Query(query), &b.client, origin).await?;
+    drop(job);
+    ok(json!({"ok":true,"target":target,"run":run}))
 }
 #[derive(Deserialize)]
 struct Decision {

@@ -117,6 +117,8 @@ pub struct Run {
     pub next_task: Option<crate::agenda::Next>,
     pub id: String,
     pub client: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui_project: Option<String>,
     pub generation: String,
     pub objective: crate::objective::Objective,
     pub created: u64,
