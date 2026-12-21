@@ -167,6 +167,8 @@
         if(!b||!b.width||!b.height||getComputedStyle(n).visibility==='hidden')fault('Control oculto · '+id);
         else if(b.left< -1||b.right>size+1||b.bottom>innerHeight+1||b.top< -1)fault('Control fuera de pantalla · '+id);
       }
+      for(const key of window.DemVision.blocked())fault('Control tapado · '+key);
+      if(window.DemVision.raster()?.painted===0)fault('El fondo generado está vacío');
       for(const issue of window.Missions.health())fault(issue);
     }catch(e){fault(e.message)}
     parent.postMessage({type:'dem.lab.report',width:innerWidth,proved,errors:[...errors]},'*');

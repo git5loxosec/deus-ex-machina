@@ -372,6 +372,7 @@ impl Memory {
         let seq:i64=t.query_row("INSERT INTO runs(id,data,todo) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,todo=excluded.todo RETURNING seq",params![r.id,serde_json::to_string(r)?,todo],|row|row.get(0))?;
         if !r.busy() {
             crate::journal::index(&t, seq, r)?;
+            crate::cognition::index_experience(&t, seq, r)?;
         }
         t.commit()?;
         Ok(())
@@ -459,7 +460,7 @@ impl Memory {
     }
     pub fn clear(&self) -> Result<()> {
         crate::oauth::clear(self)?;
-        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols;
+        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS experience;
         DROP TABLE IF EXISTS failed_patches; DROP TABLE IF EXISTS study_extracts; DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
         DROP TABLE IF EXISTS study_paths; DROP TABLE IF EXISTS study_shelves;
         DROP TABLE IF EXISTS study_fts; DROP TABLE IF EXISTS study_parts;

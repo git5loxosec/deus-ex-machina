@@ -176,11 +176,15 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
     }
     defense::inspect(&app.store.root)?.allow()?;
     if cmd == ":vision" {
-        let _ = app.mem(id)?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&app.live.vision(id, arg)?)?
-        );
+        let m = app.mem(id)?;
+        let report = if let Some(name) = arg.strip_prefix("imagen ") {
+            let defense = defense::status(&app.store.root)?;
+            defense.check_model(&defense.generation)?;
+            live::image_review(&m.dir, name.trim()).await?
+        } else {
+            app.live.vision(id, arg)?
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
     if cmd == ":evolucion" {

@@ -140,6 +140,9 @@ pub fn set_online(m: &Memory, enabled: bool) -> Result<()> {
     Ok(())
 }
 fn online(db: &Connection) -> Result<bool> {
+    if crate::router::local_only() {
+        return Ok(false);
+    }
     Ok(db.query_row(
         "SELECT COALESCE((SELECT value FROM prefs WHERE key='study_online'),'yes') != 'no'",
         [],
@@ -421,7 +424,7 @@ fn groups(q: &str) -> Vec<Vec<String>> {
         if w.len() < 2
             || w.len() > 60
             || STOP.contains(&format!(" {w} "))
-            || w == "rust" && !chapters.is_empty()
+            || chapters.iter().any(|c| c.lang == w && c.aliases != w)
         {
             continue;
         }
@@ -810,7 +813,11 @@ pub async fn refresh(m: &Memory) -> Result<String> {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for url in urls {
-            if let Some(ch) = rust::BOOK.iter().find(|c| c.url() == url) {
+            if let Some(ch) = rust::BOOK
+                .iter()
+                .chain(rust::GUIDES)
+                .find(|c| c.url() == url)
+            {
                 add(*ch)
             }
         }
@@ -848,7 +855,7 @@ pub(crate) fn automatic_topic(m: &Memory, task: &str) -> Result<Option<String>> 
     let chapters = rust::chapters(task);
     if let Some(chapter) = chapters.first() {
         if let Some(alias) = chapter.aliases.split_whitespace().next() {
-            return Ok(Some(format!("rust {alias}")));
+            return Ok(Some(format!("{} {alias}", chapter.lang)));
         }
     }
     let mut terms = Vec::new();

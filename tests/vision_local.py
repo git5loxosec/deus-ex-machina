@@ -34,6 +34,25 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as driver:
         q=page.locator
         page.goto(url)
         expect(q('#liveBadge')).to_contain_text('×')
+        page.wait_for_function("!document.getElementById('send').disabled")
+        signals=page.evaluate("""()=>{
+          const mask=document.createElement('div');
+          mask.style.cssText='position:fixed;inset:0;z-index:2147483647;background:red';
+          document.body.append(mask);
+          const hidden=DemVision.blocked();mask.remove();
+          const layer=document.getElementById('universe'),art=document.getElementById('wallArt');
+          const copy=art.cloneNode(),old=layer.dataset.wallpaper,wasHidden=layer.hidden;
+          art.replaceWith(copy);layer.hidden=false;layer.dataset.wallpaper='rainbow';
+          copy.hidden=false;copy.dataset.ready='yes';
+          const c=copy.getContext('2d');c.fillStyle='white';c.fillRect(0,0,copy.width/2,copy.height);
+          const painted=DemVision.raster();
+          layer.dataset.wallpaper='photo';
+          const photo=DemVision.raster();
+          copy.replaceWith(art);layer.hidden=wasHidden;layer.dataset.wallpaper=old;
+          return [hidden,DemVision.blocked(),painted,photo];
+        }""")
+        assert signals==[['send','prompt'],[],{'painted':96,'range':0},None],signals
+        print('OK control tapado, fondo sintético y exclusión de foto',flush=True)
         q('#prompt').fill('Crea un botón en tu interfaz dentro de Ajustes para alternar entre tema claro y oscuro')
         q('#send').click()
         expect(q('#labActivate')).to_be_visible(timeout=15000)
@@ -55,6 +74,8 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as driver:
                 png=button.screenshot(animations='disabled')
                 shots.append(png)
                 if width==360:
+                    if os.getenv('DEM_TEST_CROP') and state=='true':
+                        Path(os.environ['DEM_TEST_CROP']).write_bytes(png)
                     outcome=inspect_image(png)
                     if os.getenv('DEM_VISION_PORT'):
                         assert outcome['visible'] is True and outcome['clipped'] is False

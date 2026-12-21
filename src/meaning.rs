@@ -418,6 +418,16 @@ pub fn search(c: &Connection, text: &str, pins: &[Pin]) -> rusqlite::Result<Vec<
         .collect())
 }
 
+// Stable concept identifiers use the same ambiguity rules as task resumption.
+pub(crate) fn concepts(prompt: &str) -> std::collections::BTreeSet<String> {
+    let words = terms(prompt);
+    build(&words, true)
+        .iter()
+        .filter(|t| !t.weak || t.has_cue)
+        .map(|t| crate::projects::hash(t.forms.first().copied().unwrap_or(t.key)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

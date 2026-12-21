@@ -1308,9 +1308,30 @@ pub(crate) fn literal(title: &str) -> Option<(String, String)> {
         ],
     )?;
     let (file, text) = rest.split_once(' ')?;
-    let text = strip(text, &["con el texto", "con el contenido", "con texto"])?;
+    let text = strip(
+        text,
+        &[
+            "con el texto exacto",
+            "con el contenido exacto",
+            "con el texto",
+            "con el contenido",
+            "con texto",
+        ],
+    )?;
     let file = file.trim_matches(['«', '»', '"', '`']);
-    let text = text.trim_matches(['«', '»', '"']);
+    let text = if let Some((_, end)) = [('«', '»'), ('“', '”'), ('"', '"')]
+        .into_iter()
+        .find(|(start, _)| text.starts_with(*start))
+    {
+        let body = text.chars().next()?.len_utf8();
+        let inner = text[body..].split_once(end)?;
+        if !matches!(inner.1, "" | ".") {
+            return None;
+        }
+        inner.0
+    } else {
+        text
+    };
     (file.contains('.') && !text.is_empty() && text.len() <= 500)
         .then(|| (file.into(), text.into()))
 }
@@ -2001,6 +2022,13 @@ mod tests {
         .unwrap();
         assert_eq!(t.path, "Nota.txt");
         assert_eq!(t.marker, "Nos vemos mañana");
+        assert_eq!(
+            literal("Crea un archivo nota.txt con el texto exacto «Cielo».")
+                .unwrap()
+                .1,
+            "Cielo"
+        );
+        assert!(literal("Crea nota.txt con el texto «Cielo» y otra cosa").is_none());
         assert_eq!(t.due, None);
     }
 }

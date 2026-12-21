@@ -20,6 +20,7 @@ struct Model {
     family: &'static str,
     cfg: ProviderConfig,
     schema_disabled: Arc<AtomicBool>,
+    observed_ms: Arc<std::sync::atomic::AtomicU64>,
     cooldown: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
 }
 #[derive(Clone)]
@@ -224,9 +225,107 @@ impl Model {
         Ok(text)
     }
     async fn plan(&self, client: &Client, system: &str, input: &str) -> Result<Plan> {
-        agent::parse(&self.ask(client, system, input, true).await?)
+        let start = std::time::Instant::now();
+        let plan = self
+            .ask(client, system, input, true)
+            .await
+            .and_then(|text| agent::parse(&text));
+        let sample = (start.elapsed().as_millis() as u64).clamp(1, 110000)
+            + if plan.is_err() { 30000 } else { 0 };
+        let _ = self
+            .observed_ms
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                Some(if v == 0 { sample } else { (3 * v + sample) / 4 })
+            });
+        plan
     }
 }
+pub(crate) fn local_only() -> bool {
+    std::env::var("DEM_LOCAL_ONLY").as_deref() == Ok("1")
+}
+fn loopback(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+// Trial proposals in memory. Never invoke a shell, a provider or apply a patch here.
+fn tournament(
+    m: &crate::memory::Memory,
+    run: &crate::memory::Run,
+    choices: &[(usize, Plan)],
+) -> Result<Option<usize>> {
+    use agent::Action::*;
+    let scope = |plan: &Plan| {
+        let mut paths = plan
+            .actions
+            .iter()
+            .map(|a| match a {
+                WriteFile { path, .. } | PatchFile { path, .. } => Some(path.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        paths.sort();
+        (!paths.is_empty() && paths.len() <= 6).then_some(paths)
+    };
+    let Some(paths) = scope(&choices[0].1) else {
+        return Ok(None);
+    };
+    if choices
+        .iter()
+        .skip(1)
+        .any(|(_, p)| scope(p).as_ref() != Some(&paths))
+    {
+        return Ok(None);
+    }
+    let literal = crate::objective::required_literal(&run.prompt);
+    let mut best = None;
+    for (index, (_, plan)) in choices.iter().enumerate() {
+        let mut copy = run.clone();
+        let Ok(Some(proposal)) = agent::prepare(m, &mut copy, plan.clone()) else {
+            continue;
+        };
+        let agent::Batch::Files(changes) = proposal.batch else {
+            continue;
+        };
+        if !changes.iter().all(|(path, new, _)| {
+            let Some(text) = new else { return false };
+            match path.rsplit('.').next() {
+                Some("json") => serde_json::from_str::<Value>(text).is_ok(),
+                Some("toml") => toml::from_str::<toml::Value>(text).is_ok(),
+                Some("rs") => crate::cognition::valid_rust(text),
+                _ => true,
+            }
+        }) {
+            continue;
+        }
+        if literal.as_ref().is_some_and(|l| {
+            !changes
+                .iter()
+                .any(|(_, s, _)| s.as_ref().is_some_and(|s| s.contains(l)))
+        }) {
+            continue;
+        }
+        let delta: usize = copy.steps[copy.pending_at..]
+            .iter()
+            .map(|s| s.output.len())
+            .sum();
+        let cost = (delta, index);
+        if best.is_none_or(|old| cost < old) {
+            best = Some(cost)
+        }
+    }
+    let (_, index) = best.context(
+        "Ninguna alternativa superó la simulación de archivos y las condiciones explícitas.",
+    )?;
+    Ok(Some(index))
+}
+
 impl Router {
     pub fn new(conf: &Config) -> Result<Self> {
         let defaults = Config::default();
@@ -253,6 +352,9 @@ impl Router {
                 if cfg.model.trim().is_empty() {
                     cfg.model = d.model;
                 }
+                if local_only() && (family != "Ollama" || !loopback(&cfg.endpoint)) {
+                    continue;
+                }
                 let family =
                     if family == "Ollama" && cfg.endpoint.trim_end_matches('/').ends_with("/v1") {
                         let parsed = reqwest::Url::parse(&cfg.endpoint)?;
@@ -273,11 +375,18 @@ impl Router {
                     family,
                     cfg,
                     schema_disabled: Arc::default(),
+                    observed_ms: Arc::default(),
                     cooldown: Arc::default(),
                 });
             }
         }
-        let client = Client::builder()
+        let client = Client::builder();
+        let client = if local_only() {
+            client.no_proxy()
+        } else {
+            client
+        };
+        let client = client
             .timeout(Duration::from_secs(110))
             .connect_timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
@@ -314,6 +423,18 @@ impl Router {
         Ok(format!("{} respondió", model.label()))
     }
     pub async fn plan(&self, mode: &str, system: &str, input: &str) -> Result<(String, Plan)> {
+        self.project_plan(mode, system, input, None).await
+    }
+    pub async fn project_plan(
+        &self,
+        mode: &str,
+        system: &str,
+        input: &str,
+        project: Option<(&crate::memory::Memory, &crate::memory::Run)>,
+    ) -> Result<(String, Plan)> {
+        if self.models.is_empty() && local_only() {
+            bail!("Modo local activo. Configura Ollama o llama.cpp en este dispositivo.")
+        }
         if self.models.is_empty() {
             bail!("Sin modelo configurado. Usa :api set en Termux o activa Ollama en config.toml. Los comandos locales siguen disponibles.")
         }
@@ -340,6 +461,16 @@ impl Router {
             );
             let judge = &self.models[valid[0].0];
             if valid.len() > 1 {
+                if let Some((m, r)) = project {
+                    if let Some(i) = tournament(m, r, &valid)? {
+                        let label = format!(
+                            "Simulación · {} alternativas · {}",
+                            valid.len(),
+                            self.models[valid[i].0].label()
+                        );
+                        return Ok((label, valid.remove(i).1));
+                    }
+                }
                 let choices = valid
                     .iter()
                     .map(|(_, p)| clip(&serde_json::to_string(p).unwrap_or_default(), 4000))
@@ -358,15 +489,30 @@ impl Router {
             let request = serde_json::from_str::<Value>(input).unwrap_or_default();
             let complex = request["grafo"]["estrategia"] == "descompuesta";
             let short = request["grafo"]["estrategia"] == "directa";
+            let cost = std::env::var("DEM_REMOTE_PENALTY_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(300)
+                .min(120000);
+            let retry = request["grafo"]["evaluacion"]["replanificado"] == true;
             ordered.sort_by_key(|m| {
-                let local = matches!(m.family, "llama.cpp" | "Ollama");
+                let local = matches!(m.family, "llama.cpp" | "Ollama") && loopback(&m.cfg.endpoint);
                 let reasoner = m.cfg.model.to_ascii_lowercase().contains("reason");
                 let paused = m
                     .cooldown
                     .lock()
                     .unwrap()
                     .is_some_and(|t| t > std::time::Instant::now());
-                (paused, !(short && local || complex && reasoner))
+                let observed = m.observed_ms.load(Ordering::Relaxed);
+                let latency = if observed == 0 { 1500 } else { observed };
+                let penalty = if local { 0 } else { cost };
+                let preference = if (short && !local) || (complex && !reasoner) {
+                    2500
+                } else {
+                    0
+                };
+                let repeated = retry && project.is_some_and(|(_, r)| r.provider == m.label());
+                (paused, repeated, latency + penalty + preference)
             });
         }
         for m in ordered {

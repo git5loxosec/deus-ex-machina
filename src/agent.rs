@@ -509,8 +509,13 @@ pub async fn execute(m: &Memory, r: &mut Run, p: Proposal) -> Result<()> {
     match p.batch {
         Batch::Files(changes) => {
             let dir = m.dir.clone();
+            let expected = r
+                .lab
+                .as_ref()
+                .filter(|lab| lab.phase == "verified")
+                .map(|p| p.build.clone());
             let (v, proof) = tokio::task::spawn_blocking(move || -> Result<_> {
-                let v = fsx::apply(&dir, &changes)?;
+                let v = fsx::apply_checked(&dir, &changes, expected.as_deref())?;
                 let proof = changes
                     .into_iter()
                     .map(|(name, text, _)| (name, fsx::revision(text.as_deref())))

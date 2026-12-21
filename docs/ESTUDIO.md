@@ -33,7 +33,7 @@ Solo la terminal local admite rutas. Si Termux aún no puede leer el almacenamie
 
 **Vincular** recuerda la ruta y comienza la primera lectura. **Sincronizar** vuelve a recorrer las carpetas vinculadas cuando lo pides. Se usan el tamaño y la fecha de modificación para saltar archivos sin cambios. Si un libro cambia conservando esos dos atributos, impórtalo directamente con `:estudiar RUTA`. La firma SHA-256 evita repetir un libro idéntico. Al cambiar un archivo vinculado, se sustituye su índice si la nueva lectura termina correctamente. Las copias independientes se conservan.
 
-**Actualizar** revisa hasta 20 preguntas pendientes y hasta tres capítulos de Rust por turno. Una entrada nueva también provoca una comprobación local de hasta cinco pendientes. No se mantiene un proceso de vigilancia permanente ni se despierta el teléfono para descargar libros. Si desaparece el archivo de una carpeta, su texto permanece en el índice hasta que lo retires.
+**Actualizar** revisa hasta 20 preguntas pendientes y hasta tres capítulos del catálogo por turno. Una entrada nueva también provoca una comprobación local de hasta cinco pendientes. No se mantiene un proceso de vigilancia permanente ni se despierta el teléfono para descargar libros. Si desaparece el archivo de una carpeta, su texto permanece en el índice hasta que lo retires.
 
 | Dentro de DEM | Resultado |
 | --- | --- |
@@ -53,6 +53,8 @@ Solo la terminal local admite rutas. Si Termux aún no puede leer el almacenamie
 DEM divide el texto en pasajes solapados e indexa sus palabras en SQLite FTS5. Busca primero las coincidencias completas, ordenadas por relevancia. Puede traducir términos frecuentes del lenguaje Rust mediante equivalencias como `préstamos` y `borrowing`. Si faltan palabras, identifica resultados parciales. Los extractos son pistas que debes leer en contexto.
 
 Para los temas de Rust reconocidos, DEM puede descargar hasta dos capítulos del [libro oficial del canal estable](https://doc.rust-lang.org/stable/book/) en cada consulta. Se usan direcciones fijas, sin adjuntar los libros ni el texto de tu pregunta al sitio. La petición indica al servidor qué capítulo visitas. El catálogo incluye propiedad, préstamos, lifetimes, traits, tipos, colecciones, errores, concurrencia, async, Cargo y pruebas, entre otros. Especifica **Rust** para distinguirlo de otras materias.
+
+El catálogo adicional reconoce el nombre de la tecnología junto con un concepto. Incluye asyncio y excepciones en Python, concurrencia en Go, narrowing en TypeScript, promesas en JavaScript, corrutinas en Kotlin, transacciones en SQLite, estado en React, reactividad en Vue, consultas de Django y mallas de Blender. Usa por ejemplo `:investigar Python asyncio`. La cobertura se limita a esas guías y a tus documentos importados. Los extractos oficiales pueden estar en inglés.
 
 Una copia oficial se reutiliza durante 24 horas. En la siguiente consulta pertinente DEM intenta revalidarla. Si falla la conexión, conserva la copia anterior y señala la revisión pendiente. Las fechas indican cuándo se leyó el archivo o se consultó la página. Comprueba también `rustc --version` y la edición del proyecto. Las reglas del canal estable pueden diferir de las de una versión antigua.
 

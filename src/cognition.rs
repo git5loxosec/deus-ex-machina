@@ -5,8 +5,8 @@ use crate::{
 };
 use serde_json::{json, Value};
 
-pub fn symbols(path: &str, source: &str) -> Option<String> {
-    if !path.ends_with(".rs") || source.len() > 128 * 1024 {
+fn parsed_rust(source: &str) -> Option<syn::File> {
+    if source.len() > 128 * 1024 {
         return None;
     }
     // Keep untrusted input bounded even on small mobile thread stacks.
@@ -21,7 +21,16 @@ pub fn symbols(path: &str, source: &str) -> Option<String> {
             return None;
         }
     }
-    let f = syn::parse_file(source).ok()?;
+    syn::parse_file(source).ok()
+}
+pub(crate) fn valid_rust(source: &str) -> bool {
+    parsed_rust(source).is_some()
+}
+pub fn symbols(path: &str, source: &str) -> Option<String> {
+    if !path.ends_with(".rs") {
+        return None;
+    }
+    let f = parsed_rust(source)?;
     let mut names = Vec::new();
     for item in f.items {
         use syn::Item::*;
@@ -321,6 +330,113 @@ pub fn track(r: &mut Run) {
     r.reasoning_graph["ronda"] = json!(r.rounds);
 }
 
+// Project-local bipartite graph. No arguments, commands, content or model replies.
+pub(crate) fn index_experience(db: &rusqlite::Connection, seq: i64, r: &Run) -> anyhow::Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS experience(seq INTEGER,concept TEXT,tool TEXT,success INTEGER,PRIMARY KEY(seq,concept,tool)) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS by_concept ON experience(concept,seq)")?;
+    db.execute(
+        "DELETE FROM experience WHERE seq=? OR seq<=?",
+        [seq, seq - 500],
+    )?;
+    let verified = crate::evolution::quality(r) == 2
+        && crate::review::pending(r).is_empty()
+        && !r.objective.needs_review;
+    if (!verified && !matches!(r.status.as_str(), "failed" | "partial"))
+        || r.reaction.is_some()
+        || crate::journal::private(r)
+        || crate::memory::sensitive(&r.prompt)
+    {
+        return Ok(());
+    }
+    let mut insert = db.prepare_cached("INSERT OR IGNORE INTO experience VALUES(?,?,?,?)")?;
+    let terms = meaning::concepts(&r.prompt);
+    for step in &r.steps {
+        if (verified && step.state != "done")
+            || (!verified && step.state != "failed")
+            || !matches!(
+                step.tool.as_str(),
+                "read_file"
+                    | "list_dir"
+                    | "search"
+                    | "ui_inspect"
+                    | "ui_apply"
+                    | "check"
+                    | "lab_check"
+                    | "write_file"
+                    | "patch_file"
+            )
+        {
+            continue;
+        }
+        for term in &terms {
+            insert.execute(rusqlite::params![seq, term, step.tool, verified])?;
+        }
+    }
+    Ok(())
+}
+pub(crate) fn experience(m: &Memory, query: &str) -> Option<Value> {
+    if crate::memory::sensitive(query) {
+        return None;
+    }
+    let keys = meaning::concepts(query);
+    if keys.len() < 2 {
+        return None;
+    }
+    let db = m.db().ok()?;
+    let mut st = db
+        .prepare(
+            "WITH near AS (
+        SELECT seq,COUNT(DISTINCT concept) AS hits FROM experience
+        WHERE concept IN (SELECT value FROM json_each(?)) GROUP BY seq
+        HAVING hits>=2 ORDER BY hits DESC,seq DESC LIMIT 12)
+        SELECT tool,SUM(success),COUNT(*)-SUM(success) FROM
+        (SELECT DISTINCT seq,tool,success FROM experience JOIN near USING(seq))
+        GROUP BY tool ORDER BY COUNT(*) DESC,tool LIMIT 6",
+        )
+        .ok()?;
+    let rows=st.query_map([json!(keys).to_string()],|r|Ok(json!({"herramienta":r.get::<_,String>(0)?,"verificados":r.get::<_,i64>(1)?,"fallos":r.get::<_,i64>(2)?}))).ok()?.collect::<Result<Vec<_>,_>>().ok()?;
+    (!rows.is_empty()).then(|| json!(rows))
+}
+
+// Compare only prerequisites and observable evidence. A retry cannot grant access.
+pub(crate) fn reassess(r: &mut Run, context: &Value, changing: bool, retry: bool) {
+    let gap = context["aprendizaje"]["pendiente"] == true;
+    let pending = !crate::review::pending(r).is_empty();
+    let seen = r.steps.iter().any(|s| {
+        s.state == "done"
+            && matches!(
+                s.tool.as_str(),
+                "read_file" | "ui_inspect" | "search" | "list_dir"
+            )
+    });
+    let negative = context["experiencia"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|x| x["fallos"].as_i64() > x["verificados"].as_i64())
+    });
+    let strategy = if pending {
+        "comprobar la edición contra el objetivo"
+    } else if gap {
+        "buscar evidencia independiente o declarar el dato faltante"
+    } else if retry || negative {
+        "cambiar de método y contrastar el supuesto que falló"
+    } else if changing && !seen {
+        "inspeccionar el destino antes del cambio mínimo"
+    } else if changing {
+        "proponer una edición reversible con prueba"
+    } else {
+        "responder"
+    };
+    r.reasoning_graph["evaluacion"] = json!({"fuente_pendiente":gap,"inspeccion":seen,"falta_prueba":pending,"replanificado":retry,"siguiente":strategy});
+}
+pub(crate) fn unsupported(context: &Value, answer: &str) -> bool {
+    if context["aprendizaje"]["pendiente"] != true {
+        return false;
+    }
+    let a = crate::intent::normalize(answer);
+    crate::intent::has(&a,"he consultado|he leido|lei el libro|segun la documentacion oficial|el libro confirma|la documentacion confirma|he verificado en|i have read|according to the official documentation")
+        && !crate::intent::has(&a,"no he consultado|no he leido|no he verificado|no lei")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +512,10 @@ mod tests {
                 assert!(procedure(&m, query).is_none());
             }
         }
+        let data = experience(&m, query).unwrap();
+        assert_eq!(data[0]["verificados"], 2);
+        assert!(!data.to_string().contains("privado"));
+        assert!(experience(&m, "pintar pantalla").is_none());
         let p = procedure(&m, query).unwrap();
         assert_eq!(
             p,

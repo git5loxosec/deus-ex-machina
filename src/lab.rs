@@ -255,11 +255,55 @@ fn log_line(r: &mut Run, s: String) {
         }
     }
 }
+// Compare named tests, not just totals. One new passing test cannot hide a removed one.
+fn passing(log: &str) -> Result<BTreeSet<String>> {
+    let output = log.split("\n[stderr]\n").next().unwrap_or_default();
+    let names: BTreeSet<_> = output
+        .lines()
+        .filter_map(|s| {
+            s.strip_prefix("test ")?
+                .strip_suffix(" ... ok")
+                .map(str::to_owned)
+        })
+        .collect();
+    let count: usize = output
+        .lines()
+        .filter_map(|s| {
+            s.strip_prefix("test result: ok. ")?
+                .split_whitespace()
+                .next()?
+                .parse::<usize>()
+                .ok()
+        })
+        .sum();
+    ensure!(
+        !names.is_empty() && count == names.len(),
+        "Falta un informe completo de Cargo."
+    );
+    Ok(names)
+}
+fn compare_tests(base: &BTreeSet<String>, trial: &str) -> Result<usize> {
+    let after = passing(trial)?;
+    if let Some(missing) = base.difference(&after).next() {
+        bail!("Regresión de cobertura. Falta la prueba {missing} en la propuesta.")
+    }
+    Ok(after.len())
+}
+#[test]
+fn regression_cannot_swap_or_omit_tests() {
+    let log = "test a ... ok\ntest b ... ok\ntest result: ok. 2 passed; 0 failed;";
+    let base = passing(log).unwrap();
+    assert_eq!(compare_tests(&base, log).unwrap(), 2);
+    assert!(compare_tests(&base, &log.replace("test b", "test c")).is_err());
+    assert!(passing("test result: ok. 0 passed;").is_err());
+    assert!(passing("test a ... ok").is_err());
+}
+
 async fn cargo(m: &Memory, r: &mut Run, dir: &Path) -> Result<Response> {
     let (tx, mut rx) = mpsc::channel(24);
     let cwd = dir.to_string_lossy().into_owned();
     let job = agent::shell_watch(
-        "cargo test --locked -j 1 --target-dir ../cargo-cache",
+        "cargo test --locked -j 1 --target-dir ../cargo-cache -- --color never",
         &cwd,
         1200,
         Some(tx),
@@ -416,6 +460,37 @@ pub async fn run(
         "Los archivos cambiaron al crear la copia."
     );
     let stage = Memory::open(dir.clone())?;
+    let reference = if core {
+        save(m, r, "cargo")?;
+        let start = Instant::now();
+        let (ok, diag) = tokio::select! {
+            _=stop.notified()=>bail!("Tarea detenida"),
+            result=cargo(m,r,&dir)=>result?,
+        };
+        ensure!(
+            ok,
+            "La suite inicial del núcleo falló. Se descartó la copia. {}",
+            clip(&clean(&diag), 1000)
+        );
+        ensure!(
+            source::fingerprint(&dir)? == base,
+            "La prueba inicial alteró las fuentes."
+        );
+        let names = passing(&diag)?;
+        r.steps.push(Step {
+            tool: "lab_baseline".into(),
+            label: "Referencia del núcleo".into(),
+            state: "done".into(),
+            output: format!(
+                "{} pruebas aprobadas en {} ms (incluye compilación)",
+                names.len(),
+                start.elapsed().as_millis()
+            ),
+        });
+        Some(names)
+    } else {
+        None
+    };
     let mut touched = BTreeSet::new();
     let mut tried = BTreeSet::new();
     for attempt in 1..=MAX_TRIALS {
@@ -448,7 +523,8 @@ pub async fn run(
             output: String::new(),
         });
         save(m, r, if core { "cargo" } else { "browser" })?;
-        let (ok, diag) = tokio::select! {
+        let started = Instant::now();
+        let (mut ok, mut diag) = tokio::select! {
             biased;
             _=stop.notified()=>bail!("Tarea detenida"),
             result=async{if core{cargo(m,r,&dir).await}else{browser(app,m,r,&dir).await}}=>result?,
@@ -457,6 +533,12 @@ pub async fn run(
             source::fingerprint(&dir)? == build,
             "Las pruebas modificaron las fuentes. Se canceló la propuesta."
         );
+        if let Some(names) = reference.as_ref().filter(|_| ok) {
+            match compare_tests(names,&diag){
+                Ok(count)=>diag=format!("{} de {} pruebas originales conservadas. Total {count} en {} ms (incluye compilación).\n{diag}",names.len(),names.len(),started.elapsed().as_millis()),
+                Err(e)=>{ok=false;diag=e.to_string();}
+            }
+        }
         let last = r.steps.last_mut().unwrap();
         last.state = if ok { "done" } else { "failed" }.into();
         last.output = clip(&clean(&diag), 10000);
@@ -480,7 +562,7 @@ pub async fn run(
                     "La apariencia cambió durante la prueba. Repite el cambio combinado."
                 );
             }
-            let v = project::apply(&m.dir, &edits)?;
+            let v = project::apply_checked(&m.dir, &edits, Some(&build))?;
             r.version = Some(v);
             let p = r.lab.as_mut().unwrap();
             p.phase = "saved".into();
