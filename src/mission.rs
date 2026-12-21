@@ -37,6 +37,7 @@ pub fn describe(ops: &[Op]) -> Vec<String> {
                 format!("Principal · {primary}"),
                 format!("Secundario · {secondary}"),
             ],
+            Op::ReplacePaletteColor { from, to, .. } => vec![format!("{from} → {to}")],
             Op::Theme {
                 spectrum: Some(on), ..
             } => vec![if *on {
