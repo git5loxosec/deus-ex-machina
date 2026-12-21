@@ -200,7 +200,14 @@ jobs:
                       and (effects.get("send", "none") or "none") == effect):
                       return {"revision": state["revision"], "background": colors["bg"],
                               "send_effect": effects.get("send", "none")}
-              return until(verify, f"Studio no aplicó fondo {background} con efecto {effect}")
+              try:
+                  return until(verify, f"Studio no aplicó fondo {background} con efecto {effect}", 75)
+              except RuntimeError:
+                  state = probe()
+                  look = state["look"]
+                  raise RuntimeError(f"Fondo esperado {background}, observado {look['colors'].get('bg')}; "
+                                     f"efecto esperado {effect}, observado {look['effects'].get('send')}; "
+                                     f"revisión {state['revision']}") from None
           
           
           def module_button(socket):
@@ -301,7 +308,12 @@ jobs:
                       wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
                       port = device.adb("forward", "tcp:0", "localabstract:chrome_devtools_remote")
                       def reconnect():
-                          return chrome_socket(host, port)
+                          try:
+                              return chrome_socket(host, port)
+                          except RuntimeError:
+                              assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
+                              wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
+                              return chrome_socket(host, port)
                       for number, check in [("46", check46), ("49", check49)]:
                           try:
                               with closing(reconnect()) as socket:
@@ -315,7 +327,8 @@ jobs:
                                   with closing(reconnect()) as browser:
                                       report["checks"][number]["receipts"] = receipts(browser)
                                       report["checks"][number]["lab"] = js(browser, "[...document.querySelectorAll('.labProgress strong')].map(x=>x.textContent)")
-                              except (RuntimeError, AssertionError, websocket.WebSocketException):
+                                      report["checks"][number]["visible_status"] = js(browser, "[...document.querySelectorAll('#timeline article')].at(-1)?.innerText.slice(0,600)")
+                              except (RuntimeError, AssertionError, subprocess.SubprocessError, websocket.WebSocketException):
                                   pass
                       assert all(x["passed"] for x in report["checks"].values()), "Hay criterios abiertos"
               finally:
@@ -339,7 +352,8 @@ jobs:
           api-level: 34
           target: google_apis_playstore
           arch: x86_64
-          ram-size: 4608M
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           emulator-boot-timeout: 450
           script: '"$RUNNER_TEMP/dem-verify/bin/python" tests/browser_gemini_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv'
       - if: always()
