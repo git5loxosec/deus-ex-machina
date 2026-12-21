@@ -500,3 +500,24 @@ jobs:
               ;;
           esac
           exit "$failed"
+
+  graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparar Blender, Chromium y herramientas locales
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender python3-numpy
+          npm ci --prefix extras --ignore-scripts
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - run: cargo build --locked
+      - name: Verificar MCP, GLB, Three.js y Phaser en Vista
+        run: python3 tests/graphics.py

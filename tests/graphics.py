@@ -1,6 +1,9 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-import subprocess, os, tempfile, re
+import subprocess
+import os
+import tempfile
+import re
 
 temporary = tempfile.TemporaryDirectory()
 home = Path(temporary.name)
@@ -34,7 +37,24 @@ proposal = cli(
 assert not (folder / "modelo.glb").exists()
 ticket = re.search(r":approve ([a-f0-9]+)", proposal).group(1)
 assert "exit=0" in cli(":approve " + ticket)
-assert (folder / "modelo.glb").read_bytes()[:4] == b"glTF"
+model = folder / "modelo.glb"
+original = model.read_bytes()
+assert original[:4] == b"glTF"
+for tool, args in [
+    ("export_glb", '{"name":"modelo","objects":[{"shape":"cone"}]}'),
+    ("export_glb", '{"name":"../outside","objects":[{"shape":"cube"}]}'),
+    ("unlisted", "{}"),
+]:
+    rejected = subprocess.run(
+        ["node", str(tools / "client.mjs"), "blender", tool, args],
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        timeout=60,
+    )
+    assert rejected.returncode != 0
+    assert model.read_bytes() == original
+    assert not (folder.parent / "outside.glb").exists()
 proc = subprocess.Popen(
     [binary, "--serve", "-w", "0"], env=env, stdout=subprocess.PIPE, text=True
 )
@@ -81,6 +101,10 @@ try:
         f.locator('body[data-phaser=ok][data-meshes="2"][data-draws="2"]').wait_for(
             timeout=12000
         )
+        url = p.locator("#frame").get_attribute("src").split("?")[0]
+        base = p.url.split("/#")[0].rstrip("/")
+        assert p.request.get(base + url + "_dem/client.mjs").status == 404
+        assert p.request.get(base + url + "_dem/servers.json").status == 404
         print("Phaser pixel OK / meshes 2 / WebGL draws 2")
         b.close()
 finally:

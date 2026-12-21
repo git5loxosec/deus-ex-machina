@@ -294,11 +294,38 @@ fn same_tree(a: &Path, b: &Path) -> Result<bool> {
     if x.len() != y.len() {
         return Ok(false);
     }
+    // Reuse two fixed-size buffers across the entire tree, including binary assets.
+    let mut left = vec![0u8; 64 * 1024];
+    let mut right = vec![0u8; left.len()];
     for (l, r) in x.iter().zip(y.iter()) {
         if l.path != r.path || l.size != r.size || l.size > 32 * 1024 * 1024 {
             return Ok(false);
         }
-        if fs::read(a.join(&l.path))? != fs::read(b.join(&r.path))? {
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let mut current = options.open(a.join(&l.path))?;
+        let mut saved = options.open(b.join(&r.path))?;
+        let current_meta = current.metadata()?;
+        let saved_meta = saved.metadata()?;
+        if !current_meta.is_file()
+            || !saved_meta.is_file()
+            || current_meta.permissions() != saved_meta.permissions()
+        {
+            return Ok(false);
+        }
+        let mut remaining = l.size as usize;
+        while remaining > 0 {
+            let count = remaining.min(left.len());
+            current.read_exact(&mut left[..count])?;
+            saved.read_exact(&mut right[..count])?;
+            if left[..count] != right[..count] {
+                return Ok(false);
+            }
+            remaining -= count;
+        }
+        if current.read(&mut left[..1])? != 0 || saved.read(&mut right[..1])? != 0 {
             return Ok(false);
         }
     }
@@ -318,7 +345,7 @@ fn replace_tree(dir: &Path, src: Option<&Path>) -> Result<()> {
     let required = src.map(files).transpose()?.unwrap_or_default();
     let current = files(dir)?;
     for e in &current {
-        if !required.iter().any(|r| r.path == e.path) {
+        if required.binary_search_by(|r| r.path.cmp(&e.path)).is_err() {
             fs::remove_file(resolve(dir, &e.path)?)?;
         }
     }

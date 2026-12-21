@@ -1,7 +1,7 @@
 'use strict';
 window.Lab=(()=>{
   const sizes=[[320,580,'Compacto'],[360,800,'Móvil'],[768,1024,'Tablet'],[1366,768,'PC']];
-  const supported=path=>names.includes(path)||/^modules\/[a-z0-9-]+\.js$/.test(path);
+  const supported=path=>names.includes(path)||/^modules\/[a-z0-9_-]{1,48}\.js$/.test(path);
   const names=['portrait.js','release.js','history.js','palette.js','vision.js','plan.js','runtime.js','index.html','studio.css','studio.js','live.js','extension.js','lab.js','universe.js','missions.js'];
   const pane=$('labPane'),canvas=$('labCanvas'),watch=$('watchCode'),choice=$('labSize');
   let timer,serial=0,selected=null,current=null,autoKey='',pending=false;

@@ -72,6 +72,26 @@ fn revisions_and_stale_editor() {
     );
 }
 #[test]
+fn rollback_keeps_permission_only_changes_and_binary_tails() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Temp::new();
+    let path = d.0.join("scene.bin");
+    let mut data = vec![0; 65537];
+    atomic(&path, &data).unwrap();
+    snapshot(&d.0).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let conflicting = [
+        ("file".into(), Some("a".into()), "new".into()),
+        ("file/child".into(), Some("b".into()), "new".into()),
+    ];
+    assert!(apply(&d.0, &conflicting).is_err());
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    data[65536] = 42;
+    atomic(&path, &data).unwrap();
+    assert!(apply(&d.0, &conflicting).is_err());
+    assert_eq!(fs::read(path).unwrap(), data);
+}
+#[test]
 fn rollback_partial_batch() {
     let d = Temp::new();
     atomic(&d.0.join("keep"), b"base").unwrap();

@@ -139,7 +139,7 @@ assert(events.at(-1).type==='style','No envió el estilo');"""
                         palette=dict(label='Tema',
                             light=dict(background='#F7F5EF',surface='#FFFDF6',text='#172133'),
                             dark=dict(background='#101722',surface='#192433',text='#F5F0E4'))
-                        acts=[dict(tool='studio_module',name='tema-claro-oscuro',target='#send',
+                        acts=[dict(tool='studio_module',name='tema_claro_oscuro',target='#send',
                                    placement='before',theme_toggle=palette)]
                     elif invalid_event:
                         goal='Alternar colores de Studio'
@@ -155,7 +155,7 @@ assert(events.length===before+1,'El control no emitió una acción');"""
                         checks = [dict(part=i, selector='button', expect='count', value='1')
                                   for i in range(1, last_part)]
                         checks += [dict(part=last_part, selector='button', click=True, expect='event', value='theme')] * 2
-                        acts=[dict(tool='studio_module',name='tema-claro-oscuro',target='#send',placement='before',
+                        acts=[dict(tool='studio_module',name='tema_claro_oscuro',target='#send',placement='before',
                                    code=code,test=test,checks=checks)]
                     data=json.dumps(dict(response=json.dumps(dict(goal=goal,answer='Propuesta',actions=acts)))).encode()
                     self.send_response(200);self.send_header('Content-Type','application/json')
@@ -199,11 +199,11 @@ assert(events.length===before+1,'El control no emitió una acción');"""
             expect(q('.run').last).to_contain_text('se esperaba theme, se observó apply')
             expect(q('.run').last).to_contain_text('No se intentó una corrección automática')
             assert len(calls)==before_case+1
-            assert not (folder/'modules/tema-claro-oscuro.js').exists()
-            expect(control('tema-claro-oscuro')).to_have_count(0)
+            assert not (folder/'modules/tema_claro_oscuro.js').exists()
+            expect(control('tema_claro_oscuro')).to_have_count(0)
             apply('Crea un botón en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro')
-            assert (folder/'modules/tema-claro-oscuro.js').exists()
-            button=control('tema-claro-oscuro').get_by_role('button',name='Tema',exact=True)
+            assert (folder/'modules/tema_claro_oscuro.js').exists()
+            button=control('tema_claro_oscuro').get_by_role('button',name='Tema',exact=True)
             page.set_viewport_size({'width':360,'height':800})
             expect(button).to_be_visible()
             run_id=q('.run').last.get_attribute('data-task')
