@@ -64,6 +64,11 @@ pub fn read_only(q: &str) -> bool {
             .next()
             .unwrap_or(q),
     );
+    let (action, preservation) = intent::scoped_action(&n);
+    if preservation && intent::target(action).is_some() && !crate::resolution::read_only(q) {
+        return (glass(action) || wall(action) || chat(action))
+            && (prohibited(action) || guarded(action));
+    }
     (glass(&n) || wall(&n) || chat(&n)) && (prohibited(&n) || guarded(&n))
 }
 fn prohibited(n: &str) -> bool {

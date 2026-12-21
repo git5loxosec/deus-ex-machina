@@ -198,6 +198,18 @@ jobs:
               return until(updated, "Studio no acreditó la intervención de Gemini", 90)
           
           
+          def send_with_retry(socket, query):
+              for attempt in range(3):
+                  before = receipts(socket)
+                  submit(socket, query)
+                  provider = gemini_receipt(socket, before)
+                  last = js(socket, "[...document.querySelectorAll('#timeline article')].at(-1)?.innerText || ''")
+                  if "HTTP 503" not in last:
+                      return provider
+                  assert attempt < 2, "Gemini devolvió HTTP 503 en tres intentos"
+                  time.sleep(4 * (attempt + 1))
+          
+          
           def visual_change(probe, previous, background, effect):
               def verify():
                   state = probe()
@@ -237,16 +249,14 @@ jobs:
           
           def check46(socket, probe):
               previous = probe()
-              before = receipts(socket)
-              submit(socket, COMPLEX)
+              provider = send_with_retry(socket, COMPLEX)
               first = visual_change(probe, previous["revision"], "#17263a", "pulse")
-              first["provider"] = gemini_receipt(socket, before)
+              first["provider"] = provider
               scene = probe()["look"]["scene"]
-              before = receipts(socket)
-              submit(socket, REMOVE)
+              provider = send_with_retry(socket, REMOVE)
               second = visual_change(probe, first["revision"], "#17263a", "none")
               assert probe()["look"]["scene"] == scene, "Cambió la escena al quitar el pulso"
-              second["provider"] = gemini_receipt(socket, before)
+              second["provider"] = provider
               return [first, second]
           
           
@@ -257,7 +267,7 @@ jobs:
                   provider = gemini_receipt(socket, before)
                   def ready():
                       return js(socket, """document.querySelector('#labActivate') ? 'ready' :
-                          document.querySelector('#timeline')?.innerText.includes('HTTP 503') ? 'unavailable' : ''""")
+                          [...document.querySelectorAll('#timeline article')].at(-1)?.innerText.includes('HTTP 503') ? 'unavailable' : ''""")
                   status = until(ready, "Studio no propuso un módulo comprobable", 40)
                   if status == "ready":
                       break

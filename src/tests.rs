@@ -773,6 +773,8 @@ fn studio_surface_and_preservation_keep_project_boundaries() {
     assert!(crate::intent::needs_file("Añade un botón con brillo que abra el menú"));
     assert!(!allows_studio(DEFAULT, "En la interfaz de Studio, cambia mi página"));
     assert!(allows_studio(DEFAULT, "Retira el brillo de tu botón sin modificar el fondo"));
+    assert!(!crate::dialogue::read_only("Retira el brillo del botón de enviar sin modificar el fondo"));
+    assert!(crate::dialogue::read_only("Explica el fondo sin modificar nada"));
     assert!(!allows_studio(DEFAULT, "Describe tu interfaz sin modificar nada"));
 }
 
