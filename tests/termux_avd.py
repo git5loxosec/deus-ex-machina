@@ -115,11 +115,7 @@ def update(current, previous, vocab):
         payload = folder + "/bin/android-arm64"
         payload = folder + "/bin/android-x86_64"
         app("mkdir", "-p", payload)
-        installer = Path("install.sh").read_text()
-        line = 'if [[ "$arch" = aarch64 || "$arch" = arm64 ]]; then package=android-arm64; fi'
-        assert installer.count(line) == 1
-        installer = installer.replace(line, 'if [[ "$arch" = x86_64 ]]; then package=android-x86_64; fi')
-        put(folder + "/install.sh", installer.encode())
+        put(folder + "/install.sh", Path("install.sh").read_bytes())
         put(folder + "/Cargo.toml", Path("Cargo.toml").read_bytes())
         put(payload + "/dem", binary.read_bytes())
         put(payload + "/dem-idioma.dmv", vocab.read_bytes())
@@ -132,7 +128,7 @@ def update(current, previous, vocab):
     contains(cli(dest + "/dem", "Lee la página Plano del puente"), "Tramo Norte conservado")
     listing = app("sh", "-c", "sha256sum " + shlex.quote(dest) + "/dem.bak-*")
     assert hashlib.sha256(previous.read_bytes()).hexdigest() in listing
-    return "Instalación limpia y actualización con adaptador x86_64, contenido preservado y respaldo exacto."
+    return "Instalador sin modificar en Termux x86_64: prefijo limpio, actualización, datos conservados y respaldo exacto."
 
 
 def verify(current, previous, vocab, receipt):
