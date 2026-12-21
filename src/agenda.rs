@@ -784,6 +784,18 @@ enum Command<'a> {
     Step(&'a str),
 }
 
+fn requested_reminder(q: &str) -> Option<&str> {
+    if q.contains(['?', '¿', '|', ';']) || q.contains("=>") {
+        return None;
+    }
+    let q = strip(q, &["necesito", "quiero", "quisiera"])?;
+    let q = strip(q, &["que"])?;
+    let q = strip(q, &["me"])?;
+    let q = strip(q, &["avises", "recuerdes", "notifiques"])?;
+    let title = strip(q, &["para", "de"]).unwrap_or(q);
+    (!title.is_empty()).then_some(title)
+}
+
 fn scheduled_reminder(q: &str) -> Option<Command<'_>> {
     if q.contains(['?', '¿', '|', ';']) || q.contains("=>") {
         return None;
@@ -797,18 +809,22 @@ fn scheduled_reminder(q: &str) -> Option<Command<'_>> {
         "manana" => "manana",
         _ => return None,
     };
-    let title = strip(
-        rest.trim_start_matches(|c: char| c.is_whitespace() || c == ','),
-        &[
-            "necesito un recordatorio para",
-            "pon un recordatorio para",
-            "programa un recordatorio para",
-            "recuerdame",
-            "avisame",
-        ],
-    )?
-    .trim_end_matches('.')
-    .trim_end();
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+    let title = requested_reminder(rest)
+        .or_else(|| {
+            strip(
+                rest,
+                &[
+                    "necesito un recordatorio para",
+                    "pon un recordatorio para",
+                    "programa un recordatorio para",
+                    "recuerdame",
+                    "avisame",
+                ],
+            )
+        })?
+        .trim_end_matches('.')
+        .trim_end();
     if title.is_empty() {
         return None;
     }
@@ -857,6 +873,9 @@ fn command(raw: &str) -> Option<Command<'_>> {
     let q = request(raw);
     if let Some(reminder) = scheduled_reminder(raw.trim()) {
         return Some(reminder);
+    }
+    if let Some(title) = requested_reminder(raw.trim()) {
+        return Some(Command::Add(title, true));
     }
     if reminder_listing(q) {
         return Some(Command::ShowReminders);
@@ -1734,6 +1753,22 @@ pub fn list(store: &Store) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subordinate_reminder_uses_the_same_deadline_validation() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let prompt = "Quisiera que me notifiques para retirar el sello Álamo mañana a las 14:52.";
+        let Some(Command::Add(title, true)) = command(prompt) else {
+            panic!("No se reconoció un aviso");
+        };
+        let item = task(&db, title, true)?;
+        assert_eq!(item.title, "retirar el sello Álamo");
+        assert_eq!(item.due, Some(due(&db, "mañana a las 14:52")?));
+        assert!(task(&db, "retirar el sello", true).is_err());
+        assert!(command("No quiero que me avises para salir mañana a las 08:00.").is_none());
+        assert!(command("¿Quiero que me avises para salir mañana a las 08:00?").is_none());
+        Ok(())
+    }
 
     #[test]
     fn a_leading_deadline_keeps_the_reminder_title_and_exact_time() -> Result<()> {
