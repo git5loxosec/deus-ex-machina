@@ -192,7 +192,13 @@ const rgb = /^#[\da-f]{6}$/i.test(current)
   ? [1,3,5].map(at => parseInt(current.slice(at,at+2),16)) : [0,0,0];
 let light = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2] > 145;
 render(light);
-root.append(button);
+if (inSettings) {
+  const row = document.createElement('div');
+  row.append(button);
+  root.append(row);
+} else {
+  root.append(button);
+}
 button.addEventListener('click', async () => {
   const next = !light;
   button.disabled = true;
