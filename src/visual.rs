@@ -268,6 +268,14 @@ fn bare_motif(n: &str) -> bool {
     && !has(n,"quita|remueve|borra|elimina|retira|deshaz|agrega al|cambia el color")
 }
 
+pub(crate) fn scoped_control(id: &str, n: &str) -> bool {
+    matches!(id, DEFAULT | STUDIO)
+        && intent::target(n) == Some("send")
+        && has(n, "boton|control|flecha")
+        && intent::scoped_action(n).1
+        && !intent::project_ref(n)
+}
+
 pub fn resolve(id: &str, q: &str, m: &Memory, before: Option<&str>) -> Result<Option<Intent>> {
     if q.len() > 440
         || q.starts_with(':')
@@ -301,7 +309,9 @@ pub fn resolve(id: &str, q: &str, m: &Memory, before: Option<&str>) -> Result<Op
     }
     let prior = previous(m, before)?;
     let (_, preservation) = intent::scoped_action(&n);
-    if (studio || (prior == Some(Chat) && preservation && intent::target(&n).is_some()))
+    if (studio
+        || scoped_control(id, &n)
+        || (prior == Some(Chat) && preservation && intent::target(&n).is_some()))
         && intent::mutation(id, q)
         && !crate::resolution::read_only(q)
         && !crate::dialogue::read_only(q)

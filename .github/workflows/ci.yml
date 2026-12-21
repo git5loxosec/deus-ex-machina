@@ -252,9 +252,19 @@ jobs:
           
           def check49(socket, probe, reconnect):
               before = receipts(socket)
-              submit(socket, THEME)
-              provider = gemini_receipt(socket, before)
-              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=65))
+              for attempt in range(3):
+                  submit(socket, THEME)
+                  provider = gemini_receipt(socket, before)
+                  def ready():
+                      return js(socket, """document.querySelector('#labActivate') ? 'ready' :
+                          document.querySelector('#timeline')?.innerText.includes('HTTP 503') ? 'unavailable' : ''""")
+                  status = until(ready, "Studio no propuso un módulo comprobable", 40)
+                  if status == "ready":
+                      break
+                  assert attempt < 2, "Gemini devolvió HTTP 503 en tres intentos"
+                  before = receipts(socket)
+                  time.sleep(4 * (attempt + 1))
+              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=25))
               print("Gemini propuso el módulo. Studio está comprobando la copia.", flush=True)
               with closing(reconnect()) as updated:
                   return theme_states(updated, probe, provider)

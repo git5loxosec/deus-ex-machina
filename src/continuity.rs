@@ -556,6 +556,13 @@ pub fn resolve(
     infer: bool,
 ) -> Result<(Intent, Option<Run>)> {
     if infer {
+        // Una orden a un control de Studio con restricciones propias no es
+        // una respuesta breve al turno anterior.
+        if crate::visual::scoped_control(id, &language(q)) {
+            if let Some(action) = crate::visual::resolve(id, q, mem, before)? {
+                return Ok((action, None));
+            }
+        }
         if let Some(next) = crate::conversation::named(q, mem, before)? {
             return Ok(next);
         }
