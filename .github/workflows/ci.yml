@@ -1,7 +1,7 @@
 name: Binario Android para prueba privada
 on:
   push:
-    branches: [prueba/github-oauth-avd]
+    branches: [prueba/arm64-aceptacion-48-53]
 permissions:
   contents: read
 jobs:
@@ -11,24 +11,28 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Compilar DEM con Bionic para el AVD
+          ref: dba1173ea465b7b3e88a33ad52a0cd3a5fb2b261
+      - name: Compilar DEM con Bionic ARM64
         run: |
           set -euo pipefail
-          rustup target add x86_64-linux-android
+          rustup target add aarch64-linux-android
           ndk="$ANDROID_HOME/ndk/27.2.12479018"
           if [[ ! -d "$ndk" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
           fi
-          export CC_x86_64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
-          export AR_x86_64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
-          cargo build --locked --target x86_64-linux-android
-          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug target/x86_64-linux-android/debug/deus-ex-machina
+          export CC_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --target aarch64-linux-android
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug target/aarch64-linux-android/debug/deus-ex-machina
           python3 scripts/vectores.py
+          readelf -h target/aarch64-linux-android/debug/deus-ex-machina
+          readelf -l target/aarch64-linux-android/debug/deus-ex-machina | grep '/system/bin/linker64'
+          sha256sum target/aarch64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - uses: actions/upload-artifact@v4
         with:
-          name: DEM-Android-x86_64
+          name: DEM-Android-ARM64
           path: |
-            target/x86_64-linux-android/debug/deus-ex-machina
+            target/aarch64-linux-android/debug/deus-ex-machina
             bin/dem-idioma.dmv
           retention-days: 1
