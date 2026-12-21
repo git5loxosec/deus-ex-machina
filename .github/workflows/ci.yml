@@ -61,7 +61,7 @@ jobs:
               device.shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
           
           
-          def wait_for(*labels, onboarding=False, seconds=55):
+          def wait_for(*labels, resource_id=None, onboarding=False, seconds=40):
               deadline = time.monotonic() + seconds
               choices = {label.casefold() for label in labels}
               nodes = []
@@ -72,7 +72,7 @@ jobs:
                   except (subprocess.SubprocessError, ET.ParseError):
                       continue
                   for node in nodes:
-                      if ((matches(node, choices) or (onboarding and node.get("resource-id", "").endswith(("/url_bar", "/search_box_text")) and "search or type url" in choices))
+                      if ((matches(node, choices) or (resource_id and node.get("resource-id") == resource_id) or (onboarding and node.get("resource-id", "").endswith(("/url_bar", "/search_box_text")) and "search or type url" in choices))
                               and node.get("bounds") != "[0,0][0,0]"):
                           return node
                   if onboarding:
@@ -81,9 +81,11 @@ jobs:
                           tap(action)
                   time.sleep(0.4)
               # Never print the Chrome address bar or the ephemeral studio key.
-              controls = [(node.get("package"), node.get("class"), node.get("resource-id"),
-                           [label for label in (*labels, *ONBOARDING) if matches(node, {label.casefold()})])
-                          for node in nodes]
+              controls = [(node.get("class"), node.get("resource-id"),
+                           node.get("text"), node.get("content-desc"))
+                          for node in nodes if node.get("resource-id") not in
+                          ("com.android.chrome:id/url_bar", "com.android.chrome:id/search_box_text", "prompt")
+                          and all("key=" not in node.get(k, "") for k in ("text", "content-desc"))]
               raise RuntimeError(f"Chrome did not expose {labels}. Android controls: {controls[:80]}")
           
           
@@ -116,13 +118,14 @@ jobs:
                               ["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])],
                           capture_output=True, timeout=15)
                       assert launched.returncode == 0, "No se pudo abrir Studio en Chrome"
-                      tap(wait_for("Tarea para DEM", "Escribe una tarea para DEM…", onboarding=True))
+                      tap(wait_for("Tarea para DEM", resource_id="prompt", onboarding=True))
                       device.shell("input", "text", ":exportar")
-                      device.shell("input", "keyevent", "KEYCODE_BACK")
-                      tap(wait_for("Enviar tarea"))
+                      if "mInputShown=true" in device.shell("dumpsys", "input_method"):
+                          device.shell("input", "keyevent", "KEYCODE_BACK")
+                      tap(wait_for("Enviar tarea", resource_id="send"))
                       print("Solicitud enviada desde Studio.", flush=True)
-                      tap(wait_for("Revisar archivo"))
-                      save = wait_for("Guardar copia")
+                      tap(wait_for("Revisar archivo", "Review file", "Check file"))
+                      save = wait_for("Guardar copia", "Save copy", "Save a copy")
                       device.shell("test", "!", "-e", destination)
                       tap(save)
                       print("Guardar copia pulsado en Chrome.", flush=True)
