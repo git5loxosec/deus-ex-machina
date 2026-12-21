@@ -742,7 +742,7 @@ assert(cube.style.transform!==start,'El cubo no gira');"#.into(),
     Some(Plan {
         intent: Some(crate::agent::Purpose::Cambio),
         goal: "Proponer un cubo 3D local para Studio".into(),
-        answer: "El proveedor no está disponible. Preparé un módulo CSS con seis caras que gira al tocarlo. Es una alternativa parcial para revisar. No se usó Blender ni se convirtió toda la interfaz.".into(),
+        answer: "Preparé un módulo CSS con seis caras que gira al tocarlo. Es una alternativa parcial para revisar. No se usó Blender ni se convirtió toda la interfaz.".into(),
         actions: vec![compile(&spec).ok()?],
         more: false,
     })

@@ -30,7 +30,10 @@ class Fixture(BaseHTTPRequestHandler):
         plan = dict(intent="consulta", goal="Consultar manual", actions=[], answer="Sin datos")
         if "Convierte" in data["peticion"]:
             assert data["proyecto"]["id"]=="dem-studio"
-            if not data["ajuste"]:
+            if "fallo simulado" in data["peticion"]:
+                plan.update(intent="cambio", actions=[dict(tool="studio_module",name="nombre inválido",
+                    target="#module-float",placement="append",code="void 0;",test="assert(true);")])
+            elif not data["ajuste"]:
                 plan.update(intent="cambio", actions=[dict(tool="ui_inspect",target="#inexistente")])
             else:
                 assert "ui_inspect" in data["ajuste"]
@@ -114,7 +117,7 @@ with tempfile.TemporaryDirectory() as home:
         assert run["status"]=="pending", (run["status"],run["provider"],run["rounds"])
         if live and run["provider"]=="Editor local":
             assert "modules/cubo-3d.js" in row[1] and "alternativa parcial" in run["reply"]
-            print("Proveedor indisponible para 3D, se verificó la alternativa local")
+            print("3D local tras rechazo de módulo" if "validación" in run["reply"] else "3D local por indisponibilidad del proveedor")
         else:
             assert ("Gemini" if live else "Ollama") in run["provider"]
         assert any(step["tool"] in ("write_file","patch_file") for step in run["steps"])
@@ -134,4 +137,12 @@ with tempfile.TemporaryDirectory() as home:
         ask("Modifica el archivo notas.txt usando un anclaje único")
         assert json.loads(rows("select data from runs order by seq desc limit 1")[0][0])["status"]=="pending"
         print("OK bloqueo de repetición y reconsideración al cambiar el archivo")
+        env["DEM_WORKSPACE"]=home+"/malformed"
+        ask("Convierte tu interfaz de DEM Studio en 3D. Prepara una alternativa local con un cubo 3D en CSS para el fallo simulado.")
+        with sqlite3.connect(Path(env["DEM_WORKSPACE"])/"projects/dem-studio/.presence/memory.db") as db:
+            raw,todo=db.execute("select data,todo from runs order by seq desc limit 1").fetchone()
+        result=json.loads(raw)
+        assert result["status"]=="pending" and result["provider"]=="Editor local"
+        assert "validación" in result["reply"] and "modules/cubo-3d.js" in todo and "void 0;" not in todo
+        print("OK módulo inválido descartado y alternativa local sin ejecutar")
         http.shutdown()

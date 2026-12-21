@@ -998,21 +998,24 @@ impl Presence {
                 _=stop.notified()=>bail!("Tarea detenida"),
                 result=router.plan(&r.mode,&system,&input)=>result,
             };
+            let can_offer_cube = id == projects::STUDIO
+                && permit_ui
+                && changing
+                && !read_only
+                && !crate::mission::done_file(r)
+                && r.steps.iter().all(|s| {
+                    matches!(
+                        s.tool.as_str(),
+                        "list_dir" | "read_file" | "search" | "ui_inspect" | "check"
+                    )
+                });
             let result = result.or_else(|err| {
-                if id == projects::STUDIO
-                    && permit_ui
-                    && changing
-                    && !read_only
-                    && !crate::mission::done_file(r)
-                    && r.steps.iter().all(|s| {
-                        matches!(
-                            s.tool.as_str(),
-                            "list_dir" | "read_file" | "search" | "ui_inspect" | "check"
-                        )
-                    })
+                if can_offer_cube
                     && (router.names().is_empty() || err.to_string().contains("HTTP 503"))
                 {
-                    if let Some(plan) = crate::component::offline_cube(&scope, &m.dir) {
+                    if let Some(mut plan) = crate::component::offline_cube(&scope, &m.dir) {
+                        plan.answer
+                            .insert_str(0, "El proveedor no está disponible. ");
                         return Ok(("Editor local".to_owned(), plan));
                     }
                 }
@@ -1085,6 +1088,7 @@ impl Presence {
             if plan.intent == Some(agent::Purpose::Cambio) && !read_only {
                 changing = true;
             }
+            let original_objective = can_offer_cube.then(|| r.objective.clone());
             let layout = if id == projects::STUDIO {
                 crate::component::place_floating(&mut plan, &scope)
             } else {
@@ -1101,10 +1105,27 @@ impl Presence {
                 .and_then(|_| crate::objective::validate(&plan, r))
                 .and_then(|_| crate::component::expand(&mut plan, id))
             {
-                ensure!(retries < 2, "{e}");
-                correction = e.to_string();
-                retries += 1;
-                continue;
+                // Discard probes belonging to a rejected module before retrying.
+                if let Some(original) = original_objective {
+                    r.objective = original;
+                    r.criteria = crate::objective::requirements(&r.objective);
+                }
+                if retries < 2 {
+                    correction = e.to_string();
+                    retries += 1;
+                    continue;
+                }
+                ensure!(can_offer_cube, "{e}");
+                let Some(mut fallback) = crate::component::offline_cube(&scope, &m.dir) else {
+                    return Err(e);
+                };
+                fallback.answer.insert_str(
+                    0,
+                    "La propuesta del modelo no superó la validación del módulo. ",
+                );
+                r.objective.needs_review = true;
+                r.provider = "Editor local".into();
+                plan = fallback;
             }
             let files = crate::mission::done_file(r);
             let acted = files
