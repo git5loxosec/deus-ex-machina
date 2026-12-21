@@ -172,6 +172,7 @@ jobs:
               until(lambda: js(socket, "!!document.querySelector('#prompt') && !document.querySelector('#send').disabled"),
                     "Studio no aceptó la entrada")
               js(socket, "document.querySelector('#prompt').focus()")
+              js(socket, "document.querySelector('#prompt').select()")
               cdp(socket, "Input.insertText", {"text": query})
               assert js(socket, "document.querySelector('#prompt').value") == query
               if "mInputShown=true" in device.shell("dumpsys", "input_method"):
@@ -229,8 +230,17 @@ jobs:
               previous = probe()
               before = receipts(socket)
               submit(socket, COMPLEX)
-              first = visual_change(probe, previous["revision"], "#17263a", "pulse")
-              first["provider"] = gemini_receipt(socket, before)
+              first_provider = gemini_receipt(socket, before)
+              try:
+                  first = visual_change(probe, previous["revision"], "#17263a", "pulse")
+              except RuntimeError:
+                  assert js(socket, "document.querySelector('#timeline')?.innerText.includes('pedir confirmación')"), "El plan compuesto terminó sin aplicar sus ajustes"
+                  before = receipts(socket)
+                  submit(socket, "Sí, aplica ahora los dos cambios en tu propia interfaz de Studio: fondo #17263A y pulso solo en Enviar. Conserva los demás controles.")
+                  first_provider = gemini_receipt(socket, before)
+                  first = visual_change(probe, previous["revision"], "#17263a", "pulse")
+                  first["confirmed_followup"] = True
+              first["provider"] = first_provider
               scene = probe()["look"]["scene"]
               before = receipts(socket)
               submit(socket, REMOVE)
@@ -244,8 +254,18 @@ jobs:
               before = receipts(socket)
               submit(socket, THEME)
               provider = gemini_receipt(socket, before)
-              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=75))
-              print("Gemini propuso el módulo; Studio recibió la aprobación para ensayarlo.", flush=True)
+              tap(wait_for(resource_id="labRepair", seconds=65))
+              tap(wait_for("Probar y corregir", resource_id="labRun"))
+              print("Gemini propuso el módulo; Studio medirá las reparaciones en su copia de ensayo.", flush=True)
+              control = wait_for("Guardar versión", "Save version", seconds=190)
+              tap(control)
+              with closing(reconnect()) as updated:
+                  def next_version():
+                      return js(updated, "[...document.querySelectorAll('button')].find(b=>/^Activar v[0-9]+$/.test(b.textContent))?.textContent")
+                  choice = until(next_version, "Studio no ofreció activar la versión comprobada", 35)
+              tap(wait_for(choice))
+              tap(wait_for("Activar cambios", "Activate changes"))
+              time.sleep(2)
               with closing(reconnect()) as updated:
                   return theme_states(updated, probe, provider)
           
@@ -255,8 +275,8 @@ jobs:
                   result = module_button(socket)
                   if not result:
                       state = js(socket, "[...document.querySelectorAll('.labProgress strong')].map(x=>x.textContent)")
-                      if state:
-                          print("Laboratorio:", state[-1], flush=True)
+                      if state and state[-1] == 'Error':
+                          raise RuntimeError('Studio rechazó el módulo en el laboratorio')
                   return result
               until(available, "No se activó un módulo con botón", 105)
               states = []
