@@ -214,9 +214,8 @@ jobs:
           
           
           def click(socket, point):
-              for event in ("mousePressed", "mouseReleased"):
-                  cdp(socket, "Input.dispatchMouseEvent", {"type": event, **point,
-                      "button": "left", "clickCount": 1, "pointerType": "touch"})
+              cdp(socket, "Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+              cdp(socket, "Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
           
           
           def check46(socket, probe):
@@ -234,12 +233,25 @@ jobs:
               return [first, second]
           
           
-          def check49(socket, probe):
+          def check49(socket, probe, reconnect):
               before = receipts(socket)
               submit(socket, THEME)
               provider = gemini_receipt(socket, before)
               tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=75))
-              until(lambda: module_button(socket), "No se activó un módulo con botón", 105)
+              print("Gemini propuso el módulo; Studio recibió la aprobación para ensayarlo.", flush=True)
+              with closing(reconnect()) as updated:
+                  return theme_states(updated, probe, provider)
+          
+          
+          def theme_states(socket, probe, provider):
+              def available():
+                  result = module_button(socket)
+                  if not result:
+                      state = js(socket, "[...document.querySelectorAll('.labProgress strong')].map(x=>x.textContent)")
+                      if state:
+                          print("Laboratorio:", state[-1], flush=True)
+                  return result
+              until(available, "No se activó un módulo con botón", 105)
               states = []
               for _ in range(2):
                   current = probe()
@@ -288,15 +300,23 @@ jobs:
                       assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
                       wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
                       port = device.adb("forward", "tcp:0", "localabstract:chrome_devtools_remote")
-                      with closing(chrome_socket(host, port)) as socket:
-                          for number, check in [("49", check49), ("46", check46)]:
+                      def reconnect():
+                          return chrome_socket(host, port)
+                      for number, check in [("46", check46), ("49", check49)]:
+                          try:
+                              with closing(reconnect()) as socket:
+                                  inputs = (socket, lambda: live(base, session, host))
+                                  evidence = check(*inputs, reconnect) if number == "49" else check(*inputs)
+                              report["checks"][number] = {"passed": True, "evidence": evidence}
+                          except (RuntimeError, AssertionError, subprocess.SubprocessError,
+                                  websocket.WebSocketException) as err:
+                              report["checks"][number] = {"passed": False, "reason": str(err)}
                               try:
-                                  report["checks"][number] = {"passed": True, "evidence": check(
-                                      socket, lambda: live(base, session, host))}
-                              except (RuntimeError, AssertionError, subprocess.SubprocessError,
-                                      websocket.WebSocketException) as err:
-                                  report["checks"][number] = {"passed": False, "reason": str(err)}
-                                  report["checks"][number]["receipts"] = receipts(socket)
+                                  with closing(reconnect()) as browser:
+                                      report["checks"][number]["receipts"] = receipts(browser)
+                                      report["checks"][number]["lab"] = js(browser, "[...document.querySelectorAll('.labProgress strong')].map(x=>x.textContent)")
+                              except (RuntimeError, AssertionError, websocket.WebSocketException):
+                                  pass
                       assert all(x["passed"] for x in report["checks"].values()), "Hay criterios abiertos"
               finally:
                   receipt = json.dumps(report, ensure_ascii=False, indent=2)
@@ -319,7 +339,7 @@ jobs:
           api-level: 34
           target: google_apis_playstore
           arch: x86_64
-          ram-size: 3072M
+          ram-size: 4608M
           emulator-boot-timeout: 450
           script: '"$RUNNER_TEMP/dem-verify/bin/python" tests/browser_gemini_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv'
       - if: always()
