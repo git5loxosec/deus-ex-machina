@@ -220,7 +220,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: b1e1d943b8742e30d3dced7fa6f2256ccbfd4d62
+          ref: 909a2724430ca4f2f73eb18e27d0a59fc4d6b6c5
       - uses: actions/download-artifact@v4
         with:
           name: DEM-idioma
@@ -253,7 +253,7 @@ jobs:
           bash scripts/probar_arm64.sh --build-tree "$PWD"
       - name: Verificar el ZIP de ensayo sin publicarlo
         run: |
-          python3 scripts/empaquetar_ensayo.py --revision "b1e1d943b8742e30d3dced7fa6f2256ccbfd4d62"
+          python3 scripts/empaquetar_ensayo.py --revision "909a2724430ca4f2f73eb18e27d0a59fc4d6b6c5"
           stage="$(mktemp -d)"
           unzip -q dist/*-Termux-Ensayo-*.zip -d "$stage"
           bash "$stage/ensayo.sh" --comprobar
