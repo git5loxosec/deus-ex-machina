@@ -779,6 +779,29 @@ fn studio_surface_and_preservation_keep_project_boundaries() {
 }
 
 #[test]
+fn typed_theme_compiles_real_theme_operations_and_checks() {
+    use crate::{agent::{Action, Plan}, component};
+    let query = "Añade en tu interfaz un interruptor para alternar el modo oscuro y claro";
+    assert!(component::requests_theme_toggle(query));
+    let mut plan: Plan = serde_json::from_value(serde_json::json!({
+        "goal":"Cambiar tema", "answer":"Interruptor", "actions":[{
+            "tool":"studio_module", "name":"tema", "target":"#module-float", "placement":"append",
+            "theme_toggle":{
+                "label":"Luz", "light":{"background":"#FFFFFF","surface":"#EEEEEE","text":"#151515"},
+                "dark":{"background":"#111111","surface":"#222222","text":"#FFFFFF"}
+            }
+        }]
+    })).unwrap();
+    component::prepare_theme(&mut plan, true, 2).unwrap();
+    let Action::StudioModule(spec) = &plan.actions[0] else { panic!() };
+    assert_eq!(spec.checks.iter().map(|c| c.part).collect::<Vec<_>>(), vec![1, 2]);
+    assert!(spec.checks.iter().all(|c| c.click && c.value == "theme"));
+    assert!(spec.code.contains("await ui.theme"));
+    assert!(spec.test.contains("actual.length === 2"));
+    component::expand(&mut plan, STUDIO).unwrap();
+}
+
+#[test]
 fn live_modules_are_versioned_and_can_be_removed_and_restored() {
     let temp = Temp::new();
     let store = Store::new(temp.0.clone()).unwrap();

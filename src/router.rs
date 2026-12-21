@@ -44,7 +44,12 @@ fn plan_schema() -> Value {
                     "name":{"type":"string"},"placement":{"type":"string"},"command":{"type":"string"},
                     "code":{"type":"string"},"css":{"type":"string"},"test":{"type":"string"},"mode":{"type":"string"},
                     "changes":{"type":"array","items":{"type":"object","additionalProperties":true}},
-                    "checks":{"type":"array","items":{"type":"object","additionalProperties":true}}
+                    "checks":{"type":"array","items":{"type":"object","additionalProperties":true}},
+                    "theme_toggle":{"type":"object","additionalProperties":false,"required":["label","light","dark"],"properties":{
+                        "label":{"type":"string"},
+                        "light":{"type":"object","additionalProperties":false,"required":["background","surface","text"],"properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}},
+                        "dark":{"type":"object","additionalProperties":false,"required":["background","surface","text"],"properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}}
+                    }}
                 },
                 "required":["tool"],"additionalProperties":false
             }},

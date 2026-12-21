@@ -875,6 +875,7 @@ impl Presence {
         };
         let permit_ui = crate::intent::allows_studio(id, &scope);
         let need_code = crate::intent::needs_file(&scope);
+        let theme_toggle = id == projects::STUDIO && crate::component::requests_theme_toggle(&scope);
         let read_only = crate::resolution::read_only(&r.prompt)
             || crate::resolution::read_only(&scope)
             || crate::dialogue::read_only(&r.prompt)
@@ -887,7 +888,7 @@ impl Presence {
             let missing = crate::review::pending(r);
             let ui = self.live.context(id, &r.client)?;
             let base = ui["revision"].as_u64();
-            let input=json!({"destino_visual":r.visual_scope,"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":r.objective.destination,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"solo_lectura":read_only,"pruebas_pendientes":missing,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
+            let input=json!({"destino_visual":r.visual_scope,"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":r.objective.destination,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"interaccion_tipificada":theme_toggle.then_some("theme_toggle"),"solo_lectura":read_only,"pruebas_pendientes":missing,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
             r.rounds += 1;
             r.status = "planning".into();
             m.save(r, None)?;
@@ -940,6 +941,7 @@ impl Presence {
                 Ok(())
             };
             if let Err(e) = layout
+                .and_then(|_| crate::component::prepare_theme(&mut plan, theme_toggle && !read_only, r.objective.parts.len()))
                 .and_then(|_| crate::objective::validate(&plan, r))
                 .and_then(|_| crate::component::expand(&mut plan, id))
             {

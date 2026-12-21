@@ -63,7 +63,10 @@ pub struct Spec {
     pub name: String,
     pub target: String,
     pub placement: String,
+    #[serde(default)]
     pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_toggle: Option<ThemeToggle>,
     #[serde(default)]
     pub css: String,
     #[serde(default)]
@@ -71,6 +74,153 @@ pub struct Spec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<crate::objective::Expectation>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeToggle {
+    label: String,
+    light: ThemeColors,
+    dark: ThemeColors,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeColors {
+    background: String,
+    surface: String,
+    text: String,
+}
+
+fn luminance(hex: &str) -> f64 {
+    let channels = [1, 3, 5].map(|start| {
+        let value = f64::from(u8::from_str_radix(&hex[start..start + 2], 16).unwrap()) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+}
+
+impl ThemeColors {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            [&self.background, &self.surface, &self.text].into_iter().all(|c| crate::live::color(c)),
+            "background, surface y text deben ser colores #RRGGBB."
+        );
+        let text = luminance(&self.text);
+        for surface in [&self.background, &self.surface] {
+            let surface = luminance(surface);
+            ensure!(
+                (text.max(surface) + 0.05) / (text.min(surface) + 0.05) >= 4.5,
+                "El color del texto debe distinguirse del fondo y de la superficie en cada tema."
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn requests_theme_toggle(query: &str) -> bool {
+    let n = language(query);
+    feature(&n)
+        && has(&n, "tema|temas|modo|theme")
+        && has(&n, "alternar|alternar entre|alternativo|conmutar|intercambiar|toggle|cambiar entre")
+        && has(&n, "claro|clara|light")
+        && has(&n, "oscuro|oscura|dark")
+}
+
+fn materialize_theme(spec: &mut Spec, parts: usize) -> Result<()> {
+    let Some(theme) = spec.theme_toggle.take() else {
+        return Ok(());
+    };
+    ensure!(
+        !theme.label.trim().is_empty() && theme.label.chars().count() <= 64,
+        "El interruptor de tema necesita una etiqueta de hasta 64 caracteres."
+    );
+    theme.light.validate()?;
+    theme.dark.validate()?;
+    ensure!(
+        luminance(&theme.light.background) >= 0.45 && luminance(&theme.dark.background) <= 0.16,
+        "Usa un fondo claro en light y un fondo oscuro en dark."
+    );
+    let data = serde_json::to_string(&theme)?;
+    spec.code = format!("const toggle = {data};\n{THEME_MOUNT}");
+    spec.test = format!("const toggle = {data};\n{THEME_TEST}");
+    spec.checks.retain(|check| check.part > 2);
+    for (offset, part) in [1, 2.min(parts.max(1))].into_iter().enumerate() {
+        spec.checks.insert(offset, crate::objective::Expectation {
+            part: part as u8,
+            selector: "button".into(),
+            click: true,
+            expect: "event".into(),
+            value: "theme".into(),
+        });
+    }
+    Ok(())
+}
+
+const THEME_MOUNT: &str = r#"
+const button = document.createElement('button');
+button.type = 'button';
+button.className = 'secondary';
+button.textContent = toggle.label;
+const current = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+const rgb = /^#[\da-f]{6}$/i.test(current)
+  ? [1,3,5].map(at => parseInt(current.slice(at,at+2),16)) : [0,0,0];
+let light = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2] > 145;
+button.setAttribute('aria-pressed', String(light));
+root.append(button);
+button.addEventListener('click', async () => {
+  const next = !light;
+  button.disabled = true;
+  try {
+    await ui.theme(next ? toggle.light : toggle.dark);
+    light = next;
+    button.setAttribute('aria-pressed', String(light));
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}, {signal});
+"#;
+
+const THEME_TEST: &str = r#"
+const button = root.querySelector('button');
+const from = events.length;
+const initial = button.getAttribute('aria-pressed');
+for (let i=0;i<2;i++) {
+  button.click();
+  await Promise.resolve();
+  assert(button.getAttribute('aria-pressed') === (i===0 ? String(initial==='false') : initial),
+    'El interruptor no cambió de estado tras confirmar el tema');
+}
+const actual = events.slice(from).filter(event => event.type === 'theme');
+const expected = initial === 'true' ? [toggle.dark,toggle.light] : [toggle.light,toggle.dark];
+assert(actual.length === 2 && expected.every((palette,i) =>
+  ['background','surface','text'].every(key => palette[key] === actual[i].value[key])),
+  'Cada toque debe emitir la paleta completa del estado correspondiente');
+"#;
+
+pub fn prepare_theme(plan: &mut Plan, required: bool, parts: usize) -> Result<()> {
+    if required && !plan.actions.is_empty()
+        && !plan.actions.iter().all(|a| matches!(a, Action::UiInspect { .. }
+            | Action::ReadFile { .. } | Action::ListDir { .. } | Action::Search { .. }))
+    {
+        ensure!(
+            plan.actions.len() == 1
+                && matches!(plan.actions.first(), Some(Action::StudioModule(spec)) if spec.theme_toggle.is_some()),
+            "Para esta interacción devuelve un studio_module con theme_toggle (label, light y dark). No incluyas parches ni JavaScript auxiliar."
+        );
+    }
+    for action in &mut plan.actions {
+        if let Action::StudioModule(spec) = action {
+            materialize_theme(spec, parts)?;
+        }
+    }
+    Ok(())
+}
+
 fn js(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
@@ -78,6 +228,17 @@ fn valid(p: &str) -> bool {
     matches!(p, "before" | "after" | "append" | "prepend" | "replace")
 }
 pub fn compile(s: &Spec) -> Result<Action> {
+    let prepared;
+    let s = if s.theme_toggle.is_some() {
+        prepared = {
+            let mut typed = s.clone();
+            materialize_theme(&mut typed, 2)?;
+            typed
+        };
+        &prepared
+    } else {
+        s
+    };
     ensure!(
         projects::valid_id(&s.name),
         "Usa un nombre de módulo en minúsculas sin espacios."
