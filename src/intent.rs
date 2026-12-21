@@ -120,7 +120,7 @@ pub(crate) fn studio_surface(n: &str) -> bool {
     })
 }
 pub(crate) fn self_ref(n: &str) -> bool {
-    studio_surface(n) || has(n,"la ui|tu interfaz|tu propia interfaz|tu ui|tu web ui|tu webui|tu propia web|tu pantalla|tu fondo|tu apariencia|tu universo|la interfaz de dem|de dem|en dem|dem studio|tu studio|mi studio|studio en vivo|esta interfaz|studio css|studio js|extension js|live js|universe js|este chat|tu chat|tu boton de enviar|tu codigo de studio|mi interfaz de dem|la web ui|la webui|tu boton|tu orbe|tu esfera")
+    (has(n, "ajustes|settings") && crate::component::feature(n)) || studio_surface(n) || has(n,"la ui|tu interfaz|tu propia interfaz|tu ui|tu web ui|tu webui|tu propia web|tu pantalla|tu fondo|tu apariencia|tu universo|la interfaz de dem|de dem|en dem|dem studio|tu studio|mi studio|studio en vivo|esta interfaz|studio css|studio js|extension js|live js|universe js|este chat|tu chat|tu boton de enviar|tu codigo de studio|mi interfaz de dem|la web ui|la webui|tu boton|tu orbe|tu esfera")
 }
 pub(crate) fn project_ref(n: &str) -> bool {
     has(n,"index html|style css|styles css|mi pagina|mi app|mi web|mi sitio|mi proyecto|el proyecto|del proyecto|la aplicacion|el sitio|mi juego|la landing|mi landing|en index html|vista previa|mi tienda|mi interfaz web|mi aplicacion|una pagina|una web|un sitio|una app|mi portafolio|el juego|mi portafolio|landing page|esta web|este proyecto|este sitio|la web de|para mi pagina|al sitio|de mi pagina")

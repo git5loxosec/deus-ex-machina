@@ -113,7 +113,7 @@ jobs:
           from urllib.request import Request, urlopen
           import websocket
           
-          THEME = "Crea un botón flotante en tu interfaz que permita alternar entre el tema claro y oscuro."
+          THEME = "Añade en Ajustes un control para alternar entre claro y oscuro que combine con los demás controles."
           COMPLEX = (
               "En la interfaz de Studio, pon el fondo de la página en #17263A y añade un pulso "
               "solo al botón de enviar. Conserva la disposición de los controles."
@@ -277,26 +277,25 @@ jobs:
               tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=25))
               print("Gemini propuso el módulo. Studio está comprobando la copia.", flush=True)
               with closing(reconnect()) as updated:
-                  created = until(lambda: module_button(updated), "El módulo de Gemini no se activó", 85)
+                  selector = "#settings-modules > [data-dem-module]"
+                  until(lambda: js(updated, "!!document.querySelector('#settings-modules > [data-dem-module]')"), "Falta el control de Ajustes", 90)
                   same_project(updated)
-                  move = "Traslada el botón de tema claro y oscuro al interior de Ajustes."
-                  submit(updated, move)
-                  same_project(updated)
-                  tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=35))
-              identifier = created["name"]
-              selector = "#settings-modules > [data-dem-module=" + json.dumps(identifier) + "]"
-              with closing(reconnect()) as updated:
-                  until(lambda: js(updated, "!!document.querySelector(" + json.dumps(selector) + ")"),
-                        "Studio no reubicó el mismo módulo", 95)
+                  identifier = js(updated, "document.querySelector('#settings-modules > [data-dem-module]').dataset.demModule")
                   assert js(updated, "document.querySelectorAll('[data-dem-module]').length") == 1
                   assert not js(updated, "!!document.querySelector('#module-float > [data-dem-module]')")
                   tap(wait_for("Ajustes", "Settings", resource_id="settings"))
                   until(lambda: js(updated, "document.querySelector('#sheet').open && !document.querySelector('#settings-modules').hidden"),
                         "El panel Ajustes no mostró sus módulos", 25)
+                  assert js(updated, """(() => {
+                      const control=document.querySelector('#settings-modules button.item');
+                      const peer=document.querySelector('#sheetBody .item');
+                      return control && peer && control.clientHeight>=44 && control.scrollWidth<=control.clientWidth+1 &&
+                          ['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(k=>getComputedStyle(control)[k]===getComputedStyle(peer)[k]);
+                  })()"""), "El control no encaja en Ajustes"
                   result = theme_states(updated, probe, provider)
                   same_project(updated)
                   assert js(updated, "sessionStorage.getItem('dem.project')") == "laboratorio-avd"
-              result.update({"move":move,"same_module":identifier,"location":"#settings-modules",
+              result.update({"same_module":identifier,"location":"#settings-modules",
                              "visible_project":"Laboratorio AVD","project_switch":False})
               return result
           

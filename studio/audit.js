@@ -22,6 +22,16 @@
       if (rule.target === '#settings-modules') {
         document.getElementById('settings').click();
         try {
+          const toggle=root.querySelector('button[aria-pressed]');
+          if (toggle && events.some(event=>event.type==='theme')) {
+            const peer=document.querySelector('#sheetBody .item');
+            const style=getComputedStyle(toggle);
+            const reference=getComputedStyle(peer);
+            check(toggle.getBoundingClientRect().height>=44 && toggle.scrollWidth<=toggle.clientWidth+1,
+              'Control recortado o demasiado pequeño');
+            check(['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(key=>style[key]===reference[key]),
+              'El control debe conservar la tipografía, alineación y dimensiones de Ajustes');
+          }
           const bounds=root.getBoundingClientRect();
           check(document.getElementById('sheet').open && bounds.width>0 && bounds.height>0,
             'El módulo debe estar visible dentro de Ajustes');

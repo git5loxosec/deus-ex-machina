@@ -123,7 +123,7 @@ impl ThemeColors {
 pub(crate) fn requests_theme_toggle(query: &str) -> bool {
     let n = language(query);
     feature(&n)
-        && has(&n, "tema|temas|modo|theme")
+        && (has(&n, "tema|temas|modo|theme") || place(&n).is_some())
         && has(&n, "alternar|alternar entre|alternativo|conmutar|intercambiar|toggle|cambiar entre")
         && has(&n, "claro|clara|light")
         && has(&n, "oscuro|oscura|dark")
@@ -162,13 +162,36 @@ fn materialize_theme(spec: &mut Spec, parts: usize) -> Result<()> {
 const THEME_MOUNT: &str = r#"
 const button = document.createElement('button');
 button.type = 'button';
-button.className = 'secondary';
-button.textContent = toggle.label;
+const inSettings = anchor.id === 'settings-modules';
+const status = document.createElement('small');
+if (inSettings) {
+  button.className = 'item';
+  Object.assign(button.style, {width:'100%', minHeight:'54px', justifyContent:'flex-start',
+    textAlign:'left', background:'var(--surface, #ffffff04)', overflowWrap:'anywhere'});
+  const copy = document.createElement('span');
+  const title = document.createElement('strong');
+  title.textContent = toggle.label;
+  copy.append(title, status);
+  const mark = document.createElement('i');
+  mark.setAttribute('aria-hidden','true');
+  mark.style.color = 'var(--accent)';
+  button.append(mark, copy);
+} else {
+  button.className = 'secondary';
+  button.textContent = toggle.label;
+}
+function render(light) {
+  button.setAttribute('aria-pressed', String(light));
+  if (inSettings) {
+    button.firstChild.textContent = light ? '☀' : '☾';
+    status.textContent = light ? 'Tema claro' : 'Tema oscuro';
+  }
+}
 const current = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
 const rgb = /^#[\da-f]{6}$/i.test(current)
   ? [1,3,5].map(at => parseInt(current.slice(at,at+2),16)) : [0,0,0];
 let light = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2] > 145;
-button.setAttribute('aria-pressed', String(light));
+render(light);
 root.append(button);
 button.addEventListener('click', async () => {
   const next = !light;
@@ -176,7 +199,7 @@ button.addEventListener('click', async () => {
   try {
     await ui.theme(next ? toggle.light : toggle.dark);
     light = next;
-    button.setAttribute('aria-pressed', String(light));
+    render(light);
   } catch (error) {
     notify(error.message);
   } finally {
@@ -267,6 +290,15 @@ pub fn compile(s: &Spec) -> Result<Action> {
 }
 pub fn place_floating(plan: &mut Plan, query: &str) -> Result<()> {
     let n = language(query);
+    if let Some(("#settings-modules", placement)) = place(&n) {
+        for action in &mut plan.actions {
+            if let Action::StudioModule(spec) = action {
+                spec.target = "#settings-modules".into();
+                spec.placement = placement.into();
+            }
+        }
+        return Ok(());
+    }
     if !has(&n, "flotante|flotantes|floating") || place(&n).is_some() {
         return Ok(());
     }
@@ -383,7 +415,7 @@ pub fn relocation(store: &projects::Store, query: &str) -> Result<Option<String>
         let matches = if let Some(label) = &explicit {
             label == &key_words || generated_label.as_ref() == Some(label)
         } else {
-            has(&n, key_words.trim()) || (theme && source.contains(THEME_MOUNT.trim()))
+            has(&n, key_words.trim()) || (theme && generated_label.is_some())
         };
         matches.then_some((key, path, source))
     }).collect();
@@ -472,7 +504,7 @@ pub fn feature(n: &str) -> bool {
     {
         return false;
     }
-    has(n,"boton|botones|menu|panel|control interactivo|componente|interruptor|desplegable|deslizador|widget|temporizador|contador|cronometro|pestana nueva|barra de herramientas") &&
+    has(n,"boton|botones|menu|panel|control|control interactivo|componente|interruptor|desplegable|deslizador|widget|temporizador|contador|cronometro|pestana nueva|barra de herramientas") &&
         (has(n,"crea|creame|crear|hazme|haz un|desarrolla|anade|anademe|anadir|agrega|agregame|inserta|construye|implementa|programa|incluye|coloca|dame|nuevo|nueva|quiero un boton|quiero un menu|pon un boton|pon un menu|ponme un boton|ponme un menu|funcion|funciones|accion|acciones|comportamiento|que calcule|que permita|al pulsar|al tocar|al hacer|que abra|que cuente|que haga|que muestre|que cambie|cuando|que ejecute")||has(n,"mueve|reubica|elimina|retira|quita|borra|edita|modifica|actualiza|reprograma")&&n.contains(" literal "))
 }
 pub fn natural(q: &str) -> Option<String> {
