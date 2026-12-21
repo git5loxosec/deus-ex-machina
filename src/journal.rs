@@ -28,6 +28,27 @@ const DECISION_PREFIXES: &[&str] = &[
     " para este proyecto recuerda ",
 ];
 
+fn marked_statement(text: &str) -> Option<&str> {
+    if text.contains(['?', '¿', '\n', ';', '|', '`']) {
+        return None;
+    }
+    let (lead, body) = text.trim().split_once(" que ")?;
+    let n = normalize(lead);
+    let mut words = n.split_whitespace();
+    if !matches!(words.next()?, "apunta" | "anota" | "guarda" | "recuerda")
+        || !words.all(|word| {
+            matches!(
+                word,
+                "para" | "luego" | "despues" | "futuro" | "en" | "la" | "memoria" | "tu"
+            )
+        })
+    {
+        return None;
+    }
+    let body = body.trim();
+    (!body.is_empty()).then_some(body)
+}
+
 pub(crate) fn decision_body(text: &str) -> String {
     let n = normalize(text);
     let mut body = text.trim();
@@ -42,6 +63,8 @@ pub(crate) fn decision_body(text: &str) -> String {
             };
             body = tail.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ','));
         }
+    } else if let Some(statement) = marked_statement(text) {
+        body = statement;
     }
     clean(body)
 }
@@ -68,6 +91,31 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
         .into_iter()
         .find_map(|mark| recall.strip_prefix(mark))
         .and_then(|tail| tail.strip_suffix(" que guardaste"));
+    let saved_reference = {
+        let mut words = recall.split_whitespace();
+        let declared_query = q.contains('?')
+            && matches!(
+                words.next(),
+                Some("cual" | "cuanto" | "donde" | "que" | "en")
+            )
+            || normalize(q).trim().starts_with("dime ");
+        let marker = |w| {
+            matches!(
+                w,
+                "guardaste" | "guardamos" | "anotaste" | "anotamos" | "acordamos" | "quedamos"
+            )
+        };
+        (declared_query
+            && recall.split_whitespace().any(marker)
+            && !crate::intent::has(&normalize(recall), "no|nunca"))
+        .then(|| {
+            recall
+                .split_whitespace()
+                .filter(|word| !marker(word))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
     let saved_field = recall
         .strip_prefix("que ")
         .and_then(|tail| {
@@ -114,7 +162,8 @@ fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
             frames
                 .into_iter()
                 .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))
-        })?;
+        })
+        .or(saved_reference.as_deref())?;
     let term = ["acerca de ", "sobre ", "del ", "de ", "para ", "con "]
         .into_iter()
         .find_map(|f| remainder.strip_prefix(f))
@@ -228,9 +277,10 @@ pub fn local(q: &str) -> Option<Local> {
         return Some(query);
     }
     if !q.contains('?')
-        && DECISION_PREFIXES
+        && (DECISION_PREFIXES
             .iter()
             .any(|prefix| n.starts_with(*prefix))
+            || marked_statement(q).is_some())
         && !sensitive(q)
     {
         return Some(Local::Decision(q.to_owned()));
@@ -552,5 +602,21 @@ mod saved_fact_tests {
         let line = "Guarda el dato de que la caja Ícaro está en el nivel tres.";
         assert!(matches!(local(line), Some(Local::Decision(_))));
         assert_eq!(decision_body(line), "la caja Ícaro está en el nivel tres.");
+    }
+
+    #[test]
+    fn composed_memory_requests_keep_their_read_and_write_roles() {
+        let line = "Apunta para después que el cuaderno está en el casillero Ámbar.";
+        assert!(matches!(local(line), Some(Local::Decision(_))));
+        assert_eq!(decision_body(line), "el cuaderno está en el casillero Ámbar.");
+        assert!(matches!(
+            local("Dime el casillero del cuaderno que anotaste."),
+            Some(Local::Recall(_))
+        ));
+        assert!(matches!(
+            local("¿En qué casillero acordamos dejar el cuaderno?"),
+            Some(Local::Recall(_))
+        ));
+        assert!(local("No apuntes para después que el cuaderno está en Ámbar.").is_none());
     }
 }
