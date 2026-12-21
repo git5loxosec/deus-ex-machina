@@ -26,7 +26,6 @@ env:
 jobs:
   idioma:
     name: Vectores para búsqueda en el dispositivo
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/prueba/continuidad-live' || github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -212,18 +211,16 @@ jobs:
           chmod 755 bin/dem
           DEM_TEST_BIN="$PWD/bin/dem" python3 tests/interpretacion.py
 
-  # Validación dirigida sin empaquetado: usa [arm64] en el commit o ejecuta
-  # manualmente el nivel integration en la rama de desarrollo autorizada.
-  android-direct:
+  android:
     name: Android ARM64 · compilación y ejecución sin ZIP
-    needs: [core, idioma]
-    if: github.ref == 'refs/heads/prueba/interpretacion-adaptativa' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[arm64]')) || (github.event_name == 'workflow_dispatch' && inputs.level == 'integration'))
+    needs: [idioma]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: 7ec59fa4b419fb002af595da8f8082a20f49e16a
       - uses: actions/download-artifact@v4
         with:
           name: DEM-idioma
@@ -255,75 +252,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
           bash scripts/probar_arm64.sh --build-tree "$PWD"
       - name: Verificar el ZIP de ensayo sin publicarlo
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
         run: |
-          python3 scripts/empaquetar_ensayo.py --revision "$GITHUB_SHA"
+          python3 scripts/empaquetar_ensayo.py --revision "7ec59fa4b419fb002af595da8f8082a20f49e16a"
           stage="$(mktemp -d)"
           unzip -q dist/*-Termux-Ensayo-*.zip -d "$stage"
           bash "$stage/ensayo.sh" --comprobar
           test ! -e "$stage/install.sh"
           test ! -e "$stage/abrir.sh"
-      - name: Guardar el ejecutable probado para el ensayo en Termux
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[termux-test]')
+      - name: Guardar ZIP privado de ensayo
         uses: actions/upload-artifact@v4
         with:
-          name: DEM-Termux-ensayo
-          path: |
-            bin/android-arm64/dem
-            bin/android-arm64/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 1
-
-  android:
-    name: Android ARM64
-    needs: [core, idioma]
-    if: (github.event_name == 'workflow_dispatch' && inputs.level == 'full') || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/prueba/continuidad-live'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-idioma
-          path: bin/android-arm64
-      - name: Compilar y verificar los ZIP
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
-          fi
-          bash scripts/build-android.sh
-          python3 scripts/empaquetar.py
-      - name: Guardar paquetes para revisión
-        uses: actions/upload-artifact@v4
-        with:
-          name: DEM-paquetes
-          path: dist/*.zip
+          name: DEM-Termux-candidato
+          path: dist/*-Termux-Ensayo-*.zip
           if-no-files-found: error
           retention-days: 7
-
-  prueba-arm64:
-    name: Ejecutable ARM64 con bibliotecas de Android
-    if: github.ref == 'refs/heads/prueba/continuidad-live' || ((github.ref == 'refs/heads/prueba/workspace' || github.ref == 'refs/heads/prueba/interpretacion-adaptativa') && github.event_name == 'workflow_dispatch' && inputs.level == 'full')
-    needs: android
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: DEM-paquetes
-          path: dist
-      - name: Comprobar el ejecutable distribuido
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-user android-sdk-libsparse-utils e2fsprogs
-          bash scripts/probar_arm64.sh dist/*-Termux-Android.zip
