@@ -928,7 +928,9 @@ fn command(raw: &str) -> Option<Command<'_>> {
             "avisame",
             "crea un recordatorio para",
             "pon un aviso para",
+            "pon un recordatorio para",
             "programa un recordatorio para",
+            "programa un aviso para",
         ],
     ) {
         return Some(Command::Add(v, true));
@@ -1696,6 +1698,8 @@ mod tests {
         for prompt in [
             "Pon un aviso para revisar el cuaderno en 2 minutos",
             "Programa un recordatorio para revisar el cuaderno en 2 minutos",
+            "Pon un recordatorio para revisar el cuaderno en 2 minutos",
+            "Programa un aviso para revisar el cuaderno en 2 minutos",
         ] {
             let Some(Command::Add(title, true)) = command(prompt) else {
                 panic!("No se reconoció el aviso: {prompt}");
