@@ -608,7 +608,10 @@ mod saved_fact_tests {
     fn composed_memory_requests_keep_their_read_and_write_roles() {
         let line = "Apunta para después que el cuaderno está en el casillero Ámbar.";
         assert!(matches!(local(line), Some(Local::Decision(_))));
-        assert_eq!(decision_body(line), "el cuaderno está en el casillero Ámbar.");
+        assert_eq!(
+            decision_body(line),
+            "el cuaderno está en el casillero Ámbar."
+        );
         assert!(matches!(
             local("Dime el casillero del cuaderno que anotaste."),
             Some(Local::Recall(_))
