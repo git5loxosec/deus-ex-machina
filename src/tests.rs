@@ -769,6 +769,8 @@ fn studio_surface_and_preservation_keep_project_boundaries() {
     assert!(studio_surface(&normalized));
     assert!(!project_ref(&normalized));
     assert!(allows_studio(DEFAULT, scoped));
+    assert!(!crate::intent::needs_file("En la pantalla de Studio, cambia el tono del fondo y añade un brillo al botón de enviar"));
+    assert!(crate::intent::needs_file("Añade un botón con brillo que abra el menú"));
     assert!(!allows_studio(DEFAULT, "En la interfaz de Studio, cambia mi página"));
     assert!(allows_studio(DEFAULT, "Retira el brillo de tu botón sin modificar el fondo"));
     assert!(!allows_studio(DEFAULT, "Describe tu interfaz sin modificar nada"));

@@ -229,6 +229,15 @@ pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
     None
 }
 pub fn feature(n: &str) -> bool {
+    // A decoration acts on an existing control; the control is not the object
+    // being created. Keep requests that also introduce a control or behavior.
+    let decoration = has(n, "pulso|brillo|cristal|desenfoque|sombra|borde|redondeo|animacion|efecto")
+        && has(n, "al boton|del boton|en el boton|para el boton|a tu boton|en tu boton|al control|del control");
+    let new_control = has(n, "un boton|otro boton|un menu|un panel|un control|un widget|un interruptor|un componente");
+    let behavior = has(n, "funcionalidad|funcion nueva|nueva funcion|al pulsar|al tocar|que haga|que ejecute");
+    if decoration && !new_control && !behavior {
+        return false;
+    }
     if has(n, "feature|funcionalidad|funcion nueva|nueva funcion|modo nuevo|nuevo modo")
         && has(n, "incorpora|incorporar|integra|integrar|me montas|me armas|me haces|montame|armame|implementame|crea|crear|anade|anadir|agrega|agregar|implementa|implementar|desarrolla|desarrollar|construye|quiero|necesito")
     {
