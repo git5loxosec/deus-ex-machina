@@ -762,6 +762,19 @@ fn intent_keeps_text_and_target_separate() {
 }
 
 #[test]
+fn studio_surface_and_preservation_keep_project_boundaries() {
+    use crate::intent::{allows_studio, language, project_ref, studio_surface};
+    let scoped = "En la pantalla de Studio, ajusta la página a un fondo oscuro";
+    let normalized = language(scoped);
+    assert!(studio_surface(&normalized));
+    assert!(!project_ref(&normalized));
+    assert!(allows_studio(DEFAULT, scoped));
+    assert!(!allows_studio(DEFAULT, "En la interfaz de Studio, cambia mi página"));
+    assert!(allows_studio(DEFAULT, "Retira el brillo de tu botón sin modificar el fondo"));
+    assert!(!allows_studio(DEFAULT, "Describe tu interfaz sin modificar nada"));
+}
+
+#[test]
 fn live_modules_are_versioned_and_can_be_removed_and_restored() {
     let temp = Temp::new();
     let store = Store::new(temp.0.clone()).unwrap();

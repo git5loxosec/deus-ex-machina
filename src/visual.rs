@@ -292,15 +292,22 @@ pub fn resolve(id: &str, q: &str, m: &Memory, before: Option<&str>) -> Result<Op
     let motif = intent::wallpaper(&n);
     let ask_again=has(&n,"preguntas|preguntar|preguntando|preguntes|veces|repetir|repito|otra vez|como es posible|por que");
     if !visual(&n) && motif.is_none() && !correction && !has(&n,"mas suave|mas oscuro|mas claro|mas intenso|mas grande|mas pequeno|mas redondeado|mas compacta|mas compactos"){return Ok(None)}
+    let studio = intent::studio_surface(&n);
     let project = continuity::project(&n)
-        || has(
-            &n,
-            "proyecto|cliente|pagina|juego|sitio|mi web|app|tienda|blog|landing",
-        );
+        || (!studio
+            && has(&n, "proyecto|cliente|pagina|juego|sitio|mi web|app|tienda|blog|landing"));
     if project {
         return Ok(None);
     }
     let prior = previous(m, before)?;
+    let (_, preservation) = intent::scoped_action(&n);
+    if (studio || (prior == Some(Chat) && preservation && intent::target(&n).is_some()))
+        && intent::mutation(id, q)
+        && !crate::resolution::read_only(q)
+        && !crate::dialogue::read_only(q)
+    {
+        return Ok(Some(Intent::Visual(Chat)));
+    }
     if prior==Some(Chat) && has(&n,"que fondo|que wallpaper|cual era el fondo|cual es el fondo|que tapiz|cual era el wallpaper") && !intent::mutation(id,q) {
         if has(&n,"pedi|pedido|dije|queria|solicite") {
             return Ok(Some(Intent::Local(Local::Visual(Reply::Check{requested:last_request(m,before)?,question:true}))));

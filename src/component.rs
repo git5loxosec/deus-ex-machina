@@ -104,6 +104,18 @@ pub fn compile(s: &Spec) -> Result<Action> {
         content,
     })
 }
+pub fn place_floating(plan: &mut Plan, query: &str) {
+    let n = language(query);
+    if !has(&n, "flotante|flotantes|floating") || place(&n).is_some() {
+        return;
+    }
+    for action in &mut plan.actions {
+        if let Action::StudioModule(spec) = action {
+            spec.target = "#module-float".into();
+            spec.placement = "append".into();
+        }
+    }
+}
 pub fn expand(plan: &mut Plan, id: &str) -> Result<()> {
     for op in &mut plan.actions {
         if let Action::StudioModule(spec) = op {

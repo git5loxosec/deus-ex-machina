@@ -414,6 +414,10 @@ body{isolation:isolate}
 .dem-popover button{width:100%;justify-content:center}
 .dem-popover button:last-child{color:var(--muted);border-color:transparent;background:transparent}
 .composer .mode,.composer .mode select{min-width:0}
+body:has(#module-float:not(:empty)){grid-template-rows:auto minmax(0,1fr) auto auto}
+#module-float{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0;padding:4px var(--gap);position:relative}
+#module-float:empty{display:none}
+#module-float>[data-dem-module]{max-width:100%}
 .composer>.row:has([data-dem-module]){gap:5px;flex-wrap:wrap}
 .composer>.row:has([data-dem-module]) .mode{flex:1 1 48px;max-width:145px;overflow:hidden}
 .composer>.row:has([data-dem-module]) .mode select{max-width:100%;text-overflow:ellipsis}

@@ -8,6 +8,13 @@ concurrency:
   group: studio-gemini-real-avd
   cancel-in-progress: true
 jobs:
+  routing:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo test --locked studio_surface_and_preservation_keep_project_boundaries
   avd:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -196,10 +203,12 @@ jobs:
                   state = probe()
                   look = state["look"]
                   colors, effects = look["colors"], look["effects"]
+                  wallpaper = (look["scene"].get("wallpaper") or "").casefold()
+                  actual = wallpaper if wallpaper.startswith("#") else (colors.get("bg") or "").casefold()
                   if (state["revision"] > previous
-                      and (colors.get("bg") or "").casefold() == background
+                      and actual == background
                       and (effects.get("send", "none") or "none") == effect):
-                      return {"revision": state["revision"], "background": colors["bg"],
+                      return {"revision": state["revision"], "background": actual,
                               "send_effect": effects.get("send", "none")}
               try:
                   return until(verify, f"Studio no aplicó fondo {background} con efecto {effect}", 75)
@@ -230,17 +239,8 @@ jobs:
               previous = probe()
               before = receipts(socket)
               submit(socket, COMPLEX)
-              first_provider = gemini_receipt(socket, before)
-              try:
-                  first = visual_change(probe, previous["revision"], "#17263a", "pulse")
-              except RuntimeError:
-                  assert js(socket, "document.querySelector('#timeline')?.innerText.includes('pedir confirmación')"), "El plan compuesto terminó sin aplicar sus ajustes"
-                  before = receipts(socket)
-                  submit(socket, "Sí, aplica ahora los dos cambios en tu propia interfaz de Studio: fondo #17263A y pulso solo en Enviar. Conserva los demás controles.")
-                  first_provider = gemini_receipt(socket, before)
-                  first = visual_change(probe, previous["revision"], "#17263a", "pulse")
-                  first["confirmed_followup"] = True
-              first["provider"] = first_provider
+              first = visual_change(probe, previous["revision"], "#17263a", "pulse")
+              first["provider"] = gemini_receipt(socket, before)
               scene = probe()["look"]["scene"]
               before = receipts(socket)
               submit(socket, REMOVE)
@@ -254,18 +254,8 @@ jobs:
               before = receipts(socket)
               submit(socket, THEME)
               provider = gemini_receipt(socket, before)
-              tap(wait_for(resource_id="labRepair", seconds=65))
-              tap(wait_for("Probar y corregir", resource_id="labRun"))
-              print("Gemini propuso el módulo; Studio medirá las reparaciones en su copia de ensayo.", flush=True)
-              control = wait_for("Guardar versión", "Save version", seconds=190)
-              tap(control)
-              with closing(reconnect()) as updated:
-                  def next_version():
-                      return js(updated, "[...document.querySelectorAll('button')].find(b=>/^Activar v[0-9]+$/.test(b.textContent))?.textContent")
-                  choice = until(next_version, "Studio no ofreció activar la versión comprobada", 35)
-              tap(wait_for(choice))
-              tap(wait_for("Activar cambios", "Activate changes"))
-              time.sleep(2)
+              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=65))
+              print("Gemini propuso el módulo. Studio está comprobando la copia.", flush=True)
               with closing(reconnect()) as updated:
                   return theme_states(updated, probe, provider)
           
@@ -303,7 +293,7 @@ jobs:
               key = os.environ.pop("GEMINI_API_KEY", "")
               assert key, "No se recibió el secreto de la prueba"
               device.shell("mkdir", "-p", f"{device.remote}/cfg/dem")
-              report = {"source": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
+              report = {"source": os.environ["GITHUB_SHA"],
                         "android_api": device.shell("getprop", "ro.build.version.sdk"), "checks": {}}
               port = None
               try:
