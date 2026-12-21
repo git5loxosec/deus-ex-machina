@@ -56,7 +56,17 @@
           case 'text':value=el?.textContent.trim();break;
           case 'value':value=el?.value;break;
           case 'checked':value=el?.checked;break;
-          case 'event':value=events.length>count?events.at(-1)?.type:undefined;break;
+          case 'event': {
+            // Wait for the requested event from this interaction. Other events
+            // such as notifications may accompany it without replacing it.
+            const deadline=performance.now()+350;
+            while(!events.slice(count).some(event=>event.type===step.value)&&performance.now()<deadline){
+              await new Promise(resolve=>setTimeout(resolve,25));
+            }
+            value=events.slice(count).find(event=>event.type===step.value)?.type
+              ?? (events.length>count?events.at(-1)?.type:undefined);
+            break;
+          }
         }
         const eventName=name=>name===undefined?'ninguno':
           ['apply','theme','style','scene','palette','notify','navigate','ask','run','undo','redo'].includes(name)?name:'otro tipo';
