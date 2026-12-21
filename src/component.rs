@@ -167,7 +167,7 @@ const status = document.createElement('small');
 if (inSettings) {
   button.className = 'item';
   Object.assign(button.style, {width:'100%', minHeight:'54px', justifyContent:'flex-start',
-    textAlign:'left', background:'var(--surface, #ffffff04)', overflowWrap:'anywhere'});
+    textAlign:'left', fontSize:'inherit', padding:'0 11px', background:'#ffffff04', overflowWrap:'anywhere'});
   const copy = document.createElement('span');
   const title = document.createElement('strong');
   title.textContent = toggle.label;

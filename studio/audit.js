@@ -23,7 +23,7 @@
         document.getElementById('settings').click();
         try {
           const toggle=root.querySelector('button[aria-pressed]');
-          if (toggle && events.some(event=>event.type==='theme')) {
+          if (toggle && (toggle.classList.contains('item') || events.some(event=>event.type==='theme'))) {
             const peer=document.querySelector('#sheetBody .item');
             const style=getComputedStyle(toggle);
             const reference=getComputedStyle(peer);

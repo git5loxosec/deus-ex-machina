@@ -286,6 +286,7 @@ jobs:
                   tap(wait_for("Ajustes", "Settings", resource_id="settings"))
                   until(lambda: js(updated, "document.querySelector('#sheet').open && !document.querySelector('#settings-modules').hidden"),
                         "El panel Ajustes no mostró sus módulos", 25)
+                  print(js(updated, """[...document.querySelectorAll('#settings-modules button,#sheetBody .item')].slice(0,2).map(b=>[b.className,b.clientHeight,b.scrollWidth,b.clientWidth,...['fontFamily','fontSize','borderRadius','minHeight','textAlign'].map(k=>getComputedStyle(b)[k])])"""),flush=True)
                   assert js(updated, """(() => {
                       const control=document.querySelector('#settings-modules button.item');
                       const peer=document.querySelector('#sheetBody .item');
