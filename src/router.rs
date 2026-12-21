@@ -28,6 +28,10 @@ pub struct Router {
 }
 
 fn plan_schema() -> Value {
+    let theme_colors = json!({
+        "type":"object","additionalProperties":false,"required":["background","surface","text"],
+        "properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}
+    });
     json!({
         "type":"object",
         "properties":{
@@ -47,8 +51,7 @@ fn plan_schema() -> Value {
                     "checks":{"type":"array","items":{"type":"object","additionalProperties":true}},
                     "theme_toggle":{"type":"object","additionalProperties":false,"required":["label","light","dark"],"properties":{
                         "label":{"type":"string"},
-                        "light":{"type":"object","additionalProperties":false,"required":["background","surface","text"],"properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}},
-                        "dark":{"type":"object","additionalProperties":false,"required":["background","surface","text"],"properties":{"background":{"type":"string"},"surface":{"type":"string"},"text":{"type":"string"}}}
+                        "light":theme_colors.clone(), "dark":theme_colors
                     }}
                 },
                 "required":["tool"],"additionalProperties":false
