@@ -119,7 +119,7 @@ def run(browser,engine):
             task('Pon un fondo de aurora con partículas')
             done()
             task('Añade un reloj digital a tu interfaz')
-            expect(q('#projectName')).to_have_text('DEM Studio')
+            expect(q('#projectName')).to_have_text('Principal')
             expect(q('#toast')).to_be_hidden(timeout=6000)
             capture('aprobar')
             await_file=Path(h+'/work/projects/dem-studio/extension.js')

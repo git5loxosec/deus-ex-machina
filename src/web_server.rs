@@ -601,7 +601,10 @@ fn scoped_studio_run(w: &Web, origin: &str, run: &str) -> anyhow::Result<crate::
     ensure!(projects::valid_id(run), "ID de trabajo no válido");
     w.app.store.meta(origin)?;
     let task = w.app.mem(projects::STUDIO)?.get_run(run)?;
-    ensure!(task.ui_project.as_deref() == Some(origin), "La tarea pertenece a otro proyecto.");
+    ensure!(
+        task.ui_project.as_deref() == Some(origin),
+        "La tarea pertenece a otro proyecto."
+    );
     Ok(task)
 }
 async fn studio_task(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {
@@ -611,7 +614,9 @@ async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>)
     let routed = if let Some(run) = &b.studio_run {
         scoped_studio_run(&w, &id, run)?;
         if b.query != format!(":continue {run}") {
-            return Err(Error(anyhow::anyhow!("Usa la tarea indicada para retomar.")));
+            return Err(Error(anyhow::anyhow!(
+                "Usa la tarea indicada para retomar."
+            )));
         }
         Some(b.query.clone())
     } else {
@@ -619,7 +624,10 @@ async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>)
     };
     let (target, query) = routed.map_or((id.as_str(), b.query), |query| (projects::STUDIO, query));
     let origin = (target != id).then_some(id.as_str());
-    let (run, job) = w.app.start_tracked_from(target, Request::Query(query), &b.client, origin).await?;
+    let (run, job) = w
+        .app
+        .start_tracked_from(target, Request::Query(query), &b.client, origin)
+        .await?;
     drop(job);
     ok(json!({"ok":true,"target":target,"run":run}))
 }

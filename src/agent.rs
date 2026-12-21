@@ -54,7 +54,7 @@ pub struct Plan {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    StudioModule(crate::component::Spec),
+    StudioModule(Box<crate::component::Spec>),
     UiInspect {
         target: Option<String>,
     },

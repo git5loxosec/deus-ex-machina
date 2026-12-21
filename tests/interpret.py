@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as h, sync_playwright() as play:
             q('#prompt').fill(text)
             q('#send').click()
         task('Modifica el código de tu web UI y añade un indicador para el ciclo de edición')
-        expect(q('#projectName')).to_have_text('DEM Studio')
+        expect(q('#projectName')).to_have_text('Principal')
         expect(q('#labActivate')).to_be_visible(timeout=13000)
         assert len(events)==4 and all(e['proyecto']['id']=='dem-studio' for e in events)
         assert 'aún no se ejecutó' in events[1]['ajuste']

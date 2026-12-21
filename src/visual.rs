@@ -303,7 +303,10 @@ pub fn resolve(id: &str, q: &str, m: &Memory, before: Option<&str>) -> Result<Op
     let studio = intent::studio_surface(&n);
     let project = continuity::project(&n)
         || (!studio
-            && has(&n, "proyecto|cliente|pagina|juego|sitio|mi web|app|tienda|blog|landing"));
+            && has(
+                &n,
+                "proyecto|cliente|pagina|juego|sitio|mi web|app|tienda|blog|landing",
+            ));
     if project {
         return Ok(None);
     }

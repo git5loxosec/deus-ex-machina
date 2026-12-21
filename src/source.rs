@@ -272,11 +272,22 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
 fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
     match path {
-        "studio.js" if original_studio(source) || previous_settings_studio(source)
-            || projects::hash(source) == "dd5f309f5c92a2da55969c2cde16328529b29137214aeac74b916604e371ebb6" =>
-            Some(include_str!("../studio/studio.js")),
-        "lab.js" if projects::hash(source) == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c" =>
-            Some(include_str!("../studio/lab.js")),
+        "studio.js"
+            if original_studio(source)
+                || previous_settings_studio(source)
+                || projects::hash(source)
+                    == "c9d63226468f8d54154dbbac2dea1ddab95d0f5521bebaf31a02bfc031d04df9"
+                || projects::hash(source)
+                    == "dd5f309f5c92a2da55969c2cde16328529b29137214aeac74b916604e371ebb6" =>
+        {
+            Some(include_str!("../studio/studio.js"))
+        }
+        "lab.js"
+            if projects::hash(source)
+                == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c" =>
+        {
+            Some(include_str!("../studio/lab.js"))
+        }
         _ => None,
     }
 }
@@ -513,11 +524,14 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
         return Ok(());
     };
     if studio {
-        let edits = ["studio.js", "lab.js"].into_iter().filter_map(|path| {
-            let old = projects::read_text(dir, path).ok()?;
-            let new = refreshed_studio_asset(path, &old)?;
-            Some((path.into(), Some(new.into()), projects::hash(&old)))
-        }).collect::<Vec<_>>();
+        let edits = ["studio.js", "lab.js"]
+            .into_iter()
+            .filter_map(|path| {
+                let old = projects::read_text(dir, path).ok()?;
+                let new = refreshed_studio_asset(path, &old)?;
+                Some((path.into(), Some(new.into()), projects::hash(&old)))
+            })
+            .collect::<Vec<_>>();
         if !edits.is_empty() && !dialogue && !study && !plugins {
             projects::apply(dir, &edits)?;
             return Ok(());

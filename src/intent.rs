@@ -112,12 +112,14 @@ pub(crate) fn named_color(n: &str) -> Option<String> {
 pub(crate) fn studio_surface(n: &str) -> bool {
     let words: Vec<_> = n.split_whitespace().collect();
     words.windows(3).any(|w| {
-        matches!(w[0], "interfaz" | "pantalla" | "ui" | "entorno" | "interface")
-            && matches!(w[1], "de" | "del" | "in" | "of")
+        matches!(
+            w[0],
+            "interfaz" | "pantalla" | "ui" | "entorno" | "interface"
+        ) && matches!(w[1], "de" | "del" | "in" | "of")
             && matches!(w[2], "studio" | "dem")
-    }) || words.windows(2).any(|w| {
-        matches!(w[0], "studio" | "dem") && matches!(w[1], "interface" | "ui")
-    })
+    }) || words
+        .windows(2)
+        .any(|w| matches!(w[0], "studio" | "dem") && matches!(w[1], "interface" | "ui"))
 }
 pub(crate) fn self_ref(n: &str) -> bool {
     (has(n, "ajustes|settings") && crate::component::feature(n)) || studio_surface(n) || has(n,"la ui|tu interfaz|tu propia interfaz|tu ui|tu web ui|tu webui|tu propia web|tu pantalla|tu fondo|tu apariencia|tu universo|la interfaz de dem|de dem|en dem|dem studio|tu studio|mi studio|studio en vivo|esta interfaz|studio css|studio js|extension js|live js|universe js|este chat|tu chat|tu boton de enviar|tu codigo de studio|mi interfaz de dem|la web ui|la webui|tu boton|tu orbe|tu esfera")
@@ -177,10 +179,16 @@ pub fn allows_studio(id: &str, q: &str) -> bool {
         && !has(action, "no cambies|no modifiques|solo explica|sin cambiar|sin modificar|sin aplicar|solo analiza|no hagas")
 }
 pub(crate) fn scoped_action(n: &str) -> (&str, bool) {
-    let cutoff = [" sin cambiar ", " sin tocar ", " sin modificar ", " conservando ", " manteniendo "]
-        .iter()
-        .filter_map(|marker| n.find(marker))
-        .min();
+    let cutoff = [
+        " sin cambiar ",
+        " sin tocar ",
+        " sin modificar ",
+        " conservando ",
+        " manteniendo ",
+    ]
+    .iter()
+    .filter_map(|marker| n.find(marker))
+    .min();
     if let Some(at) = cutoff {
         if asks_change(&n[..at + 1]) {
             return (&n[..at + 1], true);

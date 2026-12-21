@@ -487,7 +487,11 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let _ = m.lock();
             if let Some(r) = m.last()?.filter(|r| r.status == "pending") {
                 print_run(&r)
-            } else if let Some(r) = app.mem(projects::STUDIO)?.last()?.filter(|r| r.status == "pending") {
+            } else if let Some(r) = app
+                .mem(projects::STUDIO)?
+                .last()?
+                .filter(|r| r.status == "pending")
+            {
                 println!("Propuesta pendiente · DEM Studio");
                 print_run(&r)
             } else {
@@ -571,7 +575,9 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             } else {
                 false
             };
-            let destination = task_project.or(studio_ticket.then_some(projects::STUDIO)).unwrap_or(id.as_str());
+            let destination = task_project
+                .or(studio_ticket.then_some(projects::STUDIO))
+                .unwrap_or(id.as_str());
             let mut task = app.start(destination, req).await?;
             let run = tokio::select! {
                 res=&mut task=>res??,

@@ -1,11 +1,11 @@
 name: Regresión integral DEM
 on:
   push:
-    branches: [prueba/regresion-integral-ab5562b]
+    branches: [prueba/regresion-corregida-ab5562b]
 permissions:
   contents: read
 concurrency:
-  group: regresion-integral-ab5562b
+  group: regresion-corregida-ab5562b
   cancel-in-progress: true
 jobs:
   avd:
@@ -122,7 +122,7 @@ jobs:
           
           
           def live(base, key, host):
-              req = Request(base + "/api/live?client=acceptance&project=principal",
+              req = Request(base + "/api/live?client=acceptance&project=laboratorio-avd",
                             headers={"Authorization": "Bearer " + key, "Host": host})
               with urlopen(req, timeout=8) as response:
                   return json.load(response)
@@ -294,6 +294,7 @@ jobs:
                           ['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(k=>getComputedStyle(control)[k]===getComputedStyle(peer)[k]);
                   })()"""), "El control no encaja en Ajustes"
                   result = theme_states(updated, probe, provider)
+                  tap(wait_for("Cerrar", resource_id="close"))
                   same_project(updated)
                   assert js(updated, "sessionStorage.getItem('dem.project')") == "laboratorio-avd"
               result.update({"same_module":identifier,"location":"#settings-modules",
@@ -442,6 +443,8 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           python3 -m pip install playwright
+          sudo apt-get update -qq
+          sudo apt-get install -y poppler-utils
           export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
           failed=0
           run_test() {

@@ -63,6 +63,14 @@ async function syncStudio(project,signal){
   return api(P('/studio-task/'+encodeURIComponent(key),project),undefined,'GET',signal)
     .catch(()=>id===project?studioTask:null);
 }
+function placeStudioTask(){
+  const timeline=$('timeline');
+  const after=cached('dem.studioAfter.'+id);
+  const previous=Array.from($('history').children).find(node=>node.dataset.task===after);
+  if(!studioTask||!runs.length||pendingStudio())timeline.after(studioLane);
+  else if(previous)previous.after(studioLane);
+  else timeline.before(studioLane);
+}
 function paintStudio(task){
   studioTask=task;
   const sig=JSON.stringify(task);
@@ -70,6 +78,7 @@ function paintStudio(task){
   studioSignature=sig;
   studioLane.replaceChildren();
   if(task)studioLane.append(renderRun(task,false,studioProject));
+  placeStudioTask();
   show('welcome',runs.length===0&&!task);
   controls();
   if(task)down();
@@ -383,6 +392,7 @@ function paint(keepScroll=false){
   const chat=$('stream'),prevHeight=chat.scrollHeight;
   show('welcome',runs.length===0&&!studioTask);show('timeline',runs.length>0);show('resumeChat',false);window.DEM?.report();
   DemHistory.paint(runs,renderRun);
+  placeStudioTask();
   const consoleEl=$('console');
   consoleEl.replaceChildren(el('p','Bash · Una orden por sesión. Usa cd para conservar el directorio. Cada orden se revisa en Presencia.'));
   for(const r of runs)for(const s of r.steps){
@@ -581,6 +591,7 @@ async function submit(text,voiceActive=null,studioRun=null){
     const result=await api(P('/chat',origin),{query:text.trim(),client:window.DEM?.client,studio_run:studioRun});
     if(result.target===studioProject&&origin!==studioProject&&result.run){
       keep('dem.studioTask.'+origin,result.run);
+      keep('dem.studioAfter.'+origin,runs.at(-1)?.id||'');
     }
     if(g!==generation)return;
     clearSent();if(!typed&&$('command').value===originalCommand)$('command').value='';

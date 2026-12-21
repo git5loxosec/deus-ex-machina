@@ -769,18 +769,38 @@ fn studio_surface_and_preservation_keep_project_boundaries() {
     assert!(studio_surface(&normalized));
     assert!(!project_ref(&normalized));
     assert!(allows_studio(DEFAULT, scoped));
-    assert!(!crate::intent::needs_file("En la pantalla de Studio, cambia el tono del fondo y añade un brillo al botón de enviar"));
-    assert!(crate::intent::needs_file("Añade un botón con brillo que abra el menú"));
-    assert!(!allows_studio(DEFAULT, "En la interfaz de Studio, cambia mi página"));
-    assert!(allows_studio(DEFAULT, "Retira el brillo de tu botón sin modificar el fondo"));
-    assert!(!crate::dialogue::read_only("Retira el brillo del botón de enviar sin modificar el fondo"));
-    assert!(crate::dialogue::read_only("Explica el fondo sin modificar nada"));
-    assert!(!allows_studio(DEFAULT, "Describe tu interfaz sin modificar nada"));
+    assert!(!crate::intent::needs_file(
+        "En la pantalla de Studio, cambia el tono del fondo y añade un brillo al botón de enviar"
+    ));
+    assert!(crate::intent::needs_file(
+        "Añade un botón con brillo que abra el menú"
+    ));
+    assert!(!allows_studio(
+        DEFAULT,
+        "En la interfaz de Studio, cambia mi página"
+    ));
+    assert!(allows_studio(
+        DEFAULT,
+        "Retira el brillo de tu botón sin modificar el fondo"
+    ));
+    assert!(!crate::dialogue::read_only(
+        "Retira el brillo del botón de enviar sin modificar el fondo"
+    ));
+    assert!(crate::dialogue::read_only(
+        "Explica el fondo sin modificar nada"
+    ));
+    assert!(!allows_studio(
+        DEFAULT,
+        "Describe tu interfaz sin modificar nada"
+    ));
 }
 
 #[test]
 fn typed_theme_compiles_real_theme_operations_and_checks() {
-    use crate::{agent::{Action, Plan}, component};
+    use crate::{
+        agent::{Action, Plan},
+        component,
+    };
     let query = "Añade en tu interfaz un interruptor para alternar el modo oscuro y claro";
     assert!(component::requests_theme_toggle(query));
     let mut plan: Plan = serde_json::from_value(serde_json::json!({
@@ -793,8 +813,13 @@ fn typed_theme_compiles_real_theme_operations_and_checks() {
         }]
     })).unwrap();
     component::prepare_theme(&mut plan, true, 2).unwrap();
-    let Action::StudioModule(spec) = &plan.actions[0] else { panic!() };
-    assert_eq!(spec.checks.iter().map(|c| c.part).collect::<Vec<_>>(), vec![1, 2]);
+    let Action::StudioModule(spec) = &plan.actions[0] else {
+        panic!()
+    };
+    assert_eq!(
+        spec.checks.iter().map(|c| c.part).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
     assert!(spec.checks.iter().all(|c| c.click && c.value == "theme"));
     assert!(spec.code.contains("await ui.theme"));
     assert!(spec.test.contains("actual.length === 2"));
@@ -807,10 +832,26 @@ fn studio_operations_can_be_routed_from_another_project() {
     let store = Store::new(temp.0.clone()).unwrap();
     let origin = store.create("Laboratorio").unwrap().id;
     let command = r##":modulo {"name":"luz","target":"#settings-modules","placement":"append","code":"root.textContent = 'Luz'"}"##;
-    assert_eq!(crate::presence::studio_request(&store, &origin, command).unwrap().as_deref(), Some(command));
-    assert_eq!(crate::presence::studio_request(&store, &origin, ":studio Revisa la interfaz").unwrap().as_deref(), Some("Revisa la interfaz"));
-    assert!(crate::presence::studio_request(&store, &origin, "Crea un botón en mi página").unwrap().is_none());
-    assert!(crate::presence::studio_request(&store, &origin, ":files").unwrap().is_none());
+    assert_eq!(
+        crate::presence::studio_request(&store, &origin, command)
+            .unwrap()
+            .as_deref(),
+        Some(command)
+    );
+    assert_eq!(
+        crate::presence::studio_request(&store, &origin, ":studio Revisa la interfaz")
+            .unwrap()
+            .as_deref(),
+        Some("Revisa la interfaz")
+    );
+    assert!(
+        crate::presence::studio_request(&store, &origin, "Crea un botón en mi página")
+            .unwrap()
+            .is_none()
+    );
+    assert!(crate::presence::studio_request(&store, &origin, ":files")
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -826,18 +867,38 @@ fn moves_active_named_module_inside_settings_without_rewriting_behavior() {
         code: "root.append(document.createElement('button'));".into(),
         test: "assert(root.querySelector('button'), 'Falta control');".into(),
         ..Default::default()
-    }).unwrap() else { panic!() };
+    })
+    .unwrap() else {
+        panic!()
+    };
     let version = apply(&dir, &[(path.clone(), Some(content.clone()), "new".into())]).unwrap();
     store.activate(Some(version)).unwrap();
     let command = component::relocation(&store, "Traslada «Luz nocturna» al interior de Ajustes")
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
     assert_eq!(command, ":mover luz-nocturna append #settings-modules");
     let plan = component::local(&dir, &command).unwrap();
-    let [Action::PatchFile { find, replace, .. }] = plan.actions.as_slice() else { panic!() };
-    assert_eq!(content.replace(find.as_str(), replace).lines().skip(2).collect::<Vec<_>>(),
-               content.lines().skip(2).collect::<Vec<_>>());
-    assert!(component::relocation(&store, "Cómo puedo mover «Luz nocturna» a Ajustes").unwrap().is_none());
-    assert!(component::relocation(&store, "Mueve «Luz nocturna» a Ajustes de mi página").unwrap().is_none());
+    let [Action::PatchFile { find, replace, .. }] = plan.actions.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        content
+            .replace(find.as_str(), replace)
+            .lines()
+            .skip(2)
+            .collect::<Vec<_>>(),
+        content.lines().skip(2).collect::<Vec<_>>()
+    );
+    assert!(
+        component::relocation(&store, "Cómo puedo mover «Luz nocturna» a Ajustes")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        component::relocation(&store, "Mueve «Luz nocturna» a Ajustes de mi página")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

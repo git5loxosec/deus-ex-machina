@@ -105,7 +105,9 @@ fn luminance(hex: &str) -> f64 {
 impl ThemeColors {
     fn validate(&self) -> Result<()> {
         ensure!(
-            [&self.background, &self.surface, &self.text].into_iter().all(|c| crate::live::color(c)),
+            [&self.background, &self.surface, &self.text]
+                .into_iter()
+                .all(|c| crate::live::color(c)),
             "background, surface y text deben ser colores #RRGGBB."
         );
         let text = luminance(&self.text);
@@ -124,7 +126,10 @@ pub(crate) fn requests_theme_toggle(query: &str) -> bool {
     let n = language(query);
     feature(&n)
         && (has(&n, "tema|temas|modo|theme") || place(&n).is_some())
-        && has(&n, "alternar|alternar entre|alternativo|conmutar|intercambiar|toggle|cambiar entre")
+        && has(
+            &n,
+            "alternar|alternar entre|alternativo|conmutar|intercambiar|toggle|cambiar entre",
+        )
         && has(&n, "claro|clara|light")
         && has(&n, "oscuro|oscura|dark")
 }
@@ -148,13 +153,16 @@ fn materialize_theme(spec: &mut Spec, parts: usize) -> Result<()> {
     spec.test = format!("const toggle = {data};\n{THEME_TEST}");
     spec.checks.retain(|check| check.part > 2);
     for (offset, part) in [1, 2.min(parts.max(1))].into_iter().enumerate() {
-        spec.checks.insert(offset, crate::objective::Expectation {
-            part: part as u8,
-            selector: "button".into(),
-            click: true,
-            expect: "event".into(),
-            value: "theme".into(),
-        });
+        spec.checks.insert(
+            offset,
+            crate::objective::Expectation {
+                part: part as u8,
+                selector: "button".into(),
+                click: true,
+                expect: "event".into(),
+                value: "theme".into(),
+            },
+        );
     }
     Ok(())
 }
@@ -232,9 +240,17 @@ assert(actual.length === 2 && expected.every((palette,i) =>
 "#;
 
 pub fn prepare_theme(plan: &mut Plan, required: bool, parts: usize) -> Result<()> {
-    if required && !plan.actions.is_empty()
-        && !plan.actions.iter().all(|a| matches!(a, Action::UiInspect { .. }
-            | Action::ReadFile { .. } | Action::ListDir { .. } | Action::Search { .. }))
+    if required
+        && !plan.actions.is_empty()
+        && !plan.actions.iter().all(|a| {
+            matches!(
+                a,
+                Action::UiInspect { .. }
+                    | Action::ReadFile { .. }
+                    | Action::ListDir { .. }
+                    | Action::Search { .. }
+            )
+        })
     {
         ensure!(
             plan.actions.len() == 1
@@ -308,7 +324,10 @@ pub fn place_floating(plan: &mut Plan, query: &str) -> Result<()> {
     if !has(&n, "flotante|flotantes|floating") || place(&n).is_some() {
         return Ok(());
     }
-    let floating_module = plan.actions.iter().any(|action| matches!(action, Action::StudioModule(_)));
+    let floating_module = plan
+        .actions
+        .iter()
+        .any(|action| matches!(action, Action::StudioModule(_)));
     if floating_module && !has(&n, "extension js|registro de modulos") {
         // Studio discovers modules from its manifest; the extension is not a registry.
         ensure!(
@@ -394,10 +413,15 @@ pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
 
 pub fn relocation(store: &projects::Store, query: &str) -> Result<Option<String>> {
     let n = language(query);
-    if query.starts_with(':') || query.len() > 600 || crate::intent::project_ref(&n)
+    if query.starts_with(':')
+        || query.len() > 600
+        || crate::intent::project_ref(&n)
         || crate::resolution::read_only(query)
         || has(&n, "explica|ejemplo|no muevas|no cambies|como puedo")
-        || !has(&n, "mueve|mover|reubica|reubicar|traslada|trasladar|lleva|pon|coloca")
+        || !has(
+            &n,
+            "mueve|mover|reubica|reubicar|traslada|trasladar|lleva|pon|coloca",
+        )
     {
         return Ok(None);
     }
@@ -409,24 +433,31 @@ pub fn relocation(store: &projects::Store, query: &str) -> Result<Option<String>
     }
     let active = store.assets(None)?;
     let explicit = quoted(query).map(|label| normalize(&label));
-    let theme = has(&n, "tema|modo|apariencia")
-        && has(&n, "claro|oscuro|tema");
-    let selected: Vec<_> = active.iter().filter_map(|(path, source)| {
-        let key = name(path)?;
-        let key_words = normalize(&key.replace('-', " "));
-        let generated_label = source.lines()
-            .find_map(|line| line.strip_prefix("const toggle = "))
-            .and_then(|raw| serde_json::from_str::<ThemeToggle>(raw.trim_end_matches(';')).ok())
-            .map(|value| normalize(&value.label));
-        let matches = if let Some(label) = &explicit {
-            label == &key_words || generated_label.as_ref() == Some(label)
-        } else {
-            has(&n, key_words.trim()) || (theme && generated_label.is_some())
-        };
-        matches.then_some((key, path, source))
-    }).collect();
+    let theme = has(&n, "tema|modo|apariencia") && has(&n, "claro|oscuro|tema");
+    let selected: Vec<_> = active
+        .iter()
+        .filter_map(|(path, source)| {
+            let key = name(path)?;
+            let key_words = normalize(&key.replace('-', " "));
+            let generated_label = source
+                .lines()
+                .find_map(|line| line.strip_prefix("const toggle = "))
+                .and_then(|raw| serde_json::from_str::<ThemeToggle>(raw.trim_end_matches(';')).ok())
+                .map(|value| normalize(&value.label));
+            let matches = if let Some(label) = &explicit {
+                label == &key_words || generated_label.as_ref() == Some(label)
+            } else {
+                has(&n, key_words.trim()) || (theme && generated_label.is_some())
+            };
+            matches.then_some((key, path, source))
+        })
+        .collect();
     let [(key, path, source)] = selected.as_slice() else {
-        let names = selected.iter().map(|(key, _, _)| *key).collect::<Vec<_>>().join(", ");
+        let names = selected
+            .iter()
+            .map(|(key, _, _)| *key)
+            .collect::<Vec<_>>()
+            .join(", ");
         if selected.is_empty() {
             return Ok(None);
         }
@@ -495,8 +526,14 @@ pub fn feature(n: &str) -> bool {
     // being created. Keep requests that also introduce a control or behavior.
     let decoration = has(n, "pulso|brillo|cristal|desenfoque|sombra|borde|redondeo|animacion|efecto")
         && has(n, "al boton|del boton|en el boton|para el boton|a tu boton|en tu boton|al control|del control");
-    let new_control = has(n, "un boton|otro boton|un menu|un panel|un control|un widget|un interruptor|un componente");
-    let behavior = has(n, "funcionalidad|funcion nueva|nueva funcion|al pulsar|al tocar|que haga|que ejecute");
+    let new_control = has(
+        n,
+        "un boton|otro boton|un menu|un panel|un control|un widget|un interruptor|un componente",
+    );
+    let behavior = has(
+        n,
+        "funcionalidad|funcion nueva|nueva funcion|al pulsar|al tocar|que haga|que ejecute",
+    );
     if decoration && !new_control && !behavior {
         return false;
     }

@@ -83,7 +83,8 @@ def suite(engine, pw):
         pdfbook.write_bytes(pdf(["Title and edition", "Borrowing lets the caller read a value."]))
         blank = root / "vacio.pdf"
         blank.write_bytes(pdf([" "]))
-        assert "OCR" in cli(":estudiar " + str(blank), ok=False)
+        diagnostic = cli(":estudiar " + str(blank), ok=False)
+        assert "OCR" in diagnostic, diagnostic
         text = root / "local.md"
         text.write_text("MarcadorXYZ <script>invalido()</script> " + ("datos " * 550000))
         assert not hits

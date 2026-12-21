@@ -37,8 +37,11 @@ def exercise(driver,engine):
         def approve_from_terminal():
             expect(q('.review')).to_contain_text('Revisión en Termux')
             assert not q('.review button.primary').count()
-            ticket=q('.review pre').inner_text().split(':approve ')[1].strip()
-            result=subprocess.check_output([BIN,'--project','dem-studio','-q',':approve '+ticket],env=env,text=True)
+            instructions=q('.review pre').inner_text().splitlines()
+            project=instructions[0].removeprefix(':use ')
+            assert project==page.evaluate("sessionStorage.getItem('dem.project') || 'principal'")
+            ticket=instructions[-1].removeprefix(':approve ')
+            result=subprocess.check_output([BIN,'--project',project,'-q',':approve '+ticket],env=env,text=True)
             assert 'exit=0' in result,result
             page.evaluate("sync(true)")
         def control(name):return q('[data-dem-module="'+name+'"]')
