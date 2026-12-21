@@ -1,7 +1,7 @@
-name: Studio en Chrome para Android
+name: Studio en Android · ensayo táctil de tema
 on:
   push:
-    branches: [prueba/studio-descargas-avd]
+    branches: [prueba/studio-tema-avd]
 permissions:
   contents: read
 jobs:
@@ -30,9 +30,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Preparar la comprobación de Descargas
+      - name: Preparar el ensayo táctil de tema
         run: |
-          cat > tests/browser_download_avd.py <<'PY'
+          cat > tests/browser_theme_touch_avd.py <<'PY'
           """Verify a real Studio download in Chrome on a disposable Android emulator."""
           import hashlib
           import json
@@ -90,81 +90,84 @@ jobs:
               raise RuntimeError(f"Chrome did not expose {labels}. Android controls: {controls[:80]}")
           
           
+          import threading
+          from http.server import ThreadingHTTPServer
+          from urllib.request import Request, urlopen
+          import avd_theme_fixture as fixture
+          
+          
+          def live(base, key, host):
+              req = Request(base + "/api/live?client=theme-probe&project=principal",
+                            headers={"Authorization": "Bearer " + key, "Host": host})
+              with urlopen(req, timeout=8) as response:
+                  return json.load(response)
+          
+          
+          def wait_for_color(base, key, host, previous, expected):
+              end = time.monotonic() + 12
+              while time.monotonic() < end:
+                  state = live(base, key, host)
+                  color = state["look"]["colors"].get("bg") or ""
+                  if state["revision"] > previous and color.casefold() == expected:
+                      return {"revision": state["revision"], "background": color}
+                  time.sleep(0.4)
+              raise RuntimeError(f"El toque no produjo el fondo {expected}; estado: {color}")
+          
+          
           def run(binary, vocab):
               assert device.shell("getprop", "ro.kernel.qemu") == "1"
-              assert device.shell("pm", "path", "com.android.chrome").startswith("package:")
-              name = f"dem-export-{uuid.uuid4().hex[:8]}.txt"
-              original = "DEM — Exportación Android\nLínea 2: ñ, á, 🟣\n\nFin.\n".encode()
-              source = f"{device.projects}/principal/{name}"
-              destination = f"/sdcard/Download/{name}"
-              device.shell("mkdir", "-p", device.remote)
-              try:
-                  device.adb("push", binary, f"{device.remote}/dem")
-                  device.adb("push", vocab, f"{device.remote}/dem-idioma.dmv")
-                  device.shell("chmod", "700", f"{device.remote}/dem")
-                  device.cli(":status")
-                  device.shell("sh", "-c", f"printf %s {device.shlex.quote(original.decode())} > {source}")
-                  read_original = subprocess.check_output(["adb", "exec-out", "cat", source], timeout=8)
-                  assert read_original == original
-                  device.shell("test", "!", "-e", destination)
-                  with device.studio() as (_, key, host):
-                      url = f"http://{host}/#key={key}&project=principal"
-                      device.shell("am", "start", "-n", CHROME)
-                      # Complete first run before issuing the Studio deep link.
-                      wait_for("Search or type URL", "Search Google or type a URL", onboarding=True,
-                               seconds=50)
-                      print("Chrome listo para abrir Studio.", flush=True)
-                      launched = subprocess.run(
-                          ["adb", "shell", device.shlex.join(
-                              ["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])],
-                          capture_output=True, timeout=15)
-                      assert launched.returncode == 0, "No se pudo abrir Studio en Chrome"
-                      tap(wait_for("Tarea para DEM", resource_id="prompt", onboarding=True))
-                      device.shell("input", "text", ":exportar")
-                      if "mInputShown=true" in device.shell("dumpsys", "input_method"):
-                          device.shell("input", "keyevent", "KEYCODE_BACK")
-                      tap(wait_for("Enviar tarea", resource_id="send"))
-                      print("Solicitud enviada desde Studio.", flush=True)
-                      tap(wait_for("Revisar archivo", "Review file", "Check file"))
-                      save = wait_for("Guardar copia", "Save copy", "Save a copy")
-                      device.shell("test", "!", "-e", destination)
-                      tap(save)
-                      print("Guardar copia pulsado en Chrome.", flush=True)
-                      deadline = time.monotonic() + 30
-                      actual = None
-                      with tempfile.TemporaryDirectory() as temp:
-                          copy = Path(temp) / name
-                          while time.monotonic() < deadline:
-                              pulled = subprocess.run(["adb", "pull", destination, str(copy)],
-                                                      capture_output=True, timeout=8)
-                              if pulled.returncode == 0:
-                                  actual = copy.read_bytes()
-                                  break
-                              time.sleep(0.5)
-                      assert actual is not None, f"ADB pull de Descargas falló: {pulled.stderr!r}"
-                      digest = hashlib.sha256(read_original).hexdigest()
-                      actual_digest = hashlib.sha256(actual).hexdigest()
-                      assert actual == read_original, (
-                          f"Original {len(read_original)} bytes {digest}; copia {len(actual)} bytes "
-                          f"{actual_digest}; contenido sintético exportado: {actual!r}")
-                      version = re.search(r"versionName=(\S+)", device.shell("dumpsys", "package", "com.android.chrome"))
-                      result = {"criterion": 52, "source_revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
-                                "android_api": device.shell("getprop", "ro.build.version.sdk"),
-                                "android_abi": device.shell("getprop", "ro.product.cpu.abi"),
-                                "chrome_version": version.group(1), "download": destination,
-                                "original_sha256": digest, "download_sha256": actual_digest,
-                                "bytes": len(actual), "identical": True}
-                      receipt = json.dumps(result, ensure_ascii=False, indent=2)
-                      Path("studio-avd.json").write_text(receipt + "\n", encoding="utf-8")
-                      print(receipt, flush=True)
-              finally:
-                  device.shell("rm", "-rf", device.remote, HIERARCHY)
+              # The ADB key map types ASCII only. This test uses a simulated provider.
+              fixture.THEME_PROMPT = "Crea un boton en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro"
+              device.shell("mkdir", "-p", f"{device.remote}/cfg/dem")
+              with ThreadingHTTPServer(("127.0.0.1", 0), fixture.ThemeFixture) as server:
+                  threading.Thread(target=server.serve_forever, daemon=True).start()
+                  port = f"tcp:{server.server_port}"
+                  device.adb("reverse", port, port)
+                  try:
+                      device.adb("push", binary, f"{device.remote}/dem")
+                      device.adb("push", vocab, f"{device.remote}/dem-idioma.dmv")
+                      device.shell("chmod", "700", f"{device.remote}/dem")
+                      config = f'[providers.local]\nenabled=true\nmodel="prueba"\nendpoint="http://127.0.0.1:{server.server_port}"\n'
+                      device.shell("sh", "-c", f"printf %s {device.shlex.quote(config)} > {device.remote}/cfg/dem/config.toml")
+                      device.cli(":status")
+                      with device.studio() as (base, key, host):
+                          url = f"http://{host}/#key={key}&project=principal"
+                          device.shell("am", "start", "-n", CHROME)
+                          wait_for("Search or type URL", "Search Google or type a URL", onboarding=True)
+                          launch = device.shlex.join(["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])
+                          assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
+                          tap(wait_for("Tarea para DEM", resource_id="prompt", onboarding=True))
+                          device.shell("input", "text", fixture.THEME_PROMPT.replace(" ", "%s"))
+                          if "mInputShown=true" in device.shell("dumpsys", "input_method"):
+                              device.shell("input", "keyevent", "KEYCODE_BACK")
+                          tap(wait_for("Enviar tarea", resource_id="send"))
+                          print("Solicitud enviada desde Studio.", flush=True)
+                          tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=60))
+                          baseline = live(base, key, host)["revision"]
+                          states = []
+                          for expected in ("#f7f5ef", "#101722"):
+                              control = wait_for("Tema", "Theme", seconds=85)
+                              tap(control)
+                              change = wait_for_color(base, key, host, baseline, expected)
+                              baseline = change["revision"]
+                              states.append(change)
+                          result = {"criterion": 53, "counts_as_physical_acceptance": False,
+                                    "android_api": device.shell("getprop", "ro.build.version.sdk"),
+                                    "source_revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
+                                    "provider": "fixture", "android_taps": states}
+                          receipt = json.dumps(result, ensure_ascii=False, indent=2)
+                          Path("studio-avd.json").write_text(receipt + "\n", encoding="utf-8")
+                          print(receipt, flush=True)
+                  finally:
+                      device.adb("reverse", "--remove", port)
+                      device.shell("rm", "-rf", device.remote, HIERARCHY)
+                      server.shutdown()
           
           
           if __name__ == "__main__":
               run(*sys.argv[1:])
           PY
-          python3 -m py_compile tests/browser_download_avd.py
+          python3 -m py_compile tests/browser_theme_touch_avd.py
       - name: Arrancar Android y comprobar Studio
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -172,10 +175,10 @@ jobs:
           target: google_apis_playstore
           arch: x86_64
           emulator-boot-timeout: 450
-          script: python3 tests/browser_download_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
+          script: python3 tests/browser_theme_touch_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DEM-Studio-Chrome-AVD
+          name: DEM-Tema-Tactil-AVD
           path: studio-avd.json
           if-no-files-found: warn
