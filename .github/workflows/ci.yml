@@ -1,7 +1,7 @@
-name: Studio en Android · ensayo táctil de tema
+name: Studio en Android · Gemini real
 on:
   push:
-    branches: [prueba/studio-tema-avd]
+    branches: [prueba/gemini-real-avd]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Verificar disponibilidad de Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: |
+          if [[ -z "$GEMINI_API_KEY" ]]; then
+            echo "::error::Falta el secreto DEM_GEMINI_TEST_KEY"
+            exit 1
+          fi
+      - name: Instalar cliente de depuración para introducir texto Unicode
+        run: python3 -m pip install --user websocket-client==1.8.0
       - name: Compilar DEM con Bionic para el AVD
         run: |
           set -euo pipefail
@@ -31,9 +41,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Preparar el ensayo táctil de tema
+      - name: Preparar comprobaciones de Gemini
         run: |
-          cat > tests/browser_theme_touch_avd.py <<'PY'
+          cat > tests/browser_gemini_avd.py <<'PY'
           """Verify a real Studio download in Chrome on a disposable Android emulator."""
           import hashlib
           import json
@@ -91,85 +101,213 @@ jobs:
               raise RuntimeError(f"Chrome did not expose {labels}. Android controls: {controls[:80]}")
           
           
-          import threading
-          from http.server import ThreadingHTTPServer
+          import os
+          import tempfile
+          from urllib.parse import urlsplit
           from urllib.request import Request, urlopen
-          import avd_theme_fixture as fixture
+          import websocket
+          
+          THEME = "Crea un botón flotante en tu interfaz que permita alternar entre el tema claro y oscuro."
+          COMPLEX = (
+              "En la interfaz de Studio, pon el fondo de la página en #17263A y añade un pulso "
+              "solo al botón de enviar. Conserva la disposición de los controles."
+          )
+          REMOVE = "Elimina el efecto de pulso del botón de enviar sin modificar el fondo."
           
           
           def live(base, key, host):
-              req = Request(base + "/api/live?client=theme-probe&project=principal",
+              req = Request(base + "/api/live?client=acceptance&project=principal",
                             headers={"Authorization": "Bearer " + key, "Host": host})
               with urlopen(req, timeout=8) as response:
                   return json.load(response)
           
           
-          def wait_for_color(base, key, host, previous, expected):
-              end = time.monotonic() + 12
-              while time.monotonic() < end:
-                  state = live(base, key, host)
-                  color = state["look"]["colors"].get("bg") or ""
-                  if state["revision"] > previous and color.casefold() == expected:
-                      return {"revision": state["revision"], "background": color}
-                  time.sleep(0.4)
-              raise RuntimeError(f"El toque no produjo el fondo {expected}; estado: {color}")
+          def chrome_socket(host, port):
+              for _ in range(20):
+                  try:
+                      with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=3) as response:
+                          pages = json.load(response)
+                      for item in pages:
+                          if urlsplit(item.get("url", "")).netloc == host:
+                              return websocket.create_connection(item["webSocketDebuggerUrl"], timeout=10,
+                                                                 suppress_origin=True)
+                  except (OSError, ValueError, websocket.WebSocketException):
+                      pass
+                  time.sleep(0.6)
+              raise RuntimeError("Chrome no expuso la pestaña de Studio para introducir Unicode.")
+          
+          
+          def cdp(socket, method, params):
+              socket.send(json.dumps({"id": 1, "method": method, "params": params}))
+              while True:
+                  message = json.loads(socket.recv())
+                  if message.get("id") == 1:
+                      assert "error" not in message, f"Chrome rechazó {method}"
+                      return message["result"]
+          
+          
+          def js(socket, expression):
+              result = cdp(socket, "Runtime.evaluate", {"expression": expression, "returnByValue": True})
+              assert "exceptionDetails" not in result, "No se pudo observar Studio"
+              return result["result"].get("value")
+          
+          
+          def until(check, label, limit=100):
+              deadline = time.monotonic() + limit
+              while time.monotonic() < deadline:
+                  value = check()
+                  if value:
+                      return value
+                  time.sleep(0.8)
+              raise RuntimeError(label)
+          
+          
+          def submit(socket, query):
+              until(lambda: js(socket, "!!document.querySelector('#prompt') && !document.querySelector('#send').disabled"),
+                    "Studio no aceptó la entrada")
+              js(socket, "document.querySelector('#prompt').focus()")
+              cdp(socket, "Input.insertText", {"text": query})
+              assert js(socket, "document.querySelector('#prompt').value") == query
+              if "mInputShown=true" in device.shell("dumpsys", "input_method"):
+                  device.shell("input", "keyevent", "KEYCODE_BACK")
+              tap(wait_for("Enviar tarea", resource_id="send"))
+          
+          
+          def receipts(socket):
+              return js(socket, "[...document.querySelectorAll('.receipt span')].map(x=>x.textContent)")
+          
+          
+          def gemini_receipt(socket, prior):
+              def updated():
+                  fresh = set(receipts(socket)) - set(prior)
+                  return next((text for text in fresh if "gemini" in text.casefold()), None)
+              return until(updated, "Studio no acreditó la intervención de Gemini", 90)
+          
+          
+          def visual_change(probe, previous, background, effect):
+              def verify():
+                  state = probe()
+                  look = state["look"]
+                  colors, effects = look["colors"], look["effects"]
+                  if (state["revision"] > previous
+                      and (colors.get("bg") or "").casefold() == background
+                      and (effects.get("send", "none") or "none") == effect):
+                      return {"revision": state["revision"], "background": colors["bg"],
+                              "send_effect": effects.get("send", "none")}
+              return until(verify, f"Studio no aplicó fondo {background} con efecto {effect}")
+          
+          
+          def module_button(socket):
+              return js(socket, """[...document.querySelectorAll('[data-dem-module]')].map(node => {
+                  const button = (node.shadowRoot || node).querySelector('button,[role=button]');
+                  if (!button) return null;
+                  button.scrollIntoView({block:'nearest',inline:'nearest'});
+                  const r=button.getBoundingClientRect();
+                  return r.width && r.height ? {x:r.x+r.width/2,y:r.y+r.height/2} : null;
+              }).find(Boolean)""")
+          
+          
+          def click(socket, point):
+              for event in ("mousePressed", "mouseReleased"):
+                  cdp(socket, "Input.dispatchMouseEvent", {"type": event, **point,
+                      "button": "left", "clickCount": 1, "pointerType": "touch"})
+          
+          
+          def check46(socket, probe):
+              previous = probe()
+              before = receipts(socket)
+              submit(socket, COMPLEX)
+              first = visual_change(probe, previous["revision"], "#17263a", "pulse")
+              first["provider"] = gemini_receipt(socket, before)
+              scene = probe()["look"]["scene"]
+              before = receipts(socket)
+              submit(socket, REMOVE)
+              second = visual_change(probe, first["revision"], "#17263a", "none")
+              assert probe()["look"]["scene"] == scene, "Cambió la escena al quitar el pulso"
+              second["provider"] = gemini_receipt(socket, before)
+              return [first, second]
+          
+          
+          def check49(socket, probe):
+              before = receipts(socket)
+              submit(socket, THEME)
+              provider = gemini_receipt(socket, before)
+              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=75))
+              until(lambda: module_button(socket), "No se activó un módulo con botón", 105)
+              states = []
+              for _ in range(2):
+                  current = probe()
+                  old = (current["look"]["colors"].get("bg") or "").casefold()
+                  click(socket, module_button(socket))
+                  def changed():
+                      state = probe()
+                      color = (state["look"]["colors"].get("bg") or "").casefold()
+                      if state["revision"] > current["revision"] and color and color != old:
+                          return {"revision": state["revision"], "background": color}
+                  states.append(until(changed, "El botón no cambió el fondo de Studio", 20))
+              def luma(state):
+                  color = state["background"].lstrip("#")
+                  return sum(int(color[i:i+2], 16)*w for i,w in [(0,.2126),(2,.7152),(4,.0722)])
+              shades = sorted(map(luma, states))
+              assert shades[0] < 105 and shades[1] > 155, "Los dos estados no son claro y oscuro"
+              return {"provider": provider, "prompt": THEME, "states": states}
           
           
           def run(binary, vocab):
               assert device.shell("getprop", "ro.kernel.qemu") == "1"
-              # The ADB key map types ASCII only. This test uses a simulated provider.
-              fixture.THEME_PROMPT = "Crea un boton en tu interfaz justo antes de Enviar para alternar entre tema claro y oscuro"
+              key = os.environ.pop("GEMINI_API_KEY", "")
+              assert key, "No se recibió el secreto de la prueba"
               device.shell("mkdir", "-p", f"{device.remote}/cfg/dem")
-              with ThreadingHTTPServer(("127.0.0.1", 0), fixture.ThemeFixture) as server:
-                  threading.Thread(target=server.serve_forever, daemon=True).start()
-                  port = f"tcp:{server.server_port}"
-                  device.adb("reverse", port, port)
-                  try:
-                      device.adb("push", binary, f"{device.remote}/dem")
-                      device.adb("push", vocab, f"{device.remote}/dem-idioma.dmv")
-                      device.shell("chmod", "700", f"{device.remote}/dem")
-                      config = f'[providers.local]\nenabled=true\nmodel="prueba"\nendpoint="http://127.0.0.1:{server.server_port}"\n'
-                      device.shell("sh", "-c", f"printf %s {device.shlex.quote(config)} > {device.remote}/cfg/dem/config.toml")
-                      device.cli(":status")
-                      with device.studio() as (base, key, host):
-                          url = f"http://{host}/#key={key}&project=principal"
-                          device.shell("am", "start", "-n", CHROME)
-                          wait_for("Search or type URL", "Search Google or type a URL", onboarding=True)
-                          launch = device.shlex.join(["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])
-                          assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
-                          tap(wait_for("Tarea para DEM", resource_id="prompt", onboarding=True))
-                          device.shell("input", "text", fixture.THEME_PROMPT.replace(" ", "%s"))
-                          if "mInputShown=true" in device.shell("dumpsys", "input_method"):
-                              device.shell("input", "keyevent", "KEYCODE_BACK")
-                          tap(wait_for("Enviar tarea", resource_id="send"))
-                          print("Solicitud enviada desde Studio.", flush=True)
-                          tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=60))
-                          baseline = live(base, key, host)["revision"]
-                          states = []
-                          for expected in ("#f7f5ef", "#101722"):
-                              control = wait_for("Tema", "Theme", seconds=85)
-                              tap(control)
-                              change = wait_for_color(base, key, host, baseline, expected)
-                              baseline = change["revision"]
-                              states.append(change)
-                          result = {"criterion": 53, "counts_as_physical_acceptance": False,
-                                    "android_api": device.shell("getprop", "ro.build.version.sdk"),
-                                    "source_revision": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
-                                    "provider": "fixture", "android_taps": states}
-                          receipt = json.dumps(result, ensure_ascii=False, indent=2)
-                          Path("studio-avd.json").write_text(receipt + "\n", encoding="utf-8")
-                          print(receipt, flush=True)
-                  finally:
-                      device.adb("reverse", "--remove", port)
-                      device.shell("rm", "-rf", device.remote, HIERARCHY)
-                      server.shutdown()
+              report = {"source": "4f95515fedfc029a2c27a7f6a4043aed587aeef3",
+                        "android_api": device.shell("getprop", "ro.build.version.sdk"), "checks": {}}
+              port = None
+              try:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      cfg = Path(tmp) / "config.toml"
+                      cfg.write_text('[providers.gemini]\nenabled=true\nmodel="gemini-3.5-flash-lite"\napi_key='
+                                     + json.dumps(key) + "\n", encoding="utf-8")
+                      cfg.chmod(0o600)
+                      device.adb("push", str(cfg), f"{device.remote}/cfg/dem/config.toml")
+                  del key
+                  device.shell("chmod", "600", f"{device.remote}/cfg/dem/config.toml")
+                  device.adb("push", binary, f"{device.remote}/dem")
+                  device.adb("push", vocab, f"{device.remote}/dem-idioma.dmv")
+                  device.shell("chmod", "700", f"{device.remote}/dem")
+                  device.cli(":status")
+                  with device.studio() as (base, session, host):
+                      device.shell("am", "start", "-n", CHROME)
+                      wait_for("Search or type URL", "Search Google or type a URL", onboarding=True)
+                      url = f"http://{host}/#key={session}&project=principal"
+                      launch = device.shlex.join(["am", "start", "-n", CHROME, "-a", "android.intent.action.VIEW", "-d", url])
+                      assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
+                      wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
+                      port = device.adb("forward", "tcp:0", "localabstract:chrome_devtools_remote")
+                      with chrome_socket(host, port) as socket:
+                          for number, check in [("49", check49), ("46", check46)]:
+                              try:
+                                  report["checks"][number] = {"passed": True, "evidence": check(
+                                      socket, lambda: live(base, session, host))}
+                              except (RuntimeError, AssertionError, subprocess.SubprocessError,
+                                      websocket.WebSocketException) as err:
+                                  report["checks"][number] = {"passed": False, "reason": str(err)}
+                                  report["checks"][number]["receipts"] = receipts(socket)
+                      assert all(x["passed"] for x in report["checks"].values()), "Hay criterios abiertos"
+              finally:
+                  receipt = json.dumps(report, ensure_ascii=False, indent=2)
+                  Path("studio-avd.json").write_text(receipt + "\n", encoding="utf-8")
+                  print(receipt, flush=True)
+                  if port:
+                      device.adb("forward", "--remove", f"tcp:{port}")
+                  device.shell("rm", "-rf", device.remote, HIERARCHY)
           
           
           if __name__ == "__main__":
               run(*sys.argv[1:])
           PY
-          python3 -m py_compile tests/browser_theme_touch_avd.py
+          python3 -m py_compile tests/browser_gemini_avd.py
       - name: Arrancar Android y comprobar Studio
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
@@ -177,10 +315,10 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           emulator-boot-timeout: 450
-          script: python3 tests/browser_theme_touch_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
+          script: python3 tests/browser_gemini_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DEM-Tema-Tactil-AVD
+          name: DEM-Gemini-Real-AVD
           path: studio-avd.json
           if-no-files-found: warn
