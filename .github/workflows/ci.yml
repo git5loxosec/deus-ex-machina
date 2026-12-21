@@ -32,6 +32,84 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Instalar controlador de Chrome Android
         run: npm install --no-save --ignore-scripts playwright@1.51.1
+      - name: Preparar configuración de Chrome para el AVD
+        run: |
+          cat > "$RUNNER_TEMP/dem-chrome-flags.py" <<'PY'
+          """Enable Chrome's documented automation flag on an empty test AVD."""
+          import re
+          import subprocess
+          import time
+          from xml.etree import ElementTree as ET
+          
+          PATH = "/data/local/tmp/dem-chrome-hierarchy.xml"
+          
+          
+          def adb(*argv):
+              return subprocess.check_output(["adb", *argv], timeout=16, text=True).strip()
+          
+          
+          def hierarchy():
+              adb("shell", "uiautomator", "dump", PATH)
+              return ET.fromstring(adb("shell", "cat", PATH))
+          
+          
+          def tap(node):
+              values = list(map(int, re.findall(r"\d+", node.attrib["bounds"])))
+              x1,y1,x2,y2=values
+              adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+          
+          
+          def label(root, choices):
+              return next((node for node in root.iter("node")
+                           if any(node.get(k,"").strip().lower() in choices for k in ("text","content-desc"))), None)
+          
+          
+          def wait_for(choices, seconds, proceed=None):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  try:
+                      root=hierarchy()
+                  except (subprocess.SubprocessError, ET.ParseError):
+                      time.sleep(1)
+                      continue
+                  found=label(root, choices)
+                  if found is not None:
+                      return root,found
+                  if proceed:
+                      action=label(root, proceed)
+                      if action is not None:
+                          tap(action)
+                  time.sleep(1)
+              raise RuntimeError("No apareció el control de configuración de Chrome: "+", ".join(choices))
+          
+          
+          def main():
+              adb("shell","am","start","-a","android.intent.action.VIEW","-d",
+                  "chrome://flags/#enable-command-line-on-non-rooted-devices","com.android.chrome")
+              root, flag=wait_for({"enable command line on non-rooted devices"}, 45,
+                                  {"use without an account","continue without an account","accept & continue",
+                                   "continue","no thanks","got it","not now"})
+              parents={child:parent for parent in root.iter() for child in parent}
+              node=flag
+              selected=None
+              for _ in range(4):
+                  selected=label(node, {"default","disabled","enabled"})
+                  if selected is not None or node not in parents:
+                      break
+                  node=parents[node]
+              if selected is None:
+                  raise RuntimeError("No se identificó el selector de la opción de Chrome.")
+              if selected.get("text","").lower() != "enabled" and selected.get("content-desc","").lower() != "enabled":
+                  tap(selected)
+                  _, enabled=wait_for({"enabled"}, 12)
+                  tap(enabled)
+              adb("shell","am","force-stop","com.android.chrome")
+              print("Opción de línea de comandos configurada dentro del AVD.",flush=True)
+          
+          
+          if __name__=="__main__":
+              main()
+          PY
       - name: Arrancar Android y comprobar Studio
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -39,7 +117,7 @@ jobs:
           target: google_apis_playstore
           arch: x86_64
           emulator-boot-timeout: 450
-          script: python3 tests/studio_browser_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
+          script: python3 "$RUNNER_TEMP/dem-chrome-flags.py" && python3 tests/studio_browser_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv
       - if: always()
         uses: actions/upload-artifact@v4
         with:
