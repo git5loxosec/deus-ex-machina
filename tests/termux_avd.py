@@ -79,7 +79,7 @@ def gateway(bin_path):
                     if match:
                         port, token = [x.decode() for x in match.groups()]
                         forwarded = invoke("adb", "forward", "tcp:0", "tcp:" + port).decode().strip()
-                        yield f"http://127.0.0.1:{forwarded}", token
+                        yield f"http://127.0.0.1:{forwarded}", token, f"127.0.0.1:{port}"
                         return
             raise RuntimeError("El Daemon no publicó el enlace.")
         finally:
@@ -92,17 +92,17 @@ def gateway(bin_path):
                 invoke("adb", "forward", "--remove", "tcp:" + forwarded)
 
     operation = dict(operation="avd-restart-receipt-1", title="Verificar el estante Olmo")
-    def send(address, key):
+    def send(address, key, host):
         req = Request(address + "/api/gateway/v1/projects/principal/agenda/items",
                       json.dumps(operation).encode(),
-                      {"Content-Type":"application/json", "Authorization":"Bearer " + key})
+                      {"Content-Type":"application/json", "Authorization":"Bearer " + key, "Host":host})
         with urlopen(req, timeout=15) as response:
             return json.load(response)["item"]
 
-    with daemon() as (base, key):
-        first = send(base, key)
-    with daemon() as (base, key):
-        assert send(base, key) == first
+    with daemon() as (base, key, host):
+        first = send(base, key, host)
+    with daemon() as (base, key, host):
+        assert send(base, key, host) == first
     agenda = cli(bin_path, ":tareas")
     assert agenda.count(operation["title"]) == 1, agenda
     return "Daemon interrumpido y reabierto; el reintento devolvió el mismo recibo y una sola tarea."
