@@ -1,4 +1,4 @@
-name: Binario Android para prueba privada
+name: DEM Android ARM64 para aceptación
 on:
   push:
     branches: [prueba/arm64-aceptacion-48-53]
@@ -22,7 +22,7 @@ jobs:
           fi
           export CC_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
           cargo build --locked --target aarch64-linux-android
           "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug target/aarch64-linux-android/debug/deus-ex-machina
           python3 scripts/vectores.py
