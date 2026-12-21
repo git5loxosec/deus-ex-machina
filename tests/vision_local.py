@@ -72,6 +72,10 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as driver:
                 expect(button).to_contain_text('Tema claro' if state=='true' else 'Tema oscuro')
                 assert button.evaluate('(b)=>b.scrollWidth<=b.clientWidth+1 && b.getBoundingClientRect().height>=44')
                 png=button.screenshot(animations='disabled')
+                ratios=button.evaluate("""b=>[b.querySelector('strong'),b.querySelector('small')].map(DemVision.contrast)""")
+                assert all(value is not None and value>=4.5 for value in ratios),(state,ratios)
+                if width==360:
+                    print('Contraste del control',state,[round(v,2) for v in ratios],flush=True)
                 shots.append(png)
                 if width==360:
                     if os.getenv('DEM_TEST_CROP') and state=='true':

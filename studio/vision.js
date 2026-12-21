@@ -91,9 +91,38 @@ window.DemVision=(()=>{
     }
     return {document_width:document.documentElement.scrollWidth,controls,blocked:blocked(),raster:raster()};
   }
+  const luminance=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+    .reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+  // Composite solid CSS layers. A gradient or an image needs separate visual review.
+  function contrast(node){
+    function parse(s){
+      const parts=s.match(/[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/gi)?.map(Number);
+      if(!parts||parts.length<3||parts.length>4)return null;
+      if(s.startsWith('color(srgb '))return parts.map((v,i)=>i<3?v*255:v);
+      return /^rgba?\(/.test(s)?parts:null;
+    }
+    const fg=parse(getComputedStyle(node).color);
+    if(!fg||fg.length>3&&fg[3]<1)return null;
+    let left=1,bg=[0,0,0];
+    for(let n=node;n;n=n.parentElement){
+      const style=getComputedStyle(n),rgba=parse(style.backgroundColor);
+      if(!rgba||style.backgroundImage!=='none'||Number(style.opacity)<1)return null;
+      const a=rgba[3]??1;
+      bg=bg.map((v,i)=>v+left*a*rgba[i]);
+      left*=1-a;
+      if(!left){
+        const x=luminance(fg.slice(0,3)),y=luminance(bg);
+        return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+      }
+    }
+    return null;
+  }
   function render(look){
+    const color=look.colors?.surface||look.colors?.bg||'#17171a';
+    const channels=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+    document.body.toggleAttribute('data-light-ui',luminance(channels)>.179);
     document.body.toggleAttribute('data-spectrum',!!look.spectrum);
     document.body.classList.toggle('demClearChat',!!look.clear_chat);
   }
-  return Object.freeze({sample,layout,render,blocked,raster});
+  return Object.freeze({sample,layout,render,blocked,raster,contrast});
 })();

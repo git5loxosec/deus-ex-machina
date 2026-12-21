@@ -38,6 +38,10 @@
             const peer=document.querySelector('#sheetBody .item');
             const style=getComputedStyle(toggle);
             const reference=getComputedStyle(peer);
+            for(const node of toggle.querySelectorAll('strong,small')){
+              const ratio=window.DemVision.contrast?.(node);
+              if(ratio!=null)check(ratio>=4.5,'Contraste insuficiente en el texto del interruptor');
+            }
             check(toggle.getBoundingClientRect().height>=44 && toggle.scrollWidth<=toggle.clientWidth+1,
               'Control recortado o demasiado pequeño');
             check(['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(key=>style[key]===reference[key]),

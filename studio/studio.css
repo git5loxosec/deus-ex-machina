@@ -631,3 +631,20 @@ details .agendaCard{margin-bottom:10px}
 #pluginPane code{padding:10px;user-select:all}.pluginCode{font-size:23px;text-align:center;letter-spacing:2px}
 #pluginPane a,#pluginPane button{max-width:100%;white-space:normal}
 @media(min-width:540px){.pluginForm:has(input[type=search]){grid-template-columns:minmax(0,1fr) auto}}
+
+/* Keep text, secondary labels and their surfaces paired when the palette changes. */
+body[data-light-ui]{
+  color-scheme:light;
+  --muted:color-mix(in srgb,var(--light) 85%,var(--surface));
+  --line:color-mix(in srgb,var(--light) 22%,var(--surface));
+}
+[data-light-ui] :is(dialog,nav,.composer,.secondary,details,.question,.starters button,.chips button),
+[data-light-ui] #sheetBody :is(input,textarea,.item){
+  background:var(--surface);color:var(--light);border-color:var(--line)
+}
+[data-light-ui] :is(#settings,#switch,.answer,.mode select,.starters svg,#prompt){color:var(--light)}
+[data-light-ui] :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+[data-light-ui] :is(.answer,details) pre,[data-light-ui] .review{color:#f4f2ed;--muted:#c1bec9}
+[data-light-ui] .secondary,[data-light-ui] .item{transition:transform .15s}
+[data-light-ui] :is(.kicker,#nav .active,.identity i){color:color-mix(in srgb,var(--light) 80%,var(--accent))}
+[data-light-ui] .composer:focus-within{outline:2px solid var(--light);outline-offset:2px}

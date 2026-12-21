@@ -285,9 +285,17 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
         {
             Some(include_str!("../studio/studio.js"))
         }
+        "studio.css"
+            if projects::hash(source)
+                == "4c98572ed3627657620b310bff7d0443007c2e497db3ef23ec9679d19296fccc" =>
+        {
+            Some(include_str!("../studio/studio.css"))
+        }
         "vision.js"
             if projects::hash(source)
-                == "bd86f592473df7ff9cfd8d34d81306f9bc597616fd3b9055c9d25fdcdd79ca4d" =>
+                == "833fdbf0f194541f72f51c437b4b3f67c872c0b7cb0981578eba90df918482f4"
+                || projects::hash(source)
+                    == "bd86f592473df7ff9cfd8d34d81306f9bc597616fd3b9055c9d25fdcdd79ca4d" =>
         {
             Some(include_str!("../studio/vision.js"))
         }
@@ -302,7 +310,7 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
 }
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
     // Actualiza solo recursos distribuidos intactos. Conserva el código personalizado.
-    for path in ["studio.js", "lab.js", "vision.js"] {
+    for path in ["studio.js", "lab.js", "vision.js", "studio.css"] {
         if let Some(text) = data.get_mut(path) {
             if let Some(new) = refreshed_studio_asset(path, text) {
                 *text = new.into();
@@ -533,7 +541,7 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
         return Ok(());
     };
     if studio {
-        let edits = ["studio.js", "lab.js", "vision.js"]
+        let edits = ["studio.js", "lab.js", "vision.js", "studio.css"]
             .into_iter()
             .filter_map(|path| {
                 let old = projects::read_text(dir, path).ok()?;
