@@ -354,6 +354,53 @@ pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
     Ok(Plan{intent:None,goal:title,answer:"Preparé el cambio en el código de Studio. El ensayo comprueba el montaje y las pruebas del módulo antes de activarlo.".into(),actions:vec![action],more:false})
 }
 
+pub fn relocation(store: &projects::Store, query: &str) -> Result<Option<String>> {
+    let n = language(query);
+    if query.starts_with(':') || query.len() > 600 || crate::intent::project_ref(&n)
+        || crate::resolution::read_only(query)
+        || has(&n, "explica|ejemplo|no muevas|no cambies|como puedo")
+        || !has(&n, "mueve|mover|reubica|reubicar|traslada|trasladar|lleva|pon|coloca")
+    {
+        return Ok(None);
+    }
+    let Some((target, placement)) = place(&n) else {
+        return Ok(None);
+    };
+    if target != "#settings-modules" {
+        return Ok(None);
+    }
+    let active = store.assets(None)?;
+    let explicit = quoted(query).map(|label| normalize(&label));
+    let theme = has(&n, "tema|modo|apariencia")
+        && has(&n, "claro|oscuro|tema");
+    let selected: Vec<_> = active.iter().filter_map(|(path, source)| {
+        let key = name(path)?;
+        let key_words = normalize(&key.replace('-', " "));
+        let generated_label = source.lines()
+            .find_map(|line| line.strip_prefix("const toggle = "))
+            .and_then(|raw| serde_json::from_str::<ThemeToggle>(raw.trim_end_matches(';')).ok())
+            .map(|value| normalize(&value.label));
+        let matches = if let Some(label) = &explicit {
+            label == &key_words || generated_label.as_ref() == Some(label)
+        } else {
+            has(&n, key_words.trim()) || (theme && source.contains(THEME_MOUNT.trim()))
+        };
+        matches.then_some((key, path, source))
+    }).collect();
+    let [(key, path, source)] = selected.as_slice() else {
+        let names = selected.iter().map(|(key, _, _)| *key).collect::<Vec<_>>().join(", ");
+        if selected.is_empty() {
+            return Ok(None);
+        }
+        anyhow::bail!("Hay varios módulos posibles. Indica su nombre entre comillas: {names}.");
+    };
+    ensure!(
+        projects::read_text(&store.dir(projects::STUDIO)?, path)? == **source,
+        "El módulo del borrador difiere del que está activo. Revisa el borrador antes de moverlo."
+    );
+    Ok(Some(format!(":mover {key} {placement} {target}")))
+}
+
 pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
     let after = has(
         n,
@@ -370,8 +417,13 @@ pub(crate) fn place(n: &str) -> Option<(&'static str, &'static str)> {
     if has(n, "logo|logotipo|marca de dem") {
         return Some(("#brand", if before { "before" } else { "after" }));
     }
-    if has(n, "ajustes|configuracion") && (after || before || has(n, "junto a|al lado")) {
-        return Some(("#settings", adjacent));
+    if has(n, "ajustes|configuracion|settings") {
+        if after || before || has(n, "junto a|al lado") {
+            return Some(("#settings", adjacent));
+        }
+        if has(n, "dentro|adentro|interior|en|a|al") {
+            return Some(("#settings-modules", "append"));
+        }
     }
     if has(n, "cabecera|encabezado|barra superior|arriba a la derecha") {
         return Some(("#settings", "before"));

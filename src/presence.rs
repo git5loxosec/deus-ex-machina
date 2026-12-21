@@ -449,13 +449,22 @@ impl Presence {
                 return Ok(None);
             }
         }
-        let (mut local, parent) = crate::continuity::resolve(
-            id,
-            &r.prompt,
-            m,
-            Some(&r.id),
-            proposal.is_none() && r.resume_id.is_none() && r.task_id.is_none(),
-        )?;
+        let movement = if id == projects::STUDIO && proposal.is_none() {
+            crate::component::relocation(&self.store, &r.prompt)?
+        } else {
+            None
+        };
+        let (mut local, parent) = if let Some(command) = movement {
+            (crate::intent::Intent::Snippet(command), None)
+        } else {
+            crate::continuity::resolve(
+                id,
+                &r.prompt,
+                m,
+                Some(&r.id),
+                proposal.is_none() && r.resume_id.is_none() && r.task_id.is_none(),
+            )?
+        };
         // El botón Responder retoma un ID concreto, aunque ya no sea el último turno.
         if proposal.is_none() {
             if let (Some(key), Some((head, answer))) = (

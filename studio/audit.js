@@ -19,6 +19,17 @@
       if(rule.placement==='before'||rule.placement==='after'){
         check(root.parentNode===anchor.parentNode&&!!(root.compareDocumentPosition(anchor)&(rule.placement==='before'?4:2)),'Posición incorrecta');
       }
+      if (rule.target === '#settings-modules') {
+        document.getElementById('settings').click();
+        try {
+          const bounds=root.getBoundingClientRect();
+          check(document.getElementById('sheet').open && bounds.width>0 && bounds.height>0,
+            'El módulo debe estar visible dentro de Ajustes');
+          check(bounds.left>=0 && bounds.right<=innerWidth+1,'El módulo de Ajustes desborda el panel');
+        } finally {
+          document.getElementById('sheet').close();
+        }
+      }
       const button=root.querySelector('button');
       if(rule.label)check(button?.textContent.includes(rule.label),'Falta la etiqueta solicitada');
       const last=(type,value)=>events.at(-1)?.type===type&&events.at(-1)?.value===value;

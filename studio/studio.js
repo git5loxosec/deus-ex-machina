@@ -71,7 +71,12 @@ async function api(path,body,method,signal,keepalive=false){
   if(!response.ok||data.ok===false)throw Error(data.error||'No se pudo completar');
   return data;
 }
+const settingsModules=el('div');
+settingsModules.id='settings-modules';
+settingsModules.hidden=true;
+$('sheetBody').before(settingsModules);
 function sheet(title,...children){
+  settingsModules.hidden=true;
   set('sheetTitle',title);$('sheetBody').replaceChildren(...children);
   if(!$('sheet').open)$('sheet').showModal();
   $('sheet').scrollTop=0;
@@ -164,7 +169,7 @@ function modelSetup(){
 }
 $('modelStatus').onclick=()=>info.providers?.length?settings():modelSetup();
 async function settings(){
-  const data=await api('/api/info');
+  const data=demo?{...info,uptime:0,tasks:0,providers:[]}:await api('/api/info');
   const opts=[el('p',DemRelease.label(data.version)+' · '+Math.floor(data.uptime/60)+' min · '+(data.rss_kb?(data.rss_kb/1024).toFixed(1)+' MiB':'RAM sin datos')+' · '+data.tasks+' tareas activas'),
     item('voice','Misiones','Retomar objetivos y automatizar cambios de pantalla',Missions.open),
     item('code','Código y versiones','Probar cambios de Studio y del núcleo',()=>{closeSheet();DEM.panel('source')}),
@@ -178,6 +183,7 @@ async function settings(){
   if(id==='dem-core')opts.push(el('p','Para usar los cambios del núcleo, revisa la copia, ejecuta cargo test y después bash install.sh --build en el directorio del proyecto. Reinicia DEM.'));
   if(id==='dem-studio')opts.push(el('p','En Código pulsa Activar para revisar las diferencias. Usa :reset-ui para volver a la interfaz integrada.'));
   sheet('Ajustes',...opts);
+  settingsModules.hidden=false;
 }
 $('settings').onclick=settings;
 function help(){

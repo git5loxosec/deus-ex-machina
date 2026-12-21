@@ -1110,6 +1110,9 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
     if let Some(op) = crate::android::intent(&b.query) {
         return ok(json!({"kind":"android","op":op,"target":id}));
     }
+    if crate::component::relocation(&w.app.store, q)?.is_some() {
+        return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+    }
     let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
     ok(json!({"kind":direct.kind(),"target":direct.destination(id)}))
 }

@@ -228,6 +228,9 @@ fn previous_studio(text: &str) -> bool {
             .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
 }
 const BEFORE_VOICE: &str = include_str!("pre_voice.sha256");
+fn previous_settings_studio(text: &str) -> bool {
+    projects::hash(text) == "59650087a38053addd91c266a2744390d7cc1846d2e32fafc1df8559e7b08a37"
+}
 fn original_studio(text: &str) -> bool {
     text != include_str!("../studio/studio.js")
         && BEFORE_VOICE
@@ -269,7 +272,7 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
     // Actualiza solo el recurso distribuido intacto. Conserva los módulos y el CSS propio.
-    if let Some(js) = data.get_mut("studio.js").filter(|s| original_studio(s)) {
+    if let Some(js) = data.get_mut("studio.js").filter(|s| original_studio(s) || previous_settings_studio(s)) {
         *js = include_str!("../studio/studio.js").into();
     }
     let plus = data.contains_key("progress.js")
@@ -495,10 +498,10 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     let Ok(_guard) = guard.writable() else {
         return Ok(());
     };
-    if studio && voice {
+    if studio && (voice || projects::read_text(dir, "studio.js").is_ok_and(|s| previous_settings_studio(&s))) {
         // Solo cambió studio.js. No restablecer el resto de archivos personalizados.
         let old = projects::read_text(dir, "studio.js")?;
-        if original_studio(&old) {
+        if original_studio(&old) || previous_settings_studio(&old) {
             let edit = (
                 "studio.js".to_string(),
                 Some(include_str!("../studio/studio.js").to_string()),

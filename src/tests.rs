@@ -802,6 +802,33 @@ fn typed_theme_compiles_real_theme_operations_and_checks() {
 }
 
 #[test]
+fn moves_active_named_module_inside_settings_without_rewriting_behavior() {
+    use crate::{agent::Action, component};
+    let temp = Temp::new();
+    let store = Store::new(temp.0.clone()).unwrap();
+    let dir = store.dir(STUDIO).unwrap();
+    let Action::WriteFile { path, content } = component::compile(&component::Spec {
+        name: "luz-nocturna".into(),
+        target: "#module-float".into(),
+        placement: "append".into(),
+        code: "root.append(document.createElement('button'));".into(),
+        test: "assert(root.querySelector('button'), 'Falta control');".into(),
+        ..Default::default()
+    }).unwrap() else { panic!() };
+    let version = apply(&dir, &[(path.clone(), Some(content.clone()), "new".into())]).unwrap();
+    store.activate(Some(version)).unwrap();
+    let command = component::relocation(&store, "Traslada «Luz nocturna» al interior de Ajustes")
+        .unwrap().unwrap();
+    assert_eq!(command, ":mover luz-nocturna append #settings-modules");
+    let plan = component::local(&dir, &command).unwrap();
+    let [Action::PatchFile { find, replace, .. }] = plan.actions.as_slice() else { panic!() };
+    assert_eq!(content.replace(find.as_str(), replace).lines().skip(2).collect::<Vec<_>>(),
+               content.lines().skip(2).collect::<Vec<_>>());
+    assert!(component::relocation(&store, "Cómo puedo mover «Luz nocturna» a Ajustes").unwrap().is_none());
+    assert!(component::relocation(&store, "Mueve «Luz nocturna» a Ajustes de mi página").unwrap().is_none());
+}
+
+#[test]
 fn live_modules_are_versioned_and_can_be_removed_and_restored() {
     let temp = Temp::new();
     let store = Store::new(temp.0.clone()).unwrap();
