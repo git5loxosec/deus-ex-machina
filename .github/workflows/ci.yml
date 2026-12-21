@@ -84,11 +84,32 @@ jobs:
           
           
           def main():
-              adb("shell","am","start","-a","android.intent.action.VIEW","-d",
-                  "chrome://flags/#enable-command-line-on-non-rooted-devices","com.android.chrome")
+              adb("shell","am","start","-n","com.android.chrome/com.google.android.apps.chrome.Main")
+              first_run={"use without an account","continue without an account","accept & continue",
+                         "continue","no thanks","got it","not now"}
+              for _ in range(18):
+                  try:
+                      nodes=hierarchy()
+                  except (subprocess.SubprocessError, ET.ParseError):
+                      time.sleep(1)
+                      continue
+                  address=next((n for n in nodes.iter("node")
+                                if n.get("resource-id","").endswith(("/url_bar","/search_box_text"))),None)
+                  if address is not None:
+                      tap(address)
+                      adb("shell","input","keyevent","KEYCODE_MOVE_END")
+                      adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
+                      adb("shell","input","text","chrome://flags/#enable-command-line-on-non-rooted-devices")
+                      adb("shell","input","keyevent","KEYCODE_ENTER")
+                      break
+                  proceed=label(nodes,first_run)
+                  if proceed is not None:
+                      tap(proceed)
+                  time.sleep(1)
+              else:
+                  raise RuntimeError("Chrome no presentó su barra de direcciones en el AVD.")
               root, flag=wait_for({"enable command line on non-rooted devices"}, 45,
-                                  {"use without an account","continue without an account","accept & continue",
-                                   "continue","no thanks","got it","not now"})
+                                  first_run)
               parents={child:parent for parent in root.iter() for child in parent}
               node=flag
               selected=None
