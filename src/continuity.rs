@@ -711,37 +711,12 @@ pub async fn handle(
         Local::ReplaceColor { from, to, keep } => {
             r.goal = "Sustituir un color de la interfaz".into();
             r.objective.destination = STUDIO.into();
-            let ui = live.context(id, &r.client)?;
-            let c = &ui["apariencia"]["colors"];
-            let pair = c["accent"].as_str().zip(c["secondary"].as_str());
-            let desired = pair.and_then(|(a, b)| {
-                if ui["apariencia"]["spectrum"].as_bool() == Some(true) {
-                    return None;
-                }
-                let primary = a.eq_ignore_ascii_case(&from);
-                let secondary = b.eq_ignore_ascii_case(&from);
-                if primary == secondary {
-                    return None;
-                }
-                let preserved = if primary { b } else { a };
-                if keep
-                    .as_ref()
-                    .is_some_and(|color| !preserved.eq_ignore_ascii_case(color))
-                {
-                    return None;
-                }
-                let (primary, secondary) = if primary {
-                    (to, b.into())
-                } else {
-                    (a.into(), to)
-                };
-                Some(Op::Palette { primary, secondary })
-            });
-            if let Some(op) = desired {
+            let (revision, look) = live.appearance()?;
+            let desired =
+                crate::live::resolve_palette_replacement(&look, &from, &to, keep.as_deref());
+            if let Ok(op) = desired {
                 let ops = [op];
-                let msg = live
-                    .apply(id, &r.client, ui["revision"].as_u64(), &ops)
-                    .await?;
+                let msg = live.apply(id, &r.client, Some(revision), &ops).await?;
                 crate::mission::record(r, &ops, &msg);
                 r.reply = applied(msg);
             } else {
