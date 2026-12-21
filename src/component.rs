@@ -129,10 +129,11 @@ pub(crate) fn requests_theme_toggle(query: &str) -> bool {
     let n = language(query);
     feature(&n)
         && (has(&n, "tema|temas|modo|theme") || place(&n).is_some())
-        && has(
-            &n,
-            "alternar|alternar entre|alternativo|conmutar|intercambiar|toggle|cambiar entre",
-        )
+        && (has(&n, "interruptor|conmutador|toggle")
+            || has(
+                &n,
+                "alternar|alternativo|conmutar|intercambiar|cambiar entre",
+            ))
         && has(&n, "claro|clara|light")
         && has(&n, "oscuro|oscura|dark")
 }

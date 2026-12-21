@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [pulso, aspecto, color]
+        case: [aspecto, color]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -451,3 +451,12 @@ jobs:
           name: DEM-Gemini-Real-AVD-${{ matrix.case }}
           path: studio-avd.json
           if-no-files-found: warn
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings

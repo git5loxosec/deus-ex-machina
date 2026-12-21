@@ -104,6 +104,7 @@ impl Model {
                 anyhow!("No hubo conexión con {}. Puedes usar :tareas, :files o :bateria y retomar después.", self.family)
             }
         };
+        let mut use_schema = structured;
         let mut res = req.send().await.map_err(offline)?;
         if structured && res.status().as_u16() == 400 {
             // Algunos modelos antiguos solo entienden JSON sin esquema.
@@ -114,7 +115,28 @@ impl Model {
             });
             if unsupported {
                 self.schema_disabled.store(true, Ordering::Relaxed);
+                use_schema = false;
                 res = gemini(false).send().await.map_err(offline)?;
+            }
+        }
+        // Reintentar únicamente la inferencia. Las acciones se ejecutan después de validar el plan.
+        if self.family == "Gemini" && plan {
+            for delay in [2, 6] {
+                if res.status().as_u16() != 503 {
+                    break;
+                }
+                let seconds = match res.headers().get(reqwest::header::RETRY_AFTER) {
+                    None => delay,
+                    Some(header) => {
+                        match header.to_str().ok().and_then(|s| s.parse::<u64>().ok()) {
+                            Some(n) if n <= 15 => n.max(delay),
+                            _ => break,
+                        }
+                    }
+                };
+                drop(res);
+                tokio::time::sleep(Duration::from_secs(seconds)).await;
+                res = gemini(use_schema).send().await.map_err(offline)?;
             }
         }
         ensure!(
