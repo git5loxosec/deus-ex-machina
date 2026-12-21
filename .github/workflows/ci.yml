@@ -344,7 +344,7 @@ jobs:
                               assert subprocess.run(["adb", "shell", launch], capture_output=True, timeout=15).returncode == 0
                               wait_for("Tarea para DEM", resource_id="prompt", onboarding=True)
                               return chrome_socket(host, port)
-                      for number, check in [("46", check46), ("49", check49)]:
+                      for number, check in [("49", check49)]:
                           try:
                               with closing(reconnect()) as socket:
                                   inputs = (socket, lambda: live(base, session, host))

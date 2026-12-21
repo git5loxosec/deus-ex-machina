@@ -934,10 +934,13 @@ impl Presence {
             if plan.intent == Some(agent::Purpose::Cambio) && !read_only {
                 changing = true;
             }
-            if id == projects::STUDIO {
-                crate::component::place_floating(&mut plan, &scope);
-            }
-            if let Err(e) = crate::objective::validate(&plan, r)
+            let layout = if id == projects::STUDIO {
+                crate::component::place_floating(&mut plan, &scope)
+            } else {
+                Ok(())
+            };
+            if let Err(e) = layout
+                .and_then(|_| crate::objective::validate(&plan, r))
                 .and_then(|_| crate::component::expand(&mut plan, id))
             {
                 ensure!(retries < 2, "{e}");

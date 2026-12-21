@@ -104,10 +104,20 @@ pub fn compile(s: &Spec) -> Result<Action> {
         content,
     })
 }
-pub fn place_floating(plan: &mut Plan, query: &str) {
+pub fn place_floating(plan: &mut Plan, query: &str) -> Result<()> {
     let n = language(query);
     if !has(&n, "flotante|flotantes|floating") || place(&n).is_some() {
-        return;
+        return Ok(());
+    }
+    let floating_module = plan.actions.iter().any(|action| matches!(action, Action::StudioModule(_)));
+    if floating_module && !has(&n, "extension js|registro de modulos") {
+        // Studio discovers modules from its manifest; the extension is not a registry.
+        ensure!(
+            !plan.actions.iter().any(|action| matches!(action,
+                Action::WriteFile { path, .. } | Action::PatchFile { path, .. }
+                    if path == "extension.js")),
+            "El módulo flotante se registra automáticamente. Incluye su montaje, estilo y comportamiento en studio_module; omite las ediciones a extension.js."
+        );
     }
     for action in &mut plan.actions {
         if let Action::StudioModule(spec) = action {
@@ -115,6 +125,7 @@ pub fn place_floating(plan: &mut Plan, query: &str) {
             spec.placement = "append".into();
         }
     }
+    Ok(())
 }
 pub fn expand(plan: &mut Plan, id: &str) -> Result<()> {
     for op in &mut plan.actions {
