@@ -17,7 +17,10 @@ jobs=2
 if [[ -e /system/bin/linker64 || "${PREFIX:-}" = */com.termux/files/usr ]]; then
     jobs=1
     dest="${DEM_BIN_DIR:-${PREFIX:?Ejecuta en Termux}/bin}"
-    if [[ "$arch" = aarch64 || "$arch" = arm64 ]]; then package=android-arm64; fi
+    case "$arch" in
+        aarch64|arm64) package=android-arm64 ;;
+        x86_64) package=android-x86_64 ;;
+    esac
 elif [[ "$(uname -s)" = Linux && "$arch" = x86_64 ]]; then
     package=linux-x86_64
 fi
