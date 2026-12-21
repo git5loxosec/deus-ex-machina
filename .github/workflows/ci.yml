@@ -1,13 +1,13 @@
-name: Recuperación DEM en Android completo
+name: DEM en Termux sobre Android completo
 on:
   push:
-    branches: [prueba/recuperacion-avd]
+    branches: [prueba/termux-avd]
 permissions:
   contents: read
 jobs:
   avd:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,22 +24,49 @@ jobs:
           export AR_x86_64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
           cargo build --locked --target x86_64-linux-android
+
+          cp target/x86_64-linux-android/debug/deus-ex-machina "$RUNNER_TEMP/dem-actual"
+          git fetch --depth=1 origin 909a2724430ca4f2f73eb18e27d0a59fc4d6b6c5
+          git worktree add --detach "$RUNNER_TEMP/dem-previo" FETCH_HEAD
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --manifest-path "$RUNNER_TEMP/dem-previo/Cargo.toml" --locked --target x86_64-linux-android
+          cp target/x86_64-linux-android/debug/deus-ex-machina "$RUNNER_TEMP/dem-anterior"
           python3 scripts/vectores.py
+      - name: Descargar APK oficial de Termux para el emulador
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, urllib.request
+          from pathlib import Path
+          url = "https://api.github.com/repos/termux/termux-app/releases/tags/v0.118.3"
+          with urllib.request.urlopen(url, timeout=30) as response:
+              assets = json.load(response)["assets"]
+          by_name = {x["name"]: x for x in assets}
+          item = by_name.get("termux-app_v0.118.3+github-debug_x86_64.apk") or by_name["termux-app_v0.118.3+github-debug_universal.apk"]
+          with urllib.request.urlopen(item["browser_download_url"], timeout=90) as response:
+              apk = response.read()
+          sha = hashlib.sha256(apk).hexdigest()
+          if item.get("digest"):
+              assert item["digest"] == "sha256:" + sha
+          Path("termux-avd.apk").write_bytes(apk)
+          print(item["name"], sha)
+          PY
       - name: Habilitar KVM en el ejecutor desechable
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Arrancar Android y comprobar recuperación
+      - name: Arrancar Android, instalar Termux y ejecutar aceptación
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
           target: default
           arch: x86_64
           emulator-boot-timeout: 450
-          script: python3 tests/defense_recovery_avd.py target/x86_64-linux-android/debug/deus-ex-machina bin/dem-idioma.dmv android-recuperacion.json
-      - uses: actions/upload-artifact@v4
+          script: |
+            adb install --no-streaming termux-avd.apk
+            python3 tests/termux_avd.py "$RUNNER_TEMP/dem-actual" "$RUNNER_TEMP/dem-anterior" bin/dem-idioma.dmv termux-avd.json
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: DEM-recuperacion-Android-AVD
-          path: android-recuperacion.json
-          if-no-files-found: error
+          name: DEM-Termux-AVD
+          path: termux-avd.json
+          if-no-files-found: warn
