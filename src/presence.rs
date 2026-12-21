@@ -503,6 +503,9 @@ impl Presence {
         } else {
             None
         };
+        // A Studio task can belong to a browser displaying another project.
+        let origin = r.ui_project.clone();
+        let screen_project = origin.as_deref().unwrap_or(id);
         let (mut local, parent) = if let Some(command) = movement {
             (crate::intent::Intent::Snippet(command), None)
         } else {
@@ -698,10 +701,10 @@ impl Presence {
             );
             return Ok(None);
         } else if let crate::intent::Intent::Local(action) = local {
-            crate::continuity::handle(action, m, &self.live, id, r).await?;
+            crate::continuity::handle(action, m, &self.live, screen_project, r).await?;
             return Ok(None);
         } else if let crate::intent::Intent::Dialogue(turn) = local {
-            crate::dialogue::respond(turn, &self.live, id, r)?;
+            crate::dialogue::respond(turn, &self.live, screen_project, r)?;
             return Ok(None);
         } else if let crate::intent::Intent::Direct(changes) = local {
             r.objective.destination = projects::STUDIO.into();
@@ -732,12 +735,7 @@ impl Presence {
             .into();
             let msg = self
                 .live
-                .apply(
-                    r.ui_project.as_deref().unwrap_or(id),
-                    &r.client,
-                    None,
-                    &changes,
-                )
+                .apply(screen_project, &r.client, None, &changes)
                 .await?;
             crate::mission::record(r, &changes, &msg);
             r.reply = if palette && changes.len() == 1 {
@@ -760,9 +758,7 @@ impl Presence {
                 "Abre DEM Studio antes de editar la interfaz."
             );
             let mut plan = crate::intent::snippet(&m.dir, &cmd)?;
-            let state = self
-                .live
-                .context(r.ui_project.as_deref().unwrap_or(id), &r.client)?;
+            let state = self.live.context(screen_project, &r.client)?;
             extra.extend(crate::mission::css_release(&cmd, &state, &mut r.css_check));
             r.criteria = crate::mission::describe(&extra);
             r.criteria
@@ -794,7 +790,7 @@ impl Presence {
                 r.provider = "Local".into();
                 r.goal = "Evidencia visual de Studio".into();
                 let client = if arg.is_empty() { &r.client } else { &arg };
-                r.reply = serde_json::to_string_pretty(&self.live.vision(id, client)?)?;
+                r.reply = serde_json::to_string_pretty(&self.live.vision(screen_project, client)?)?;
                 return Ok(None);
             }
             if cmd == ":defensa" {
@@ -837,7 +833,7 @@ impl Presence {
                 r.goal = format!("Ejecutar · {arg}");
                 let msg = self
                     .live
-                    .apply(r.ui_project.as_deref().unwrap_or(id), &r.client, None, &ops)
+                    .apply(screen_project, &r.client, None, &ops)
                     .await?;
                 crate::mission::record(r, &ops, &msg);
                 r.reply = msg;
@@ -856,9 +852,7 @@ impl Presence {
                 r.provider = "Local".into();
                 r.goal = "Control de Studio".into();
                 r.reply = if arg.is_empty() || arg == "estado" {
-                    self.live
-                        .context(r.ui_project.as_deref().unwrap_or(id), &r.client)?
-                        .to_string()
+                    self.live.context(screen_project, &r.client)?.to_string()
                 } else {
                     let changes = crate::live::command(&arg)?;
                     let base = if matches!(
@@ -871,12 +865,7 @@ impl Presence {
                     };
                     let msg = self
                         .live
-                        .apply(
-                            r.ui_project.as_deref().unwrap_or(id),
-                            &r.client,
-                            base,
-                            &changes,
-                        )
+                        .apply(screen_project, &r.client, base, &changes)
                         .await?;
                     crate::mission::record(r, &changes, &msg);
                     msg
@@ -888,6 +877,7 @@ impl Presence {
                 ":files"=>Action::ListDir{path:arg},
                 ":read"=>Action::ReadFile{path:arg,start:1,lines:200},
                 ":search"=>Action::Search{text:arg},
+                ":mcp"=>Action::RunShell{command:crate::graphics::mcp_command(&arg)?},
                 ":run"=>Action::RunShell{command:arg},
                 ":cd"=>Action::Cd{path:arg},
                 ":status"|":analyze"=>{
@@ -918,11 +908,21 @@ impl Presence {
         let references = crate::study::task_context(m, &effective)?;
         if !references.is_empty() {
             context["lecturas_de_estudio"] = json!(references);
-            r.context_chars = context.to_string().chars().count();
         }
         let documents = crate::workspace::task_context(&m.db()?, &effective)?;
         if !documents.is_empty() {
             context["documentos_workspace"] = json!(documents);
+        }
+        if id != projects::STUDIO && id != "dem-core" && !m.dir.join("_dem").exists() {
+            let tools = crate::graphics::capabilities();
+            if !tools.is_empty() {
+                context["herramientas_locales"] = json!(tools);
+            }
+        }
+        if context.get("lecturas_de_estudio").is_some()
+            || context.get("documentos_workspace").is_some()
+            || context.get("herramientas_locales").is_some()
+        {
             r.context_chars = context.to_string().chars().count();
         }
         let system = format!(
@@ -968,9 +968,7 @@ impl Presence {
             crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
             let observation = crate::review::observations(r, share);
             let missing = crate::review::pending(r);
-            let ui = self
-                .live
-                .context(r.ui_project.as_deref().unwrap_or(id), &r.client)?;
+            let ui = self.live.context(screen_project, &r.client)?;
             let base = ui["revision"].as_u64();
             let input=json!({"destino_visual":r.visual_scope,"objetivo":{"partes":r.objective.parts,"fases":r.objective.phases,"destino":r.objective.destination},"reanudacion":checkpoint,"tarea":{"destino":r.objective.destination,"cambio_solicitado":changing,"puede_editar_studio":permit_ui,"requiere_codigo":need_code,"interaccion_tipificada":theme_toggle.then_some("theme_toggle"),"solo_lectura":read_only,"pruebas_pendientes":missing,"verificacion_obligatoria":agent,"ronda":r.rounds+1,"limite":8},"mapa":map,"studio_en_vivo":ui,"proyecto":{"id":id,"nombre":meta.name,"descripcion":clean(&meta.description),"archivos":paths,"directorio_bash":r.cwd},"contexto":context,"peticion":effective,"resultados_recientes":observation,"ajuste":correction}).to_string();
             r.rounds += 1;
@@ -1063,7 +1061,7 @@ impl Presence {
                     })) {
                 if retries >= 2 {
                     if r.visual_scope == Some(crate::visual::Surface::Chat) {
-                        r.reply = self.live.scene_status(id, &r.client)?;
+                        r.reply = self.live.scene_status(screen_project, &r.client)?;
                         return Ok(None);
                     }
                     bail!("El modelo propuso cambios durante una consulta. Conservé el estado anterior.")
@@ -1247,23 +1245,14 @@ impl Presence {
                     Action::UiInspect { target } => (
                         "ui_inspect",
                         self.live
-                            .inspect(
-                                r.ui_project.as_deref().unwrap_or(id),
-                                &r.client,
-                                target.as_deref(),
-                            )?
+                            .inspect(screen_project, &r.client, target.as_deref())?
                             .to_string(),
                         false,
                     ),
                     Action::UiApply { changes } => {
                         let report = match self
                             .live
-                            .apply(
-                                r.ui_project.as_deref().unwrap_or(id),
-                                &r.client,
-                                base,
-                                changes,
-                            )
+                            .apply(screen_project, &r.client, base, changes)
                             .await
                         {
                             Ok(report) => report,

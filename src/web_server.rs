@@ -790,6 +790,8 @@ fn mime(path: &str) -> &'static str {
         "html" | "htm" => "text/html; charset=utf-8",
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -854,6 +856,11 @@ fn view(w: &Web, id: &str, path: &str, key: Option<&str>, inspect: bool) -> Resp
                 && meta.visibility != "private"
                 && id != projects::STUDIO => {}
             _ => bail!("Reservado"),
+        }
+        if let (Some(_), Some(name)) = (key, path.strip_prefix("_dem/")) {
+            if !w.app.store.dir(id)?.join("_dem").try_exists()? {
+                return crate::graphics::resource(name);
+            }
         }
         if id == projects::STUDIO && path == "modules.js" {
             let mut data = std::collections::BTreeMap::new();

@@ -1,11 +1,11 @@
 name: Regresión integral DEM
 on:
   push:
-    branches: [prueba/regresion-corregida-ab5562b]
+    branches: [prueba/regresion-corregida-ab5562b, prueba/auditoria-flujo-grafico]
 permissions:
   contents: read
 concurrency:
-  group: regresion-corregida-ab5562b
+  group: regresion-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   avd:

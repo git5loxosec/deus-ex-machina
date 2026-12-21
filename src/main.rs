@@ -13,6 +13,7 @@ mod daemon;
 mod defense;
 mod dialogue;
 mod evolution;
+mod graphics;
 mod intent;
 mod journal;
 mod lab;
@@ -103,6 +104,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
 :files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
 :comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
+:mcp [servidor [herramienta [JSON]]] · complementos locales
 :run orden  ·  :objetivos  ·  :evolucion [base|comparar]  ·  :vision [cliente]  ·  :rutinas  ·  :hacer nombre
 :rutina nombre | tarea  ·  :responder id texto
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue

@@ -31,3 +31,5 @@ DEM-informe-*.txt
 client_secret*.json
 plugin-client-*.json
 plugin-grant-*.json
+/extras/node_modules/
+/extras/servers.json

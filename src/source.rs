@@ -123,6 +123,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "studio/universe.js",
     "src/legacy.sha256",
     "src/source.rs",
+    "src/graphics.rs",
     "src/agent.rs",
     "src/api_manager.rs",
     "src/config.rs",
