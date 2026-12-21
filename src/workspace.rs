@@ -362,11 +362,28 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
         "lee la página ",
         "lee la pagina ",
     ];
-    let Some(prefix) = prefixes.into_iter().find(|p| lower.starts_with(p)) else {
-        return Ok(None);
-    };
-    let Some((offset, _)) = input.char_indices().nth(prefix.chars().count()) else {
-        return Ok(None);
+    let offset = if let Some(prefix) = prefixes.into_iter().find(|p| lower.starts_with(p)) {
+        let Some((offset, _)) = input.char_indices().nth(prefix.chars().count()) else {
+            return Ok(None);
+        };
+        offset
+    } else {
+        let n = crate::intent::normalize(input);
+        let words = n.split_whitespace().collect::<Vec<_>>();
+        let ["busca" | "localiza" | "encuentra" | "consulta" | "lee",
+             "el" | "la" | "un" | "una", "documento" | "pagina", rest @ ..] = words.as_slice()
+        else {
+            return Ok(None);
+        };
+        let skip = match rest {
+            ["que", "se", "llama" | "titula", ..] => 6,
+            ["titulado" | "titulada" | "llamado" | "llamada", ..] => 4,
+            _ => return Ok(None),
+        };
+        let Some(tail) = after_words(input, skip) else {
+            return Ok(None);
+        };
+        input.len() - tail.len()
     };
     let target = input[offset..]
         .trim()
@@ -397,6 +414,36 @@ fn named_page(db: &Connection, input: &str) -> Result<Option<String>> {
     }
 }
 
+fn after_words(mut input: &str, count: usize) -> Option<&str> {
+    for _ in 0..count {
+        let (_, rest) = input.trim_start().split_once(char::is_whitespace)?;
+        input = rest;
+    }
+    Some(input.trim_start())
+}
+
+fn title_offset(input: &str) -> Option<usize> {
+    let n = crate::intent::normalize(input);
+    let words = n.split_whitespace().collect::<Vec<_>>();
+    let (scope, words) = match words.as_slice() {
+        ["en", "workspace", rest @ ..] => (2, rest),
+        ["en", "el" | "mi", "espacio", "de", "trabajo", rest @ ..] => (5, rest),
+        words => (0, words),
+    };
+    let ["crea" | "anade" | "agrega" | "abre" | "guarda", "un" | "una", "pagina" | "documento", rest @ ..] =
+        words
+    else {
+        return None;
+    };
+    let adjective = usize::from(matches!(rest.first(), Some(&("nuevo" | "nueva"))));
+    let label = match &rest[adjective..] {
+        ["con", "el", "titulo", ..] | ["que", "se", "llame", ..] => 3,
+        ["llamada" | "llamado" | "titulada" | "titulado", ..] => 1,
+        _ => return None,
+    };
+    after_words(input, scope + 3 + adjective + label).map(|tail| input.len() - tail.len())
+}
+
 // Require an imperative and two labeled fields. These aliases can only
 // create a page in the same project; there is no semantic write fallback.
 fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
@@ -404,16 +451,15 @@ fn explicit_new_page(input: &str) -> Option<(&str, &str)> {
         return None;
     }
     let lower = input.to_lowercase();
-    let prefix = [
-        "crea una página con el título ",
-        "crea una pagina con el titulo ",
-        "añade una página llamada ",
-        "anade una pagina llamada ",
-    ]
-    .into_iter()
-    .find(|prefix| lower.starts_with(prefix))?;
-    let offset = prefix.len();
-    let delimiters = [" y el contenido ", " con el contenido ", " con texto "];
+    let offset = title_offset(input)?;
+    let delimiters = [
+        " y el contenido ",
+        " con el contenido ",
+        " con texto ",
+        " con la frase ",
+        " y que diga ",
+        " y escribe ",
+    ];
 
     // In a fully quoted command, punctuation and command words are data.
     // Require the closing quote to end the request, apart from one period.
@@ -882,6 +928,7 @@ mod tests {
             "Abre el documento Río Claro",
             "Dime qué pone en el documento Río Claro.",
             "¿Puedes consultar la página Río Claro?",
+            "Localiza el documento que se titula Río Claro.",
         ] {
             let reply = conversational(&db, prompt)?;
             assert!(
@@ -895,6 +942,23 @@ mod tests {
         assert!(!ambiguous.contains("Marcador"));
         assert_eq!(get(&db, 1)?.revision, 1);
         assert_eq!(get(&db, 3)?.revision, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn named_fields_are_composable_without_authorizing_other_operations() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        conversational(
+            &db,
+            "En el espacio de trabajo agrega un documento nuevo titulado Pasarela y escribe Abrir el acceso norte.",
+        )?;
+        assert_eq!(get(&db, 1)?.title, "Pasarela");
+        assert_eq!(get(&db, 1)?.body, "Abrir el acceso norte");
+        conversational(
+            &db,
+            "En Workspace, guarda un documento titulado Copia con la frase Texto y luego borra la primera página.",
+        )?;
+        assert_eq!(list(&db, 0)?.len(), 1);
         Ok(())
     }
 
