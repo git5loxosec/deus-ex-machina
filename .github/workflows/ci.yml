@@ -274,18 +274,8 @@ jobs:
                   assert attempt < 2, "Gemini devolvió HTTP 503 en tres intentos"
                   before = receipts(socket)
                   time.sleep(4 * (attempt + 1))
-              tap(wait_for(resource_id="labRepair", seconds=25))
-              tap(wait_for("Probar y corregir", resource_id="labRun"))
+              tap(wait_for("Probar y activar", "Test and activate", resource_id="labActivate", seconds=25))
               print("Gemini propuso el módulo. Studio está comprobando la copia.", flush=True)
-              control = wait_for("Guardar versión", "Save version", seconds=155)
-              tap(control)
-              with closing(reconnect()) as updated:
-                  def next_version():
-                      return js(updated, "[...document.querySelectorAll('button')].find(b=>/^Activar v[0-9]+$/.test(b.textContent))?.textContent")
-                  choice = until(next_version, "Studio no ofreció activar la versión comprobada", 35)
-              tap(wait_for(choice))
-              tap(wait_for("Activar cambios", "Activate changes"))
-              time.sleep(2)
               with closing(reconnect()) as updated:
                   return theme_states(updated, probe, provider)
           

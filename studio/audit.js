@@ -59,11 +59,20 @@
           case 'event': {
             // Wait for the requested event from this interaction. Other events
             // such as notifications may accompany it without replacing it.
+            const matches=event=>{
+              if(event.type===step.value)return true;
+              // ui.apply is a transport for typed Studio operations. Only a
+              // matching operation in its payload proves the requested event.
+              if(event.type!=='apply')return false;
+              const operations=Array.isArray(event.value)?event.value:[event.value];
+              return operations.some(op=>op?.op===step.value&&
+                (op.op!=='theme'||['background','surface','text','accent'].some(key=>/^#[\da-f]{6}$/i.test(op[key]||''))));
+            };
             const deadline=performance.now()+350;
-            while(!events.slice(count).some(event=>event.type===step.value)&&performance.now()<deadline){
+            while(!events.slice(count).some(matches)&&performance.now()<deadline){
               await new Promise(resolve=>setTimeout(resolve,25));
             }
-            value=events.slice(count).find(event=>event.type===step.value)?.type
+            value=(events.slice(count).some(matches)?step.value:undefined)
               ?? (events.length>count?events.at(-1)?.type:undefined);
             break;
           }
