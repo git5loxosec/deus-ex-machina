@@ -579,7 +579,16 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let destination = task_project
                 .or(studio_ticket.then_some(projects::STUDIO))
                 .unwrap_or(id.as_str());
-            let mut task = app.start(destination, req).await?;
+            let mut task = if destination == projects::STUDIO
+                && id != projects::STUDIO
+                && task_project.is_some()
+            {
+                app.start_tracked_from(destination, req, "", Some(id.as_str()))
+                    .await?
+                    .1
+            } else {
+                app.start(destination, req).await?
+            };
             let run = tokio::select! {
                 res=&mut task=>res??,
                 _=tokio::signal::ctrl_c()=>{let _=app.stop(destination);task.await??}

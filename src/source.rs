@@ -277,6 +277,8 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
             if original_studio(source)
                 || previous_settings_studio(source)
                 || projects::hash(source)
+                    == "592b3bcfdb9801463c18a45b13fbe78ffacfcda4bff15cc8421d7afb04fa8a5b"
+                || projects::hash(source)
                     == "c9d63226468f8d54154dbbac2dea1ddab95d0f5521bebaf31a02bfc031d04df9"
                 || projects::hash(source)
                     == "dd5f309f5c92a2da55969c2cde16328529b29137214aeac74b916604e371ebb6" =>

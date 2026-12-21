@@ -693,23 +693,176 @@ pub(crate) fn offline_theme(query: &str, dir: &Path) -> Option<Plan> {
         answer:"Propuesta local de tema claro y oscuro. Comprueba su ubicación y los dos estados en el laboratorio.".into(),
         actions:vec![Action::StudioModule(Box::new(spec))],more:false})
 }
+/// Distinguish scene dressing, an explicit location and a redesign of the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VisualRole {
+    Background,
+    Control,
+    Ask,
+    Other,
+}
+pub(crate) const LAYOUT_QUESTION: &str = "Elegir la composición 3D de Studio";
+
+pub(crate) fn visual_role(query: &str) -> VisualRole {
+    use VisualRole::*;
+    let n = language(
+        query
+            .split("\nReferencia de diseño o archivo (datos):")
+            .next()
+            .unwrap_or(query),
+    );
+    if !has(&n,"3d|tridimensional|webgl|blender|decorativo|decorativa|ambiental|ornamento|decoracion|particulas|efecto de fondo")
+        || crate::intent::project_ref(&n) || crate::resolution::read_only(query)
+        || has(&n,"quita|retira|elimina|desactiva|borra|no agregues|no anadas|no pongas|no conviertas|solo explica|no cambies|no hagas") {
+        return Other;
+    }
+    if let Some((_, answer)) = query.rsplit_once("\nAclaración del usuario · ") {
+        if matches!(
+            language(answer).trim(),
+            "escena interactiva" | "una escena interactiva" | "controles con profundidad"
+        ) {
+            return Other;
+        }
+    }
+    let anchored = has(&n,"debajo del campo|debajo del cuadro|debajo del textbox|bajo el campo|debajo de la caja|debajo de la barra|junto al compositor|debajo del compositor|debajo de enviar|debajo del input|debajo de donde escribo|debajo del area de texto");
+    let background=has(&n,"background|fondo|wallpaper|detras del contenido|detras de los mensajes|ambiental|decorativo|decorativa");
+    let interactive=has(&n,"boton|control|contador|menu|icono|interactivo|interactiva|al tocar|al pulsar|clic|click|arrastrar|girar con el dedo");
+    let object=has(&n,"cubo|objeto|escena|particulas|modelo 3d|esfera|figura|efecto|paisaje|adorno|formas|geometria");
+    if has(
+        &n,
+        "sin fondo|no en el fondo|no debajo|evita el fondo|sin usar el fondo",
+    ) {
+        return Ask;
+    }
+    if n.contains(" aclaracion del usuario ") && background && has(&n, "alternativa local") {
+        return Background;
+    }
+    if anchored {
+        return if background { Ask } else { Control };
+    }
+    if interactive && object && !has(&n, "boton|menu|icono") {
+        return Ask;
+    }
+    if interactive || has(&n,"en la cabecera|dentro de ajustes|junto al logo|antes de enviar|en el encabezado|en la barra superior") {return Other}
+    if background
+        || object
+        || has(
+            &n,
+            "a tu criterio|como prefieras|como mejor te parezca|tu decides",
+        )
+    {
+        return Background;
+    }
+    if has(
+        &n,
+        "convierte|convertir|transforma|transformar|redisena|haz",
+    ) && has(&n, "interfaz|ui|studio")
+    {
+        return Ask;
+    }
+    Other
+}
+
+const LAYER: &str = r#":host{position:fixed!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;z-index:-1!important;contain:strict}
+:host *{pointer-events:none!important}
+@media(prefers-reduced-motion:reduce){:host,:host *{animation:none!important;transition:none!important}}"#;
+const LAYER_TEST: &str = r#"
+assert(root.inert && root.getAttribute('aria-hidden')==='true','El fondo debe ser decorativo');
+assert(!root.querySelector('button,input,textarea,a[href],select,[tabindex],[contenteditable]'),'El fondo contiene controles');
+assert(getComputedStyle(root).pointerEvents==='none' && Number(getComputedStyle(root).zIndex)<0,'El fondo tapa los controles');"#;
+
+fn backdrop(spec: &mut Spec) {
+    spec.target = "#universe".into();
+    spec.placement = "after".into();
+    spec.css = format!("{}\n{LAYER}", spec.css);
+    spec.code = format!(
+        "root.inert=true;root.setAttribute('aria-hidden','true');\n{}",
+        spec.code
+    );
+    if !spec.test.trim().is_empty() {
+        spec.test.push_str(LAYER_TEST);
+    }
+}
+
+pub(crate) fn apply_layout(plan: &mut Plan, query: &str) -> Result<()> {
+    let role = visual_role(query);
+    if role != VisualRole::Background && role != VisualRole::Control {
+        return place_floating(plan, query);
+    }
+    for action in &mut plan.actions {
+        match action {
+            Action::StudioModule(spec) if role == VisualRole::Background => {
+                ensure!(
+                    !spec.code.trim().is_empty() && spec.theme_toggle.is_none(),
+                    "Un fondo necesita una escena visual sin controles."
+                );
+                backdrop(spec);
+            }
+            Action::StudioModule(spec) => {
+                spec.target = "#module-float".into();
+                spec.placement = "append".into();
+            }
+            Action::WriteFile { path, .. } | Action::PatchFile { path, .. }
+                if path.starts_with("modules/") =>
+            {
+                anyhow::bail!("Para esta escena usa studio_module con código, estilos y prueba. No escribas directamente en modules/.")
+            }
+            Action::WriteFile { .. } | Action::PatchFile { .. }
+                if role == VisualRole::Background =>
+            {
+                anyhow::bail!(
+                    "Conserva los archivos de arranque. Aísla la decoración en studio_module."
+                )
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn ambient_cube() -> Spec {
+    let mut spec=Spec{
+        name:"cubo-3d".into(),
+        code:r#"const cube=document.createElement('div');
+cube.className='dem-crystal';
+for(const plane of ['Y(0deg)','Y(90deg)','Y(180deg)','Y(-90deg)','X(90deg)','X(-90deg)']){
+  const face=document.createElement('i');
+  face.style.transform='rotate'+plane+' translateZ(calc(var(--edge) / 2))';
+  cube.append(face);
+}
+root.append(cube);"#.into(),
+        css:r#":host{--edge:clamp(36px,min(13vw,18vh),166px);perspective:1100px;background:radial-gradient(ellipse 54% 45% at 85% 27%,#7130ba2c,transparent),radial-gradient(ellipse 56% 46% at 14% 22%,#00dffd13,transparent)}
+:host .dem-crystal{position:absolute;top:max(88px,14%);right:6%;width:var(--edge);height:var(--edge);transform-style:preserve-3d;transform:rotateZ(-10deg) rotateX(-26deg) rotateY(38deg)}
+:host i{position:absolute;inset:0;border:1px solid #55ecff74;border-radius:5%;background:linear-gradient(140deg,#37e8ff23,transparent 58%,#8246dd43);box-shadow:inset 0 0 25px #00ddff20;backface-visibility:visible}
+:host i:nth-child(even){border-color:#b88aff87;background:linear-gradient(45deg,#8b5cf63b,transparent)}
+:host i:before,:host i:after{content:"";position:absolute;inset:12%;border:1px solid #8fdfff35;border-radius:5%}
+:host i:after{inset:25%;border-color:#b99bff42}
+@media(max-height:540px){:host .dem-crystal{top:68px;opacity:.32}}
+@media(prefers-contrast:more){:host{opacity:.24}}"#.into(),
+        test:r#"assert(root.querySelectorAll('.dem-crystal i').length===6,'Faltan caras');
+assert(getComputedStyle(root.firstElementChild).transformStyle==='preserve-3d','Falta profundidad');"#.into(),
+        ..Spec::default()
+    };
+    backdrop(&mut spec);
+    spec
+}
+
 /// A small, reviewable alternative when the user specifically accepts a CSS cube.
 pub(crate) fn offline_cube(query: &str, dir: &Path) -> Option<Plan> {
     let n = language(query);
     let affirmative = n.replace(" si no esta disponible ", " ");
-    if !has(&n, "cubo")
-        || !has(&n, "3d|tridimensional")
-        || !has(&n, "css")
-        || !has(&n, "alternativa local|version local|cubo local")
-        || has(
-            &affirmative,
-            "no|nunca|sin|excepto|solo explica|no uses|elimina|quita|borra|reemplaza|retira",
-        )
+    let role = visual_role(query);
+    if !matches!(role,VisualRole::Background|VisualRole::Control)
+        || !has(&n, "cubo") || !has(&n,"3d|tridimensional")
+        || (has(&n,"blender|webgl|three js|opengl") && !has(&n,"alternativa local|version local|o css|o en css|css o webgl"))
+        || has(&affirmative,"no|nunca|excepto|solo explica|elimina|quita|borra|reemplaza|retira|sin css|sin alternativas|exclusivamente|obligatorio")
         || dir.join("modules/cubo-3d.js").try_exists().ok()?
-    {
-        return None;
-    }
-    let spec = Spec {
+    { return None; }
+    let ambient = role == VisualRole::Background;
+    let spec = if ambient {
+        ambient_cube()
+    } else {
+        Spec {
         name: "cubo-3d".into(),
         target: "#module-float".into(),
         placement: "append".into(),
@@ -738,11 +891,12 @@ assert(cube.children.length===6,'Faltan caras');
 root.querySelector('button').click();
 assert(cube.style.transform!==start,'El cubo no gira');"#.into(),
         ..Spec::default()
+    }
     };
     Some(Plan {
         intent: Some(crate::agent::Purpose::Cambio),
         goal: "Proponer un cubo 3D local para Studio".into(),
-        answer: "Preparé un módulo CSS con seis caras que gira al tocarlo. Es una alternativa parcial para revisar. No se usó Blender ni se convirtió toda la interfaz.".into(),
+        answer: if ambient {"Preparé un cubo de fondo sin movimiento ni controles para conservar el espacio de lectura y escritura. Es una alternativa parcial para revisar. No se usó Blender ni se convirtió toda la interfaz."}else{"Preparé el cubo bajo el campo de mensajes como pediste. Gira al tocarlo. Es una alternativa parcial para revisar sin Blender."}.into(),
         actions: vec![compile(&spec).ok()?],
         more: false,
     })
@@ -751,6 +905,26 @@ assert(cube.style.transform!==start,'El cubo no gira');"#.into(),
 #[cfg(test)]
 mod offline_tests {
     use super::*;
+
+    #[test]
+    fn visual_placement_honors_scope() {
+        use VisualRole::*;
+        for (q, role) in [
+            ("Convierte tu interfaz en 3D con Blender online", Ask),
+            ("Agrega un cubo 3D en tu interfaz", Background),
+            (
+                "Agrega un cubo 3D en tu interfaz debajo del textbox",
+                Control,
+            ),
+            ("Agrega un cubo 3D interactivo a tu interfaz", Ask),
+            ("Solo explica cómo poner cubos 3D en tu interfaz", Other),
+            ("Agrega un cubo 3D en mi página", Other),
+            ("Crea un botón 3D en la cabecera", Other),
+            ("Crea un cubo 3D en tu interfaz sin usar el fondo", Ask),
+        ] {
+            assert_eq!(visual_role(q), role, "{q}");
+        }
+    }
 
     #[test]
     fn local_cube_respects_constraints() {

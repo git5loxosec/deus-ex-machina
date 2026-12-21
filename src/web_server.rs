@@ -231,6 +231,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/projects/:id/meta", post(save))
         .route("/projects/:id/publish", post(publish))
         .route("/projects/:id/state", get(state_view))
+        .route("/projects/:id/wait", get(wait_for_update))
         .route("/projects/:id/chat", post(chat))
         .route("/projects/:id/studio-task/:run", get(studio_task))
         .route("/projects/:id/decision", post(decision))
@@ -572,6 +573,11 @@ struct Params {
     version: Option<u32>,
     path: Option<String>,
     q: Option<String>,
+}
+async fn wait_for_update(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.app.store.meta(&id)?;
+    w.app.wait_for_update(&id).await;
+    ok(json!({"refresh":true}))
 }
 async fn state_view(
     State(w): State<Web>,
@@ -1139,7 +1145,9 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
     if let Some(op) = crate::android::intent(&b.query) {
         return ok(json!({"kind":"android","op":op,"target":id}));
     }
-    if crate::component::relocation(&w.app.store, q)?.is_some() {
+    if crate::presence::layout_reply(&w.app.store, id, q)?.is_some()
+        || crate::component::relocation(&w.app.store, q)?.is_some()
+    {
         return ok(json!({"kind":"snippet","target":projects::STUDIO}));
     }
     let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
@@ -1149,7 +1157,8 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
         if crate::component::offline_theme(q, &dir).is_some()
             || (crate::intent::mutation(id, q)
                 && crate::intent::allows_studio(id, q)
-                && crate::component::offline_cube(q, &dir).is_some())
+                && (crate::component::offline_cube(q, &dir).is_some()
+                    || crate::component::visual_role(q) == crate::component::VisualRole::Ask))
         {
             return ok(json!({"kind":"snippet","target":projects::STUDIO}));
         }

@@ -424,19 +424,32 @@ function paintPins(){
     return row(el('span',p.text),remove);
   }));
 }
-let refreshCount=0,taskCursor='';
+let refreshCount=0,taskCursor='',completionWait=null;
 const stateRequests=new Set();
 function cancelState(){
-  clearTimeout(pollId);refreshCount++;
+  clearTimeout(pollId);refreshCount++;completionWait?.abort();
   for(const request of stateRequests)request.abort();
   stateRequests.clear();
 }
 window.addEventListener('pagehide',cancelState);
 window.addEventListener('pageshow',e=>{if(e.persisted&&!document.hidden)sync(true).catch(e=>toast(e.message))});
+async function waitForTask(project,g,n){
+  const watch=new AbortController();
+  completionWait=watch;
+  let delay=0;
+  try{
+    await api(P('/wait',project),undefined,'GET',watch.signal);
+  }catch{delay=650}
+  finally{if(completionWait===watch)completionWait=null}
+  if(!watch.signal.aborted&&g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden)
+    pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),delay);
+}
 async function sync(force=false){
   if(demo||!sessionKey)return;
   const g=generation,n=++refreshCount,request=new AbortController();
+  completionWait?.abort();
   stateRequests.add(request);
+  let received=false;
   clearTimeout(pollId);
   try{
     const project=id;
@@ -445,6 +458,7 @@ async function sync(force=false){
       syncStudio(project,request.signal)
     ]);
     if(g!==generation||n!==refreshCount)return;
+    received=true;
     paintStudio(studio);
     if(studio)window.Lab?.observe(studio);
     info=data.info;proj=data.project;window.Agenda?.refresh(!data.idle&&(force||taskCursor!==data.cursor)&&!working(data.runs.at(-1)||{}));if(data.idle){paintInfo();return}taskCursor=data.cursor||'';pins=data.pins;
@@ -466,8 +480,10 @@ async function sync(force=false){
     if(!request.signal.aborted&&g===generation&&n===refreshCount)throw e;
   }finally{
     stateRequests.delete(request);
-    if(g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden)
-      pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),active?650:pending?3500:14000);
+    if(g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden){
+      if(active&&received)void waitForTask(working(studioTask)?studioProject:id,g,n);
+      else pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),active?650:pending?3500:14000);
+    }
   }
 }
 $('older').onclick=()=>DemHistory.older().catch(e=>toast(e.message));

@@ -50,17 +50,53 @@ def exercise(driver,engine):
             page.goto(url)
             expect(q('#liveBadge')).to_contain_text('×')
             assert q('[data-live],#liveTabs,#photoPick,.palettes').count()==0
+            composer_y=q('.composer').bounding_box()['y']
             apply('Convierte tu interfaz de DEM Studio en 3D con Blender online. Si no está disponible, prepara una alternativa local con un cubo 3D en CSS o WebGL en un módulo. Deja el código para revisión.')
             cube=control('cubo-3d')
             expect(cube.locator('i')).to_have_count(6)
+            assert cube.evaluate("el=>el.inert&&el.previousElementSibling.id==='universe'&&getComputedStyle(el).pointerEvents==='none'&&Number(getComputedStyle(el).zIndex)<0")
+            assert cube.locator('.dem-crystal').evaluate("el=>getComputedStyle(el).transformStyle")=='preserve-3d'
+            assert abs(q('.composer').bounding_box()['y']-composer_y)<2
+            expect(q('#module-float > *')).to_have_count(0)
+            for width,height in [(360,800),(768,1024),(1440,900),(320,480)]:
+                page.set_viewport_size(dict(width=width,height=height))
+                assert page.evaluate("""()=>['prompt','send','nav'].every(id=>{
+                    const el=document.getElementById(id),b=el.getBoundingClientRect();
+                    return (!b.width&&id==='nav')||el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+                })""")
+                expect(cube.locator('button,[tabindex]')).to_have_count(0)
+                q('#prompt').fill('texto de prueba')
+                expect(q('#prompt')).to_be_focused()
+                q('#prompt').fill('')
+            page.set_viewport_size(dict(width=360,height=800))
+            page.evaluate("async()=>{const p=await api('/api/projects',{name:'Diseño'});await switchTo(p.project.id)}")
+            expect(q('#welcome')).to_be_visible()
+            for w,h in [(320,700),(768,1024),(1440,900),(360,800)]:
+                page.set_viewport_size(dict(width=w,height=h))
+                page.wait_for_function("w=>innerWidth===w",arg=w)
+                assert page.evaluate("""()=>{
+                    const orb=document.querySelector('#orb').getBoundingClientRect();
+                    const cx=orb.x+orb.width/2, cy=orb.y+orb.height/2;
+                    const radius=.4*Math.min(orb.width,orb.height);
+                    return [...document.querySelectorAll('.dem-crystal i')].every(face=>{
+                        const box=face.getBoundingClientRect();
+                        const dx=Math.max(0,box.left-cx,cx-box.right), dy=Math.max(0,box.top-cy,cy-box.bottom);
+                        return Math.hypot(dx,dy)>radius && box.right<=innerWidth;
+                    });
+                }"""), (w,h)
+            shot('inicio')
+            page.evaluate("()=>switchTo('principal')")
+            apply(':quitar cubo-3d')
+            expect(cube).to_have_count(0)
+            apply('Agrega a tu interfaz de DEM Studio un cubo 3D en CSS debajo del campo de mensajes')
             face=cube.locator('span')
+            expect(q('#module-float button')).to_have_count(1)
             before=face.evaluate('el=>el.style.transform')
             cube.locator('button').click()
             assert face.evaluate('el=>el.style.transform')!=before
-            assert face.evaluate("el=>getComputedStyle(el).transformStyle")=='preserve-3d'
             apply(':quitar cubo-3d')
             expect(cube).to_have_count(0)
-            print('OK',engine,'cubo CSS sin proveedor, giro y retirada',flush=True)
+            print('OK',engine,'fondo 3D sin interferencias y control solo por posición explícita',flush=True)
             assert not (folder/'modules/pulso.js').exists()
             page.evaluate('window.originalDocument = true;window.originalExtension=document.querySelector(`.extensionRoot`)')
             apply('Crea un botón «Pulso» antes de Enviar que cuente los toques')

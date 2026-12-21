@@ -555,6 +555,14 @@ pub fn resolve(
     before: Option<&str>,
     infer: bool,
 ) -> Result<(Intent, Option<Run>)> {
+    // A structural 3D request cannot be reduced to an immediate style change.
+    if crate::intent::has(
+        &crate::intent::language(q),
+        "3d|tridimensional|webgl|blender",
+    ) && matches!(crate::intent::base(id, q), Intent::Studio)
+    {
+        return Ok((Intent::Studio, None));
+    }
     if infer {
         // Una orden a un control de Studio con restricciones propias no es
         // una respuesta breve al turno anterior.

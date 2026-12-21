@@ -37,8 +37,13 @@ class Fixture(BaseHTTPRequestHandler):
                 plan.update(intent="cambio", actions=[dict(tool="ui_inspect",target="#inexistente")])
             else:
                 assert "ui_inspect" in data["ajuste"]
-                plan.update(intent="cambio",actions=[dict(tool="write_file",path="modules/cubo.js",
-                    content="export function mount({root}) { root.style.transform='rotateY(25deg)'; }")])
+                assert "composicion" in data["contexto"]
+                checks=[dict(part=j+1,selector="div",click=False,expect="count",value="1")
+                        for j,_ in enumerate(data["objetivo"]["partes"])]
+                plan.update(intent="cambio",actions=[dict(tool="studio_module",name="cubo",
+                    target="#module-float",placement="append",checks=checks,
+                    code="const a=document.createElement('div');a.style.transform='rotateY(25deg)';root.append(a)",
+                    test="assert(root.childElementCount===1,'Sin escena')")])
         elif "anclaje" in data["peticion"]:
             if not data["ajuste"]:
                 plan.update(intent="cambio", actions=[dict(tool="patch_file", path="notas.txt",find="antiguo",replace="nuevo")])
@@ -122,6 +127,7 @@ with tempfile.TemporaryDirectory() as home:
             assert ("Gemini" if live else "Ollama") in run["provider"]
         assert any(step["tool"] in ("write_file","patch_file") for step in run["steps"])
         assert any(term in row[1].lower() for term in ("rotatex","rotatey","translatez","webgl","perspective","matrix3d","three.js"))
+        assert "#universe" in row[1] and "pointer-events:none" in row[1] and "aria-hidden" in row[1]
         print("OK",run["provider"],"· propuesta 3D en Studio para revisión, sin ejecutarla")
     if not live:
         ask(":biblioteca contexto no")
@@ -145,4 +151,10 @@ with tempfile.TemporaryDirectory() as home:
         assert result["status"]=="pending" and result["provider"]=="Editor local"
         assert "validación" in result["reply"] and "modules/cubo-3d.js" in todo and "void 0;" not in todo
         print("OK módulo inválido descartado y alternativa local sin ejecutar")
+        env["DEM_WORKSPACE"]=home+"/placement"
+        cfg.write_text("")
+        assert "[waiting]" in ask("Convierte tu interfaz en 3D con Blender online")
+        answer=ask("en el fondo")
+        assert "[pending]" in answer and "#universe" in answer and "#module-float" not in answer
+        print("OK aclaración de alcance y continuación en el mismo proyecto")
         http.shutdown()
