@@ -50,6 +50,17 @@ def exercise(driver,engine):
             page.goto(url)
             expect(q('#liveBadge')).to_contain_text('×')
             assert q('[data-live],#liveTabs,#photoPick,.palettes').count()==0
+            apply('Convierte tu interfaz de DEM Studio en 3D con Blender online. Si no está disponible, prepara una alternativa local con un cubo 3D en CSS o WebGL en un módulo. Deja el código para revisión.')
+            cube=control('cubo-3d')
+            expect(cube.locator('i')).to_have_count(6)
+            face=cube.locator('span')
+            before=face.evaluate('el=>el.style.transform')
+            cube.locator('button').click()
+            assert face.evaluate('el=>el.style.transform')!=before
+            assert face.evaluate("el=>getComputedStyle(el).transformStyle")=='preserve-3d'
+            apply(':quitar cubo-3d')
+            expect(cube).to_have_count(0)
+            print('OK',engine,'cubo CSS sin proveedor, giro y retirada',flush=True)
             assert not (folder/'modules/pulso.js').exists()
             page.evaluate('window.originalDocument = true;window.originalExtension=document.querySelector(`.extensionRoot`)')
             apply('Crea un botón «Pulso» antes de Enviar que cuente los toques')

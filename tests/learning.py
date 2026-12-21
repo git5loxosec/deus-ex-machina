@@ -111,7 +111,12 @@ with tempfile.TemporaryDirectory() as home:
         with sqlite3.connect(studio) as db:
             row=db.execute("select data,todo from runs order by seq desc limit 1").fetchone()
         run=json.loads(row[0])
-        assert run["status"]=="pending" and ("Gemini" if live else "Ollama") in run["provider"], (run["status"],run["provider"],run["rounds"])
+        assert run["status"]=="pending", (run["status"],run["provider"],run["rounds"])
+        if live and run["provider"]=="Editor local":
+            assert "modules/cubo-3d.js" in row[1] and "alternativa parcial" in run["reply"]
+            print("Proveedor indisponible para 3D, se verificó la alternativa local")
+        else:
+            assert ("Gemini" if live else "Ollama") in run["provider"]
         assert any(step["tool"] in ("write_file","patch_file") for step in run["steps"])
         assert any(term in row[1].lower() for term in ("rotatex","rotatey","translatez","webgl","perspective","matrix3d","three.js"))
         print("OK",run["provider"],"· propuesta 3D en Studio para revisión, sin ejecutarla")

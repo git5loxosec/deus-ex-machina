@@ -693,9 +693,78 @@ pub(crate) fn offline_theme(query: &str, dir: &Path) -> Option<Plan> {
         answer:"Propuesta local de tema claro y oscuro. Comprueba su ubicación y los dos estados en el laboratorio.".into(),
         actions:vec![Action::StudioModule(Box::new(spec))],more:false})
 }
+/// A small, reviewable alternative when the user specifically accepts a CSS cube.
+pub(crate) fn offline_cube(query: &str, dir: &Path) -> Option<Plan> {
+    let n = language(query);
+    let affirmative = n.replace(" si no esta disponible ", " ");
+    if !has(&n, "cubo")
+        || !has(&n, "3d|tridimensional")
+        || !has(&n, "css")
+        || !has(&n, "alternativa local|version local|cubo local")
+        || has(
+            &affirmative,
+            "no|nunca|sin|excepto|solo explica|no uses|elimina|quita|borra|reemplaza|retira",
+        )
+        || dir.join("modules/cubo-3d.js").try_exists().ok()?
+    {
+        return None;
+    }
+    let spec = Spec {
+        name: "cubo-3d".into(),
+        target: "#module-float".into(),
+        placement: "append".into(),
+        code: r#"const b=document.createElement('button'), cube=document.createElement('span');
+b.type='button';
+b.setAttribute('aria-label','Girar cubo 3D');
+b.append(cube);
+for(const [i,angle] of ['Y(0deg)','Y(90deg)','Y(180deg)','Y(-90deg)','X(90deg)','X(-90deg)'].entries()){
+  const face=document.createElement('i');
+  face.style.transform='rotate'+angle+' translateZ(16px)';
+  face.textContent=['D','E','M','✦','◇','✧'][i];
+  cube.append(face);
+}
+let angle=32;
+function turn(){cube.style.transform='rotateX(-23deg) rotateY('+angle+'deg)';}
+turn();
+b.addEventListener('click',()=>{angle+=90;turn();},{signal});
+root.append(b);"#.into(),
+        css: r#":host button{display:grid;place-items:center;width:64px;height:64px;padding:0;perspective:220px;background:#101126;border:1px solid #594e88;border-radius:16px;cursor:pointer}
+:host span{display:block;position:relative;width:32px;height:32px;transform-style:preserve-3d}
+:host i{display:grid;place-items:center;position:absolute;inset:0;color:white;font:700 16px system-ui;background:linear-gradient(135deg,#087f9f,#403884);border:1px solid #71f6ff;backface-visibility:hidden}
+:host i:nth-child(even){background:linear-gradient(135deg,#9454f9,#38205e)}
+@media(prefers-reduced-motion:no-preference){:host span{transition:transform .4s ease}}"#.into(),
+        test: r#"const cube=root.querySelector('span'), start=cube.style.transform;
+assert(cube.children.length===6,'Faltan caras');
+root.querySelector('button').click();
+assert(cube.style.transform!==start,'El cubo no gira');"#.into(),
+        ..Spec::default()
+    };
+    Some(Plan {
+        intent: Some(crate::agent::Purpose::Cambio),
+        goal: "Proponer un cubo 3D local para Studio".into(),
+        answer: "El proveedor no está disponible. Preparé un módulo CSS con seis caras que gira al tocarlo. Es una alternativa parcial para revisar. No se usó Blender ni se convirtió toda la interfaz.".into(),
+        actions: vec![compile(&spec).ok()?],
+        more: false,
+    })
+}
+
 #[cfg(test)]
 mod offline_tests {
     use super::*;
+
+    #[test]
+    fn local_cube_respects_constraints() {
+        let dir = std::env::temp_dir().join(projects::random_id(10).unwrap());
+        let q = "Convierte tu interfaz en 3D. Si no está disponible prepara una alternativa local con cubo 3D en CSS";
+        assert!(offline_cube(q, &dir).is_some());
+        assert!(offline_cube("Convierte tu interfaz en 3D con Blender", &dir).is_none());
+        assert!(offline_cube(&format!("No {q}"), &dir).is_none());
+        std::fs::create_dir_all(dir.join("modules")).unwrap();
+        std::fs::write(dir.join("modules/cubo-3d.js"), "custom").unwrap();
+        assert!(offline_cube(q, &dir).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn offline_is_typed_and_scoped() {
         let q="Crea un botón en tu interfaz dentro de Ajustes para alternar entre tema claro y oscuro";

@@ -999,6 +999,23 @@ impl Presence {
                 result=router.plan(&r.mode,&system,&input)=>result,
             };
             let result = result.or_else(|err| {
+                if id == projects::STUDIO
+                    && permit_ui
+                    && changing
+                    && !read_only
+                    && !crate::mission::done_file(r)
+                    && r.steps.iter().all(|s| {
+                        matches!(
+                            s.tool.as_str(),
+                            "list_dir" | "read_file" | "search" | "ui_inspect" | "check"
+                        )
+                    })
+                    && (router.names().is_empty() || err.to_string().contains("HTTP 503"))
+                {
+                    if let Some(plan) = crate::component::offline_cube(&scope, &m.dir) {
+                        return Ok(("Editor local".to_owned(), plan));
+                    }
+                }
                 if theme_toggle
                     && !read_only
                     && permit_ui
