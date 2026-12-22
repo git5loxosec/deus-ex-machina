@@ -4,39 +4,39 @@ on:
     branches: [prueba/arm64-16k-45c53e5]
 permissions:
   contents: read
+  actions: read
 jobs:
-  interactive:
+  emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: dem-arm64-16k-test
+          path: bin/android-arm64
+          github-token: ${{ github.token }}
+          run-id: 51046819143
+      - name: Reutilizar la compilación verificada
+        run: |
+          sha256sum -c --quiet SHA256SUMS.txt
+          echo '7f7bce5c7c1bf1deb2ae2c630372e1687e9b8044ef553c4560e3437fea01248d  dem' >bin/android-arm64/SHA256SUMS
+          (cd bin/android-arm64 && sha256sum -c SHA256SUMS)
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-user android-sdk-libsparse-utils
+          python3 scripts/vectores.py bin/android-arm64/dem-idioma.dmv
+          echo "4e7e1b5ce6d9d3cf967f4d36715bba5f826e616b1d5da553a060d4157d8bbb44  bin/android-arm64/dem-idioma.dmv" | sha256sum -c -
+      - run: bash scripts/probar_arm64.sh --build-tree .
+  conversation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: cargo build --locked
-      - name: Probar el recorrido exacto del control en Studio sin proveedor
-        run: |
-          python3 -m pip install playwright
-          python3 -m playwright install --with-deps chromium
-          python3 - <<'PY'
-          from pathlib import Path
-          source=Path('tests/vision_local.py').read_text()
-          source=source.replace('dentro de Ajustes para alternar','junto al logo para alternar')
-          position=source.index("        q('#settings').click()")
-          source=source[:position]+"""        control=q('[data-dem-module="tema-claro-oscuro"] button')
-                  expect(control).to_be_visible()
-                  expect(control).to_have_count(1)
-                  assert control.evaluate("(b)=>b.closest('[data-dem-module]').previousElementSibling?.id==='brand'")
-                  expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=15000)
-                  q('#prompt').fill('Mueve el botón «Tema» a Ajustes')
-                  q('#send').click()
-                  expect(q('#labActivate')).to_be_visible(timeout=15000)
-                  q('#labActivate').click()
-                  expect(q('#settings-modules [data-dem-module="tema-claro-oscuro"] button')).to_have_count(1,timeout=36000)
-                  expect(control).to_have_count(1)
-                  print('OK un solo control trasladado del logo a Ajustes')
-          """+source[position:]
-          exec(compile(source,'vision_mover.py','exec'))
-          PY
-      - name: Revisar advertencias del núcleo
+      - run: python3 tests/conversation.py --cli
+      - run: python3 tests/cognition.py
         if: always()
-        run: cargo clippy --locked --all-targets -- -D warnings

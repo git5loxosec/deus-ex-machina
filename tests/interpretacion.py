@@ -429,10 +429,18 @@ def provider():
             assert query("Haz eso mismo")["resume_id"] == offer["id"]
             assert requests[-1][1]["reanudacion"]["propuesta_previa"] == offer["reply"]
             replies.extend([503, plan()])
+            before = len(requests)
+            recovered = query("Compara los horarios del tren")
+            assert len(requests) == before + 2 and not replies and not recovered["steps"]
+            assert requests[-2] == requests[-1]
+            replies.extend([503, 503, 503, plan()])
+            before = len(requests)
             failed = query("Compara los horarios del ferry", "failed")
+            assert len(requests) == before + 3 and "503" in failed["reply"]
+            assert requests[-3] == requests[-2] == requests[-1]
             assert query("Adelatne")["resume_id"] == failed["id"]
             assert not replies
-            print("OK · propuesta y reintento con error de teclado sin repetir tras un 503")
+            print("OK · 503 transitorio, tres fallos y reanudación explícita con errata")
 
             replies.extend([400, plan()])
             query("Resume los apuntes de ayer")
