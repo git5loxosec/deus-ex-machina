@@ -4,7 +4,7 @@ bdb94ea0e8d8d6e435d6adcf2e34e68cca528600038f9d5235c6adad5ee4f0a6  ./.editorconfi
 8a41ca0458cb0b6e98eebe57613e916af2419daa65451c8abd4c3d275f945b86  ./.github/ISSUE_TEMPLATE/mejora.yml
 9137a0ed2fb48614766d249966052458341d0ff94c1dd699bcc680c6f0c8a9f8  ./.github/pull_request_template.md
 3b705ae6d1a5c9b0f3e8c46cb71c503599278eb89323268020e725d92281803a  ./.github/workflows/ci.yml
-9f413abf65c9c0b193057d2f15645417d572b0f33e845a2958c6ba7bee80e786  ./.github/workflows/hce.yml
+96f992207cb785db5efba34ab3e9dce197ee426cf686518114a6b6442d0194a1  ./.github/workflows/hce.yml
 f90bbcac4727f428d2df2ea451fe7b63e674c64367b11649c0b6730951cb1055  ./.github/workflows/verificar.yml
 a5875f46ba077dd8bfa8d3c71a879d2396f521b2bd728415c2c69d3d2513c747  ./.gitignore
 a460787bcb6a10fbd61f2f407ab889332d0955884156367c53aa5f2180f79549  ./CHANGELOG.md
@@ -25,7 +25,7 @@ a14d2e24ec2300b7b63567b80e6b6e4be9aa81ee9c03fbf88467ae9cbbb183e0  ./docs/ESTUDIO
 adf6f46dc0354ebb264b6a73a4aa59e272c66bb91ec6eeaeea6e2af23fc80134  ./docs/EVOLUTION.md
 5c358e5ea80063560b030d5c42573ec44eb3a490d3dafb281a31f47c9a79d800  ./docs/GATEWAY.md
 3588383324dbb297efa9c72345daa76a08fb3b5152c97b41327d0c29a6d3f620  ./docs/GUIA.md
-7288b94d14654987db9733894cfc59852af1749a98d168e5d934ea34561044e6  ./docs/HCE.md
+ccb6722724a501a75f31453cc64ee1bace9b25bfc7fcdcf57bdaa02d0a277b11  ./docs/HCE.md
 f8db070ab96dc79824e9d54b37356c5c03df9ef800c5a16ab332953914f0be8a  ./docs/IDIOMA-LICENSE.txt
 35b890a42a160412412e6736f09031e12f775934921d8f36852a59de29ebc789  ./docs/MCP.md
 46f1be06f0e95d9e51e30690d40a94bf53c81256a68c3a9f01ce0632f871dd3e  ./docs/ORQUESTACION.md
@@ -38,7 +38,7 @@ a499f57ff94caf33bf80dc37a516d58aac32131c91a27eda0ac21c3222d4b3fb  ./docs/media/d
 fd90d4252c66fa4d749d5483aa29215c390714be54c3e6aa70f7a577eef84e82  ./install.sh
 d06a82f6710905cf68a56af360359a1e8f7f06b89df9303375a203e44e72fd8b  ./packaging/LEEME.txt
 f21f2766e9df207181296cd3f653b948ceb0191d0f62467f2371db6cb8ce1213  ./packaging/abrir.sh
-0f6585a52c90ceddc5f61b2a34b3a9f5b2c881fa2d18ace4967b463be551f753  ./packaging/archivos.txt
+b4b51940999a680b6b825338e2608269b67afa85615a04f79ce5e3b9449a1dc8  ./packaging/archivos.txt
 090a8908e4b101e9bdbd98f98472acf919491aa4718d764deeb90543b5db57ef  ./packaging/comprobar.sh
 be83edd1489b3b74a97c7effdf6fef18ab38f91ba2d6ce1929fc948abc37c5d1  ./packaging/ensayo.sh
 b2235aade837200e5d876e997653fb7977b3224fa0206acec3e8e8aac6f6af4e  ./qa/ANDROID.html
@@ -51,11 +51,13 @@ d0abb61c2e4ccba7f70425626a359c20d0539781c2cefd71491dbf05cfa45836  ./qa/visuales.
 8460a76c2c798001326891975d799c256e381f1cd2ad5ad9c840bb530c4fd6f9  ./scripts/bench-agenda.py
 39ba779c79753a75a6acc8068c007284bcf768f1cbbd7acf7455ffbc31981924  ./scripts/bench-hce.py
 2e82aac0b76bbcd29e63f9f91905b0871f546446e9af30c099c5edfdd9e281fb  ./scripts/bench-history.py
+98fc6733cac0f59eea8c34e34e90600e357dab58343e95ab33f754abf404583e  ./scripts/bench-kev.py
 278750a462227d810a4269c02a072b66c6e1a8871ec42cc525a1baf4f31c3177  ./scripts/bench-state.py
 3db43e9e19a80e14cd894da29b86bc69ccf95d0230e7053dfadbc5f7bd417392  ./scripts/bench.py
 f641654c41887b2e000e870845b3663c46199ca209c6ebf5228bc322c3bea1d5  ./scripts/build-android.sh
-19659a532379888e752d19a298c522196e5fcd6200c81503a6e63e0852bf91ea  ./scripts/empaquetar.py
+22796e7163c40c4240993f19c49daf367d969306157007e539479a8315e8ce2d  ./scripts/empaquetar.py
 3f34e7c68396a7d745ec4a33aa29c6f7f6e33b12165df42d95b60d376d61e2f0  ./scripts/empaquetar_ensayo.py
+292fe1fa99fb779e6ae9af776a8b6b3970dab0cee75175c0e7550bb9f9fd0085  ./scripts/hce-local.py
 511215de34ae9d4d96cece2faa307ab04e8697aaa7120accda3cfe8151125a8c  ./scripts/navegadores.sh
 a1b9a5c9d642ea0f331bf6c586b73c9598bcdda8014632e86af82273183401c2  ./scripts/probar_arm64.sh
 81f5784e150e5564d5cd9b2c5d94814b50de2b3c9d7d302b388783e694e8c364  ./scripts/probar_paquete.py
@@ -73,7 +75,7 @@ eccecd6e3ebe8917267c3b45ca504283bb41cde1bb5e4067a6b36c5e8c48c724  ./src/cognitio
 51dddcd998eccb2a9d51ca68c8558a64f60398d1c2738fbe37c9ccb0a584ce38  ./src/commands.rs
 c91a058cf7c54ccfe8225779ac8f8e81fbe05d98f2ee2eff5c130e0f756fc469  ./src/component.rs
 e7e0667d1e9d4fab28de27a1afbc30c344a8ffb4e7b77765eae2140f179cbb90  ./src/conceptos.txt
-9be0651c2ef132dc0343064f6452b996ce6a69da42d18c12cee1c896630dce90  ./src/config.rs
+15f3c95aeab32abea9a09daa2be68e5aeeabb0000c7f8e88d5a9617cee5d63ed  ./src/config.rs
 ca0a52ac36736dcddd2f320179a4302ef4ae8a836569019fc6f78b34fce6ec76  ./src/continuity.rs
 fb54ccb8187722354870532a352ea7e802424f4c76f99f88ef7a7034dd77b9c5  ./src/conversation.rs
 1fcc71d8e3f80d3893e0423af9ef2b9eb71ff61bd7d4e893d0678b63a673e0d1  ./src/daemon.rs
@@ -183,6 +185,7 @@ f884b1acc5479f847db69e98aaf646ccdabdc41c174357c55e1ae08a44b506a9  ./tests/gatewa
 d00e9ba5da7668d19820b96b3cc73eb87923a002748d96e10ce800db4011347e  ./tests/gateway_agenda.py
 d5942c8c72fb10aea0fbb1971534114bbf4de26523ed5c4fae993962133bfdaf  ./tests/gateway_restart.py
 add075524fa69b2650ddbd44b19edcc888556fd7859cb7b2b1ecd9563ae51a81  ./tests/hce_bench.py
+13d879dd2019efaee21e551ffe771bf3679d836d6e605dcfdb2f617ad42e4455  ./tests/hce_local.py
 394787bcc5cb37e789729cf091dcc3daaca52de19dc5d87a837569ae54f11605  ./tests/improve.py
 9f14266277c5cbdec9b5a5c2e22d33d5eecf02b1e14827114bebe20ab8707eb5  ./tests/interpret.py
 e0bdca36760c095bdb78ab271e2387ea486607b311494cd36bc998bb969f04ce  ./tests/interpretacion.py

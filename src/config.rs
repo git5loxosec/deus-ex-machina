@@ -141,6 +141,15 @@ impl Config {
     }
 
     pub fn get_local(&self) -> Option<ProviderConfig> {
+        // Managed HCE is an ephemeral override; never persists credentials or config.
+        if std::env::var("DEM_HCE_MANAGED_LOCAL").as_deref() == Ok("1") {
+            return Some(ProviderConfig {
+                enabled: true,
+                api_key: String::new(),
+                model: "qwen2.5-coder-1.5b".into(),
+                endpoint: "http://127.0.0.1:8081/v1".into(),
+            });
+        }
         self.providers
             .as_ref()
             .and_then(|p| p.local.clone())

@@ -29,7 +29,9 @@ jobs:
         run: |
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/dem-mcp" @modelcontextprotocol/server-filesystem@2.0.1
           DEM_MCP_NODE="$(command -v node)" DEM_MCP_FILESYSTEM="$RUNNER_TEMP/dem-mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js" python3 tests/mcp_filesystem.py
-      - run: python3 tests/hce_bench.py
+      - run: |
+          python3 tests/hce_bench.py
+          python3 tests/hce_local.py
   arm64:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -60,4 +62,45 @@ jobs:
           name: DEM-HCE-Termux-ARM64
           path: dist/DEM-v2.0.0-Termux-Ensayo-*.zip
           if-no-files-found: error
+          retention-days: 7
+
+  qwen-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download checksum-verified GGUF and CPU runtime
+        run: python3 scripts/hce-local.py setup qwen
+      - name: Actual Qwen inference in disconnected network namespace
+        run: |
+          sudo --preserve-env=HOME unshare --net bash -c 'ip link set lo up; python3 scripts/hce-local.py run qwen -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 qwen2.5-coder-1.5b --output qwen-report.json'
+          python3 -c 'import json; r=json.load(open("qwen-report.json"))["models"][0]; assert r["accuracy"] >= .90, r'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HCE-Qwen-real
+          path: qwen-report.json
+          if-no-files-found: warn
+          retention-days: 7
+  kev-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Install official Kev CPU runtime and warm cache
+        run: python3 scripts/hce-local.py setup kev
+      - name: Actual Kev inference in disconnected network namespace
+        run: |
+          sudo --preserve-env=HOME unshare --net bash -c 'ip link set lo up; python3 scripts/hce-local.py run kev -- python3 scripts/bench-kev.py --output kev-report.json'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HCE-Kev-real
+          path: kev-report.json
+          if-no-files-found: warn
           retention-days: 7

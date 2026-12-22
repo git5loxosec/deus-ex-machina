@@ -58,7 +58,57 @@ Measure real device P50/P95, memory, battery and temperature separately.
 ## Remaining gates
 
 The resource check reads MemAvailable; it is not a measured model-size or
-thermal controller. Automatic process launch/unload, GGUF downloads,
-native Kev mobile runtime, representative Spanish calibration and genuine
-device-level benchmarking remain future work. No sub-100ms claim.
+thermal controller. See the managed local trial below. Native Kev mobile runtime,
+representative Spanish calibration and physical device benchmarking remain gates. No sub-100ms claim.
 Existing commands, local memory and authorized MCP are preserved.
+
+## Managed local trial (phase 2)
+
+On Termux ARM64, install Python and curl (`pkg install python curl`).
+From the extracted trial directory:
+
+    python scripts/hce-local.py setup qwen
+    python scripts/hce-local.py status
+    python scripts/hce-local.py run qwen -- bash ensayo.sh
+
+The first command downloads the pinned llama.cpp b13597 release archive and
+the official Qwen2.5-Coder 1.5B Q4_K_M GGUF; both are SHA256-verified. Allow
+about 2 GB free disk and preferably 2.2 GiB available RAM. Setup and runtime
+are separate. The managed command selects a fixed loopback provider without
+changing the existing TOML, turns off cloud providers for inference, and
+terminates the child model process on exit. Existing project/Studio data
+and S0/S3 paths remain intact. Running without this wrapper preserves the
+original provider configuration. No network isolation of independent MCP,
+research, or shell actions is implied.
+
+The supervisor uses MemAvailable, Termux:API temperature (battery sensor)
+and charge level if available; unknown Android sensor readings are not
+invented. It starts with a short context and at most four threads; thermal
+or battery pressure present at startup selects eco. Critical pressure stops
+local model children rather than repeatedly restarting them. The original
+local deterministic functionality remains; restart the wrapper after recovery.
+Thermal/battery levels are conservative initial policies, not measured
+device-specific thresholds.
+
+Kev uses the upstream Kev-0.8B pointer-head architecture (not llama.cpp).
+On a compatible Linux CPU host with Git and uv and sufficient storage:
+
+    python3 scripts/hce-local.py setup kev
+    python3 scripts/hce-local.py run kev -- python3 scripts/bench-kev.py --output kev-report.json
+
+This checks out Kev's pinned source and warms the model cache before testing
+offline startup. The official runtime requires Python 3.12 and Torch.
+Native Bionic/Termux Kev is not validated; a compatible Linux/proot runtime
+is a separate experimental prerequisite. Do not advertise both as working
+on Android until physical verification. Running both on Linux requires
+sufficient RAM; an absent or timed-out Kev must fall back to S2.
+SystemOne returns advisory classifications, not security authorization.
+
+Run the real Qwen benchmark after setup:
+
+    python3 scripts/hce-local.py run qwen -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 qwen2.5-coder-1.5b --output qwen-report.json
+
+Benchmarks use actual endpoint replies; a test report must identify host and
+model. English and Spanish Kev samples are separated. A calibration failure
+is not evidence of a working Spanish decision system. No physical latency,
+battery consumption, native Kev availability, or release readiness is claimed.

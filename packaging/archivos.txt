@@ -51,11 +51,13 @@ qa/visuales.py
 scripts/bench-agenda.py
 scripts/bench-hce.py
 scripts/bench-history.py
+scripts/bench-kev.py
 scripts/bench-state.py
 scripts/bench.py
 scripts/build-android.sh
 scripts/empaquetar.py
 scripts/empaquetar_ensayo.py
+scripts/hce-local.py
 scripts/navegadores.sh
 scripts/probar_arm64.sh
 scripts/probar_paquete.py
@@ -183,6 +185,7 @@ tests/gateway.py
 tests/gateway_agenda.py
 tests/gateway_restart.py
 tests/hce_bench.py
+tests/hce_local.py
 tests/improve.py
 tests/interpret.py
 tests/interpretacion.py
