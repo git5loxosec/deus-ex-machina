@@ -1139,7 +1139,7 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
     if let Some((target, task)) = &routed {
         return ok(json!({"kind":"local","target":target,"task":task}));
     }
-    if crate::agenda::recognized(&b.query) {
+    if crate::agenda::recognized(&b.query) || crate::agenda::title_reply(&m, q)?.is_some() {
         return ok(json!({"kind":"local","target":id}));
     }
     if let Some(op) = crate::android::intent(&b.query) {

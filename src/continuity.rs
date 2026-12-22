@@ -409,6 +409,11 @@ fn link(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<
     let Some(prior) = previous(mem, before)? else {
         return Ok(None);
     };
+    // A title is resolved exclusively by the agenda. Other turns, including
+    // greetings, must not inherit the previous question as model context.
+    if prior.goal == crate::agenda::TITLE_QUESTION {
+        return Ok(None);
+    }
     let waiting = prior.status == "waiting";
     // Una actualización nunca aplica sola un color del historial. En una versión anterior
     // que perdió la segunda frase, exigir una respuesta nueva del usuario.
@@ -558,7 +563,7 @@ pub fn resolve(
     // A structural 3D request cannot be reduced to an immediate style change.
     if crate::intent::has(
         &crate::intent::language(q),
-        "3d|tridimensional|webgl|blender",
+        "3d|2d|tridimensional|webgl|blender|flotando|flotante",
     ) && matches!(crate::intent::base(id, q), Intent::Studio)
     {
         return Ok((Intent::Studio, None));

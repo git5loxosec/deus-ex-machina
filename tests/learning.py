@@ -152,9 +152,10 @@ with tempfile.TemporaryDirectory() as home:
         assert "validación" in result["reply"] and "modules/cubo-3d.js" in todo and "void 0;" not in todo
         print("OK módulo inválido descartado y alternativa local sin ejecutar")
         env["DEM_WORKSPACE"]=home+"/placement"
-        cfg.write_text("")
+        cfg.write_text(f'[providers.local]\nenabled=true\nmodel="test"\nendpoint="http://127.0.0.1:{http.server_port}"\n')
         assert "[waiting]" in ask("Convierte tu interfaz en 3D con Blender online")
         answer=ask("en el fondo")
         assert "[pending]" in answer and "#universe" in answer and "#module-float" not in answer
+        assert "cubo" not in seen[-1]["peticion"].lower()
         print("OK aclaración de alcance y continuación en el mismo proyecto")
         http.shutdown()

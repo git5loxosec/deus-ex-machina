@@ -66,6 +66,8 @@ pub struct Spec {
     pub name: String,
     pub target: String,
     pub placement: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<ModuleRole>,
     #[serde(default)]
     pub code: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +79,14 @@ pub struct Spec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<crate::objective::Expectation>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModuleRole {
+    Decoration,
+    Control,
+    Content,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeToggle {
@@ -711,7 +721,7 @@ pub(crate) fn visual_role(query: &str) -> VisualRole {
             .next()
             .unwrap_or(query),
     );
-    if !has(&n,"3d|tridimensional|webgl|blender|decorativo|decorativa|ambiental|ornamento|decoracion|particulas|efecto de fondo")
+    if !has(&n,"3d|2d|tridimensional|webgl|blender|flotando|flotante|decorativo|decorativa|ambiental|ornamento|decoracion|particulas|efecto de fondo")
         || crate::intent::project_ref(&n) || crate::resolution::read_only(query)
         || has(&n,"quita|retira|elimina|desactiva|borra|no agregues|no anadas|no pongas|no conviertas|solo explica|no cambies|no hagas") {
         return Other;
@@ -727,7 +737,10 @@ pub(crate) fn visual_role(query: &str) -> VisualRole {
     let anchored = has(&n,"debajo del campo|debajo del cuadro|debajo del textbox|bajo el campo|debajo de la caja|debajo de la barra|junto al compositor|debajo del compositor|debajo de enviar|debajo del input|debajo de donde escribo|debajo del area de texto");
     let background=has(&n,"background|fondo|wallpaper|detras del contenido|detras de los mensajes|ambiental|decorativo|decorativa");
     let interactive=has(&n,"boton|control|contador|menu|icono|interactivo|interactiva|al tocar|al pulsar|clic|click|arrastrar|girar con el dedo");
-    let object=has(&n,"cubo|objeto|escena|particulas|modelo 3d|esfera|figura|efecto|paisaje|adorno|formas|geometria");
+    // Decide by requested role, independent of the object's name or geometry.
+    let addition=has(&n,"anade|agrega|pon|crea|dibuja|genera|haz|hacer|quiero|prepara|coloca|muestra|incluye|construye|inserta|incorpora")
+        && has(&n,"un|una|unos|unas|varios|varias") && !has(&n,"redisenar|redisena|convertir|convierte|transformar|transforma|una interfaz|una ui");
+    let object=addition || has(&n,"flotando|flotante|objeto|escena|particulas|modelo 3d|figura|efecto|paisaje|adorno|formas|geometria|alternativa local");
     if has(
         &n,
         "sin fondo|no en el fondo|no debajo|evita el fondo|sin usar el fondo",
@@ -779,21 +792,31 @@ fn backdrop(spec: &mut Spec) {
         "root.inert=true;root.setAttribute('aria-hidden','true');\n{}",
         spec.code
     );
-    if !spec.test.trim().is_empty() {
-        spec.test.push_str(LAYER_TEST);
-    }
+    spec.test.push_str(LAYER_TEST);
 }
 
 pub(crate) fn apply_layout(plan: &mut Plan, query: &str) -> Result<()> {
     let role = visual_role(query);
     if role != VisualRole::Background && role != VisualRole::Control {
-        return place_floating(plan, query);
+        place_floating(plan, query)?;
+        let n = language(query);
+        if role==VisualRole::Other && place(&n).is_none()
+            && !has(&n,"boton|control|menu|interactivo|interactiva|arrastrar|cabecera|encabezado|icono|sin fondo|no en el fondo") {
+            for action in &mut plan.actions {
+                if let Action::StudioModule(spec)=action {
+                    if spec.role==Some(ModuleRole::Decoration) { backdrop(spec); }
+                }
+            }
+        }
+        return Ok(());
     }
     for action in &mut plan.actions {
         match action {
             Action::StudioModule(spec) if role == VisualRole::Background => {
                 ensure!(
-                    !spec.code.trim().is_empty() && spec.theme_toggle.is_none(),
+                    !spec.code.trim().is_empty()
+                        && spec.theme_toggle.is_none()
+                        && spec.role != Some(ModuleRole::Control),
                     "Un fondo necesita una escena visual sin controles."
                 );
                 backdrop(spec);
@@ -853,7 +876,7 @@ pub(crate) fn offline_cube(query: &str, dir: &Path) -> Option<Plan> {
     let affirmative = n.replace(" si no esta disponible ", " ");
     let role = visual_role(query);
     if !matches!(role,VisualRole::Background|VisualRole::Control)
-        || !has(&n, "cubo") || !has(&n,"3d|tridimensional")
+        || (!has(&n,"alternativa local|version local") && !(role==VisualRole::Control && has(&n,"css"))) || !has(&n, "cubo") || !has(&n,"3d|tridimensional")
         || (has(&n,"blender|webgl|three js|opengl") && !has(&n,"alternativa local|version local|o css|o en css|css o webgl"))
         || has(&affirmative,"no|nunca|excepto|solo explica|elimina|quita|borra|reemplaza|retira|sin css|sin alternativas|exclusivamente|obligatorio")
         || dir.join("modules/cubo-3d.js").try_exists().ok()?
@@ -923,6 +946,43 @@ mod offline_tests {
             ("Crea un cubo 3D en tu interfaz sin usar el fondo", Ask),
         ] {
             assert_eq!(visual_role(q), role, "{q}");
+        }
+    }
+
+    #[test]
+    fn arbitrary_decorations_keep_their_own_code() {
+        for object in [
+            "un triángulo",
+            "una esfera",
+            "un círculo",
+            "un rectángulo",
+            "un nudo toroidal",
+            "una forma de otro planeta",
+        ] {
+            let q = format!("¿Podrías hacer {object} flotando aquí en el chat?");
+            assert!(matches!(
+                crate::intent::base(projects::DEFAULT, &q),
+                crate::intent::Intent::Studio
+            ));
+            assert_eq!(visual_role(&q), VisualRole::Background);
+            let code = format!("root.dataset.label={};", js(object));
+            let mut plan = Plan {
+                actions: vec![Action::StudioModule(Box::new(Spec {
+                    name: "prueba".into(),
+                    target: "#send".into(),
+                    placement: "before".into(),
+                    code: code.clone(),
+                    ..Default::default()
+                }))],
+                ..Default::default()
+            };
+            apply_layout(&mut plan, &q).unwrap();
+            let Action::StudioModule(s) = &plan.actions[0] else {
+                panic!()
+            };
+            assert_eq!(s.target, "#universe");
+            assert!(s.code.ends_with(&code));
+            assert!(s.test.contains("root.inert"));
         }
     }
 

@@ -39,7 +39,7 @@
             const style=getComputedStyle(toggle);
             const reference=getComputedStyle(peer);
             for(const node of toggle.querySelectorAll('strong,small')){
-              const ratio=window.DemVision.contrast?.(node);
+              const ratio=auditVision.contrast?.(node);
               if(ratio!=null)check(ratio>=4.5,'Contraste insuficiente en el texto del interruptor');
             }
             check(toggle.getBoundingClientRect().height>=44 && toggle.scrollWidth<=toggle.clientWidth+1,
@@ -171,8 +171,8 @@
         if(!b||!b.width||!b.height||getComputedStyle(n).visibility==='hidden')fault('Control oculto · '+id);
         else if(b.left< -1||b.right>size+1||b.bottom>innerHeight+1||b.top< -1)fault('Control fuera de pantalla · '+id);
       }
-      for(const key of window.DemVision.blocked())fault('Control tapado · '+key);
-      if(window.DemVision.raster()?.painted===0)fault('El fondo generado está vacío');
+      for(const key of auditVision.blocked())fault('Control tapado · '+key);
+      if(auditVision.raster()?.painted===0)fault('El fondo generado está vacío');
       for(const issue of window.Missions.health())fault(issue);
     }catch(e){fault(e.message)}
     parent.postMessage({type:'dem.lab.report',width:innerWidth,proved,errors:[...errors]},'*');

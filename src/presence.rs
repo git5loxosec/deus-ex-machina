@@ -100,13 +100,7 @@ pub(crate) fn layout_reply(store: &Store, id: &str, query: &str) -> Result<Optio
     {
         return Ok(None);
     }
-    let answer = if n.contains("debajo") {
-        "cubo 3D en CSS debajo del campo de mensajes"
-    } else if n.contains("interactiva") || n.contains("controles") {
-        n.trim()
-    } else {
-        "como fondo decorativo con un cubo 3D en CSS como alternativa local"
-    };
+    let answer = n.trim();
     Ok(Some(format!(":responder {} {}", prior.id, answer)))
 }
 pub(crate) fn studio_request(store: &Store, id: &str, query: &str) -> Result<Option<String>> {
@@ -317,6 +311,8 @@ impl Presence {
                             .is_some_and(|(_, task)| crate::plugins::intent(&task).is_some()),
                     "Abre Plugins para consultar este servicio directamente."
                 );
+                let title = crate::agenda::title_reply(&memory, q)?;
+                let q = title.as_deref().unwrap_or(q);
                 let selected = crate::agenda::select(&memory, q)?;
                 let q = selected.as_ref().map_or(q, |(_, v)| v.as_str());
                 let response = q
@@ -340,6 +336,15 @@ impl Presence {
                     None
                 };
                 let q = match (&previous, response) {
+                    (Some(prior), Some((_, answer)))
+                        if prior.goal == crate::agenda::TITLE_QUESTION =>
+                    {
+                        ensure!(
+                            !answer.contains(['|', '\n']),
+                            "Usa una sola línea para el título."
+                        );
+                        format!(":tarea {}", clean(answer.trim()))
+                    }
                     (Some(prior), Some((_, answer))) => format!(
                         "{}\nAclaración del usuario · {}",
                         prior.prompt,
@@ -1010,7 +1015,12 @@ impl Presence {
             r.goal = crate::component::LAYOUT_QUESTION.into();
             r.provider = "Criterio local".into();
             r.evidence = "Falta una respuesta".into();
-            r.reply="¿Quieres un fondo con un cubo 3D en CSS, controles con profundidad o una escena interactiva? El fondo deja libre el área de escritura. Puedes responder «fondo» para revisar esa alternativa local.".into();
+            let blender = if crate::intent::has(&crate::intent::language(layout_scope), "blender") {
+                " Para Blender puedo generar un script en Python (bpy) con exportación GLB. Ejecutarlo en línea requiere un servicio conectado y autorizado."
+            } else {
+                ""
+            };
+            r.reply=format!("Puedo preparar una escena con CSS 3D o WebGL y probarla en Studio.{blender} ¿Prefieres un fondo que deje libre el chat, controles con profundidad o una escena interactiva?");
             return Ok(None);
         }
         if studio_change && self.router.read().unwrap().names().is_empty() {
@@ -1066,7 +1076,7 @@ impl Presence {
             && crate::component::visual_role(layout_scope)
                 == crate::component::VisualRole::Background
         {
-            context["composicion"]=json!("La escena va de fondo. Usa un solo studio_module con target #universe y placement after. El motor lo coloca detrás del contenido. Estilos con :host, sin controles ni listeners de entrada. No uses module-float ni el compositor. Incluye prueba de geometría. Preserva la navegación y la lectura.");
+            context["composicion"]=json!("Genera la geometría y los materiales específicos que se solicitan mediante código. Usa CSS, SVG, canvas o WebGL según convenga. Respeta forma, profundidad, colores y movimiento, sin sustituir el objeto por un ejemplo. La escena va de fondo. Usa un solo studio_module con target #universe y placement after. El motor lo coloca detrás del contenido. Estilos con :host, sin controles ni listeners de entrada. No uses module-float ni el compositor. Incluye prueba de geometría. Preserva la navegación y la lectura.");
         }
         let dir = m.dir.clone();
         let query = effective.clone();

@@ -75,6 +75,18 @@ fn prohibited(n: &str) -> bool {
     has(n,"no quites|no remuevas|no elimines|no pongas|no agregues|no cambies|no modifiques|no anadas|no borres|no apliques|no hagas|no quiero que quites|no toques|no quiero que cambies|nunca quites")&&!has(n,"pero|y cambia|y pon|y agrega")
 }
 fn general(n: &str) -> Option<Turn> {
+    if n.trim()
+        .trim_end_matches(" dem")
+        .strip_prefix("hol")
+        .is_some_and(|tail| !tail.is_empty() && tail.chars().all(|c| c == 'a'))
+    {
+        return Some(Turn::Greeting);
+    }
+    if (has(n,"todo lo que haces|de que eres capaz|tus capacidades|todo lo que puedes hacer") ||
+        matches!(n.trim().trim_start_matches("dem "),"que haces"|"que sabes hacer"|"que puedes hacer"))
+        && !has(n,"cambia|crea|anade|agrega|edita|ejecuta|elimina|modifica|haz|pon|y luego|despues|en mi proyecto|con este archivo") {
+        return Some(Turn::Capabilities);
+    }
     if matches!(
         n.trim(),
         "hola"
@@ -368,7 +380,7 @@ pub fn respond(turn: Turn, live: &Live, id: &str, r: &mut Run) -> Result<()> {
     r.reply=match turn {
         Turn::Decline=>"Entendido. Lo dejamos aquí.".into(),
         Turn::Greeting=>"¡Hola! Soy DEM. ¿Qué quieres hacer hoy?".into(),
-        Turn::Capabilities=>"Entiendo que te refieres a mi propia interfaz. Puedo cambiar este chat en vivo y probar cambios de código en Studio. Si me pides un cambio en tu página, trabajaré en el proyecto.".into(),
+        Turn::Capabilities=>"Soy DEM, Deus Ex Machina, una Presencia Cognitiva Autónoma. Puedo organizar proyectos y tareas, consultar documentación y libros que me facilites, guardar aprendizajes por proyecto y recuperar trabajo anterior. Puedo cambiar este chat en vivo, crear escenas 3D y probar cambios de código en Studio. Si me pides un cambio en tu página, trabajaré en el proyecto. Con un modelo configurado puedo escribir y revisar código en distintos lenguajes como Rust, Python y JavaScript. Para compilar, ejecutar comandos o usar funciones de Android dependo de las herramientas instaladas y tus permisos. Si falta una herramienta, puedo buscar otra vía y distinguir lo probado de lo pendiente.".into(),
         Turn::Inspect=>{
             r.goal="Comprobar el fondo de este chat".into();
             r.visual_scope=Some(crate::visual::Surface::Chat);

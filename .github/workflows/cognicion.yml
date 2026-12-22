@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: |
           cargo fmt --all --check
           cargo test --locked
@@ -31,6 +32,11 @@ jobs:
           python3 -m playwright install --with-deps chromium firefox webkit
           python3 tests/latency.py
           python3 tests/reasoning.py
+          mkdir -p /tmp/previous-studio
+          for asset in studio.css vision.js; do
+            git show "8a64ec8e007654d2065b149045f4b4beb7deefcc:studio/$asset" > "/tmp/previous-studio/$asset"
+          done
+          DEM_PREVIOUS_ASSETS=/tmp/previous-studio python3 tests/first_contact.py
           python3 tests/components.py
           DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
           python3 tests/vision_model.py /tmp/studio.png
@@ -48,6 +54,10 @@ jobs:
         run: |
           test -n "$GEMINI_API_KEY"
           python3 tests/learning.py --gemini
+      - name: Comprobar propuestas visuales de Gemini sin ejecutar el código
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: python3 tests/first_contact.py --gemini
       - name: Crear botón de prueba en un Studio sin credenciales
         run: |
           python3 -m pip install playwright

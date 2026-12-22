@@ -271,6 +271,16 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 
 // Reconocer el paquete completo antes de servir un recurso. Si solo se añadieron
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
+const REFRESHABLE: [&str; 4] = ["studio.js", "lab.js", "vision.js", "studio.css"];
+
+pub(crate) fn needs_refresh(dir: &std::path::Path) -> bool {
+    REFRESHABLE.iter().any(|path| {
+        projects::read_text(dir, path).is_ok_and(|old| {
+            refreshed_studio_asset(path, &old).is_some_and(|current| current != old)
+        })
+    })
+}
+
 fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
     match path {
         "studio.js"
@@ -312,7 +322,7 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
 }
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
     // Actualiza solo recursos distribuidos intactos. Conserva el código personalizado.
-    for path in ["studio.js", "lab.js", "vision.js", "studio.css"] {
+    for path in REFRESHABLE {
         if let Some(text) = data.get_mut(path) {
             if let Some(new) = refreshed_studio_asset(path, text) {
                 *text = new.into();
@@ -543,7 +553,7 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
         return Ok(());
     };
     if studio {
-        let edits = ["studio.js", "lab.js", "vision.js", "studio.css"]
+        let edits = REFRESHABLE
             .into_iter()
             .filter_map(|path| {
                 let old = projects::read_text(dir, path).ok()?;

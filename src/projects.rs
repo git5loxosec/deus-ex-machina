@@ -438,7 +438,8 @@ impl Store {
             s.meta(id)?;
         }
         let draft = s.dir(STUDIO)?;
-        if crate::source::legacy_studio(&draft) && crate::defense::status(&s.root)?.allow().is_ok()
+        if (crate::source::legacy_studio(&draft) || crate::source::needs_refresh(&draft))
+            && crate::defense::status(&s.root)?.allow().is_ok()
         {
             crate::source::upgrade(&draft, true)?;
         }

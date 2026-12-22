@@ -1067,6 +1067,43 @@ fn command(raw: &str) -> Option<Command<'_>> {
     }
     None
 }
+pub(crate) const TITLE_QUESTION: &str = "Elegir título para la tarea";
+
+pub(crate) fn title_reply(m: &Memory, q: &str) -> Result<Option<String>> {
+    if q.starts_with(':') || q.contains(['?', '¿', '|', '\n']) || recognized(q) {
+        return Ok(None);
+    }
+    let Some(prev) = m
+        .last()?
+        .filter(|r| r.status == "waiting" && r.goal == TITLE_QUESTION)
+    else {
+        return Ok(None);
+    };
+    let title = q.trim();
+    let n = crate::intent::normalize(title);
+    let explicit = n.trim_start().starts_with("titulo ");
+    let infinitive = n
+        .split_whitespace()
+        .next()
+        .is_some_and(|v| v.len() > 3 && ["ar", "er", "ir"].iter().any(|end| v.ends_with(end)));
+    if !explicit
+        && (!infinitive
+            || crate::intent::self_ref(&n)
+            || crate::intent::has(
+                &n,
+                "hola|gracias|adios|cancelar|salir|olvidar|detener|no|ayer|como|puedes|quiero|hoy",
+            ))
+    {
+        return Ok(None);
+    }
+    let value = if explicit {
+        title.split_once([' ', ':']).map_or("", |(_, v)| v.trim())
+    } else {
+        title
+    };
+    Ok((!value.is_empty()).then(|| format!(":responder {} {value}", prev.id)))
+}
+
 pub fn recognized(raw: &str) -> bool {
     command(raw).is_some()
 }
@@ -1470,6 +1507,13 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 r.reply
                     .push_str(" Activa los avisos del proyecto en :android si quieres recibirlos.");
             }
+        }
+        Command::Add(raw, false) if !raw.chars().any(char::is_alphanumeric) => {
+            r.goal = TITLE_QUESTION.into();
+            r.need = Some(crate::continuity::Need::Details);
+            r.evidence = "Falta una respuesta".into();
+            r.reply="¿Qué título le pongo a la tarea? Puedes escribir «Revisar el informe» o «Título: Reunión de equipo».".into();
+            return Ok(());
         }
         Command::Add(raw, reminder) => {
             let t = task(&db, raw, reminder)?;

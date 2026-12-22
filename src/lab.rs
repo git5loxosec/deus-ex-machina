@@ -18,6 +18,23 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot, Notify};
 
+fn reproducible_error(summary: &str) -> bool {
+    let mut lines = summary.lines();
+    let Some((_, first)) = lines.next().and_then(|l| l.split_once(" px · ")) else {
+        return false;
+    };
+    [
+        "is not a function",
+        "is not defined",
+        "SyntaxError",
+        "is not iterable",
+    ]
+    .iter()
+    .any(|term| first.contains(term))
+        && summary.lines().count() == WIDTHS.len()
+        && lines.all(|l| l.split_once(" px · ").is_some_and(|(_, msg)| msg == first))
+}
+
 const CORE: &str = "dem-core";
 const MAX_TRIALS: u8 = 3;
 const WIDTHS: [u32; 4] = [320, 360, 768, 1366];
@@ -30,6 +47,8 @@ pub struct Progress {
     pub share: bool,
     pub base: String,
     pub build: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub failed_audit: String,
     pub preview: String,
     pub tail: Vec<String>,
     pub serial: u32,
@@ -134,11 +153,16 @@ impl Lab {
         }
         if path == "audit.js" {
             let specification = serde_json::to_string(&p.probes).ok()?;
-            return Some(include_str!("../studio/audit.js").replacen(
-                "/*PLAN42*/[]",
-                &specification,
+            // The audit must use its own matching measurement API even when
+            // the draft contains a customized or older vision.js.
+            let vision = include_str!("../studio/vision.js").replacen(
+                "window.DemVision=",
+                "const auditVision=",
                 1,
-            ));
+            );
+            let audit =
+                include_str!("../studio/audit.js").replacen("/*PLAN42*/[]", &specification, 1);
+            return Some(format!("(()=>{{\n{vision}\n{audit}\n}})();"));
         }
         let mut text = p.files.get(path)?.clone();
         if path == "index.html" {
@@ -511,6 +535,28 @@ pub async fn run(
             build != base && tried.insert(build.clone()),
             "Se repitió una versión anterior. Se detuvo el ciclo."
         );
+        let key = if core {
+            String::new()
+        } else {
+            project::hash(&format!(
+                "{build}{}{}{}",
+                include_str!("../studio/audit.js"),
+                include_str!("../studio/vision.js"),
+                serde_json::to_string(&r.objective.probes)?
+            ))
+        };
+        // Only suppress a byte-identical repeat of a deterministic failure.
+        // Explicit diagnostic sharing allows a fresh attempt and repair.
+        if !core
+            && !share
+            && m.history(12, Some(&r.id))?.iter().any(|old| {
+                old.status == "failed"
+                    && crate::memory::now().saturating_sub(old.updated) < 900
+                    && old.lab.as_ref().is_some_and(|p| p.failed_audit == key)
+            })
+        {
+            bail!("Falló el ensayo anterior con este mismo código en los cuatro tamaños. Se evitó repetirlo. Cambia la implementación o usa la opción de corrección con diagnóstico para volver a probar.");
+        }
         let label = if core {
             "Cargo · pruebas del núcleo"
         } else {
@@ -538,6 +584,9 @@ pub async fn run(
                 Ok(count)=>diag=format!("{} de {} pruebas originales conservadas. Total {count} en {} ms (incluye compilación).\n{diag}",names.len(),names.len(),started.elapsed().as_millis()),
                 Err(e)=>{ok=false;diag=e.to_string();}
             }
+        }
+        if !core && !ok && reproducible_error(&diag) {
+            r.lab.as_mut().unwrap().failed_audit = key;
         }
         let last = r.steps.last_mut().unwrap();
         last.state = if ok { "done" } else { "failed" }.into();
