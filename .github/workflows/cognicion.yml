@@ -57,12 +57,14 @@ jobs:
       - name: Comprobar propuestas visuales de Gemini sin ejecutar el código
         env:
           GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
-        run: python3 tests/first_contact.py --gemini
+        run: DEM_TRIAL_DIR="$RUNNER_TEMP" python3 tests/first_contact.py --gemini
       - name: Crear botón de prueba en un Studio sin credenciales
         run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
+      - name: Ensayar propuestas en copias de Studio sin activar ni compartir fallos
+        run: DEM_TRIAL_DIR="$RUNNER_TEMP" python3 tests/preview_generated.py
       - name: Comprobar el recorte sintético con Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}

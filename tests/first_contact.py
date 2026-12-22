@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as home:
     def ask(text):
         p=subprocess.run([BIN,'-q',text],capture_output=True,text=True,env=env,timeout=150)
         if p.returncode:
-            raise AssertionError([t for t in ['HTTP 503','HTTP 429','HTTP 403','validación','objetivo','checks','modelo',' [failed]','módulo'] if t in p.stdout+p.stderr])
+            raise AssertionError([t for t in ['HTTP 503','HTTP 429','HTTP 403','validación','objetivo','checks','modelo','[failed]','pendiente','rondas','revisión','JSON','forma','prueba','válido','campo','vacío','código','límite','módulo'] if t in p.stdout+p.stderr])
         return p.stdout
     assert 'Presencia Cognitiva' in ask('Hola DEM, cuéntame todo lo que haces y tus capacidades')
     assert 'WebGL' in ask('¿Eres capaz de convertir esta UI en 3D usando Blender online?')
@@ -50,7 +50,13 @@ with tempfile.TemporaryDirectory() as home:
         env['GEMINI_API_KEY']=os.environ['GEMINI_API_KEY']
         cfg.write_text('[providers.gemini]\nenabled=true\nmodel="gemini-3.5-flash-lite"\napi_key="env:GEMINI_API_KEY"\n')
         proposals=set()
-        for shape in ['un triángulo',f'un polígono regular de {sides} lados','una esfera']:
+        for index,shape in enumerate(['un triángulo',f'un polígono regular de {sides} lados','una esfera','un rectángulo','un círculo']):
+            # Proposals remain pending until a separate, credential-free step.
+            # An unresolved review intentionally blocks other edits in its project.
+            workspace=Path(os.environ.get('DEM_TRIAL_DIR',home))/f'case-{index}'
+            workspace.mkdir(mode=0o700)
+            env['DEM_WORKSPACE']=str(workspace)
+            folder=workspace/'projects/dem-studio'
             ask(f'¿Podrías hacer {shape} 3D flotando aquí en el chat? Usa el color {color} literal en CSS y déjalo para revisión.')
             with sqlite3.connect(folder/'.presence/memory.db') as db:
                 raw,todo=db.execute('SELECT data,todo FROM runs ORDER BY seq DESC LIMIT 1').fetchone()
@@ -100,7 +106,7 @@ with tempfile.TemporaryDirectory() as home:
                 expect(q('#prompt')).to_have_value('')
             a,b=['#'+secrets.token_hex(3).upper() for _ in range(2)]
             send(f'Cambia los colores de la UI a {a} y {b}')
-            page.wait_for_function('([a,b])=>DemPalette.sample().join().toUpperCase()===[a,b].join()',arg=[a,b],timeout=12000)
+            page.wait_for_function('([a,b])=>DemPalette.sample()?.join().toUpperCase()===[a,b].join()',arg=[a,b],timeout=12000)
             assert not calls
             print('OK colores arbitrarios aplicados en pantalla sin modelo',flush=True)
             send(f'¿Podrías hacer un polígono 3D de {sides} lados flotando aquí en el chat en color {color}?')
