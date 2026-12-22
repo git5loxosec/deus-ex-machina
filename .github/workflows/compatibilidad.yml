@@ -4,32 +4,17 @@ on:
     branches: [prueba/arm64-16k-45c53e5]
 permissions:
   contents: read
-  actions: read
 jobs:
-  emulator:
+  interval:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v5
-        with:
-          name: dem-arm64-16k-test
-          path: bin/android-arm64
-          github-token: ${{ github.token }}
-          run-id: 51046819143
-      - name: Reutilizar la compilación verificada
-        run: |
-          sha256sum -c --quiet SHA256SUMS.txt
-          echo '7f7bce5c7c1bf1deb2ae2c630372e1687e9b8044ef553c4560e3437fea01248d  dem' >bin/android-arm64/SHA256SUMS
-          (cd bin/android-arm64 && sha256sum -c SHA256SUMS)
-          sudo apt-get update -qq
-          sudo apt-get install -y qemu-user android-sdk-libsparse-utils
-          python3 scripts/vectores.py bin/android-arm64/dem-idioma.dmv
-          echo "4e7e1b5ce6d9d3cf967f4d36715bba5f826e616b1d5da553a060d4157d8bbb44  bin/android-arm64/dem-idioma.dmv" | sha256sum -c -
-      - run: bash scripts/probar_arm64.sh --build-tree .
-  conversation:
+      - run: cargo build --locked
+      - run: python3 tests/soak_android.py
+  browsers:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -37,6 +22,13 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo build --locked
-      - run: python3 tests/conversation.py --cli
-      - run: python3 tests/cognition.py
+      - run: python3 -m pip install playwright==1.66.1
+      - run: python3 -m playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 4
+      - run: timeout 120 python3 tests/components.py chromium
+      - run: timeout 120 python3 tests/components.py firefox
+        if: always()
+      - run: timeout 120 python3 tests/components.py webkit
+        if: always()
+      - run: timeout 60 python3 tests/latency.py
         if: always()
