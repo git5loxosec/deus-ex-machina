@@ -4,6 +4,7 @@
 .github/ISSUE_TEMPLATE/mejora.yml
 .github/pull_request_template.md
 .github/workflows/ci.yml
+.github/workflows/hce.yml
 .github/workflows/verificar.yml
 .gitignore
 CHANGELOG.md
@@ -24,6 +25,7 @@ docs/ESTUDIO.md
 docs/EVOLUTION.md
 docs/GATEWAY.md
 docs/GUIA.md
+docs/HCE.md
 docs/IDIOMA-LICENSE.txt
 docs/MCP.md
 docs/ORQUESTACION.md
@@ -47,6 +49,7 @@ qa/plantilla.html
 qa/requirements.txt
 qa/visuales.py
 scripts/bench-agenda.py
+scripts/bench-hce.py
 scripts/bench-history.py
 scripts/bench-state.py
 scripts/bench.py
@@ -78,6 +81,7 @@ src/defense.rs
 src/dialogue.rs
 src/dot.sha256
 src/evolution.rs
+src/hce.rs
 src/intent.rs
 src/journal.rs
 src/lab.rs
@@ -178,6 +182,7 @@ tests/frontier.py
 tests/gateway.py
 tests/gateway_agenda.py
 tests/gateway_restart.py
+tests/hce_bench.py
 tests/improve.py
 tests/interpret.py
 tests/interpretacion.py

@@ -1,0 +1,59 @@
+name: DEM · HCE experimental
+on:
+  push:
+    branches: [prueba/hce-experimental]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          cargo test --locked
+          cargo build --locked
+          python3 tests/cognition.py
+          python3 tests/reasoning.py
+          python3 tests/continuity.py
+          python3 tests/contracts.py
+          python3 tests/defense_recovery.py
+          python3 tests/gateway_restart.py
+      - name: MCP filesystem reference server
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/dem-mcp" @modelcontextprotocol/server-filesystem@2.0.1
+          DEM_MCP_NODE="$(command -v node)" DEM_MCP_FILESYSTEM="$RUNNER_TEMP/dem-mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js" python3 tests/mcp_filesystem.py
+      - run: python3 tests/hce_bench.py
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile Android ARM64 16 KiB
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+          fi
+          ANDROID_NDK_HOME="$ndk" bash scripts/build-android.sh
+          readelf -h bin/android-arm64/dem
+          readelf -lW bin/android-arm64/dem | grep '/system/bin/linker64'
+          readelf -lW bin/android-arm64/dem | awk '/^  LOAD/ {if ($NF != "0x4000") bad=1; count++} END {exit bad || !count}'
+      - name: Generate isolated trial ZIP
+        run: |
+          python3 scripts/vectores.py
+          cp bin/dem-idioma.dmv bin/android-arm64/
+          python3 scripts/empaquetar_ensayo.py --revision "$GITHUB_SHA"
+          unzip -t dist/DEM-v2.0.0-Termux-Ensayo-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEM-HCE-Termux-ARM64
+          path: dist/DEM-v2.0.0-Termux-Ensayo-*.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -28,6 +28,7 @@ Revisión: {revision}. No es un APK ni una publicación.
 `bash ensayo.sh --comprobar` comprueba la integridad sin iniciar DEM.
 `bash ensayo.sh --sin-abrir` inicia DEM sin abrir el navegador.
 La copia usa un espacio de ensayo separado y no reemplaza tu DEM instalado.
+Consulta docs/HCE.md para habilitar HCE e inferencia local opcional.
 Las funciones de Android requieren el complemento Termux:API compatible y sus clientes.
 Una prueba del binario en emulación no equivale a probar este ZIP en un teléfono.
 """.encode()

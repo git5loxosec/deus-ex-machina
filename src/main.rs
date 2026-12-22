@@ -14,6 +14,7 @@ mod daemon;
 mod defense;
 mod dialogue;
 mod evolution;
+mod hce;
 mod intent;
 mod journal;
 mod lab;
