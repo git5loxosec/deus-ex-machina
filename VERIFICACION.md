@@ -65,7 +65,19 @@ El binario de Android usa el destino `aarch64-linux-android`, NDK r27c y API 24.
 
 La edición del 13 de diciembre conserva la versión v2.0.0. En Linux, `python3 -B tests/android.py --cli` usa una compilación de depuración, clientes desechables y un proyecto Rust mínimo. Con Playwright, sustituye `--cli` por `chromium firefox webkit` para incluir los recorridos en Studio. No se envían datos a proveedores comerciales. La selección y exportación de archivos utilizan el navegador. La prueba del fondo valida el envío a un cliente simulado.
 
-Para el teléfono, extrae el ZIP de pruebas y abre `ANDROID.html`. Registra la edición de Termux, las autorizaciones, las marcas de tiempo y el consumo. La entrega durante el reposo, el comportamiento del motor de voz y la apariencia final del escritorio requieren una prueba física.
+En el teléfono, abre `qa/ANDROID.html` del repositorio o `ANDROID.html` del cuaderno de pruebas. Anota el commit con el que se compiló el binario. Un resultado sin observación se guarda en el JSON, pero no suma al recuento con evidencia. Registra la edición de Termux, las autorizaciones, las marcas de tiempo y el consumo. La entrega durante el reposo, el comportamiento del motor de voz y la apariencia final del escritorio requieren una prueba física.
+
+## Verificación continua
+
+Cada cambio en `main` y cada propuesta de integración ejecutan las pruebas de distribución, Rust, MCP, cognición, aprendizaje local y aceptación con datos de prueba. El trabajo de MCP instala el servidor Filesystem en una carpeta temporal. Consulta [la configuración](docs/MCP.md) para repetirlo.
+
+Si cambias archivos de la distribución, actualiza `packaging/archivos.txt` cuando corresponda. Desde la raíz del repositorio regenera y verifica las sumas antes de confirmar los cambios.
+
+```bash
+python3 -B scripts/empaquetar.py --sin-android &&
+unzip -p dist/DEM-v2.0.0-GitHub.zip SHA256SUMS.txt > SHA256SUMS.txt &&
+sha256sum -c --quiet SHA256SUMS.txt
+```
 
 ## Repetir en Linux
 
@@ -76,24 +88,23 @@ sha256sum -c --quiet SHA256SUMS.txt
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo build --locked --release
-export DEM_TEST_BIN="$PWD/target/release/deus-ex-machina"
+cargo build --locked
+export DEM_TEST_BIN="$PWD/target/debug/deus-ex-machina"
 python3 -B scripts/probar_paquete.py
 python3 -B scripts/bench-agenda.py "$DEM_TEST_BIN"
 python3 -B scripts/probar_reinicio.py "$DEM_TEST_BIN"
 python3 scripts/bench-state.py "$DEM_TEST_BIN"
 python3 scripts/bench-history.py "$DEM_TEST_BIN"
 python3 tests/aceptacion.py --dem "$DEM_TEST_BIN" --detalle
-python3 tests/defense.py
-python3 tests/commands.py
-python3 tests/workflow.py
-python3 tests/contracts.py
+for prueba in commands contracts workflow defense gateway gateway_restart gateway_agenda orchestration evolution
+do
+    python3 "tests/$prueba.py" || exit 1
+done
+node --test tests/voice.cjs
+python3 qa/__main__.py --dem "$DEM_TEST_BIN" --salida "$(mktemp -d)"
 for motor in chromium firefox webkit
 do
-    for prueba in version study plugins reactions agenda android reasoning portrait checkpoint continuity dialogue visual objective components studio live lab_ui universe missions interpret
-    do
-        python3 "tests/$prueba.py" "$motor" || exit 1
-    done
+    bash scripts/navegadores.sh "$motor" || exit 1
 done
 ```
 

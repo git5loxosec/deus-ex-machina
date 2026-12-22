@@ -9,6 +9,175 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+const DECISION_PREFIXES: &[&str] = &[
+    " recuerda que ",
+    " dem recuerda que ",
+    " no olvides que ",
+    " guarda esta decision ",
+    " para el futuro recuerda que ",
+    " recuerda esto ",
+    " guarda en memoria ",
+    " guarda en tu memoria ",
+    " guarda el dato de que ",
+    " anota que ",
+    " ten presente que ",
+    " decidimos que ",
+    " hemos decidido que ",
+    " acordamos que ",
+    " mi preferencia es ",
+    " para este proyecto recuerda ",
+];
+
+fn marked_statement(text: &str) -> Option<&str> {
+    if text.contains(['?', '¿', '\n', ';', '|', '`']) {
+        return None;
+    }
+    let (lead, body) = text.trim().split_once(" que ")?;
+    let n = normalize(lead);
+    let mut words = n.split_whitespace();
+    if !matches!(words.next()?, "apunta" | "anota" | "guarda" | "recuerda")
+        || !words.all(|word| {
+            matches!(
+                word,
+                "para" | "luego" | "despues" | "futuro" | "en" | "la" | "memoria" | "tu"
+            )
+        })
+    {
+        return None;
+    }
+    let body = body.trim();
+    (!body.is_empty()).then_some(body)
+}
+
+pub(crate) fn decision_body(text: &str) -> String {
+    let n = normalize(text);
+    let mut body = text.trim();
+    if let Some(prefix) = DECISION_PREFIXES
+        .iter()
+        .find(|prefix| n.starts_with(**prefix))
+    {
+        // Keep accents, case and punctuation from the saved message.
+        for _ in prefix.split_whitespace() {
+            let Some((_, tail)) = body.split_once(char::is_whitespace) else {
+                return clean(text);
+            };
+            body = tail.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ','));
+        }
+    } else if let Some(statement) = marked_statement(text) {
+        body = statement;
+    }
+    clean(body)
+}
+
+fn explicit_saved_fact(q: &str, normalized: &str) -> Option<Local> {
+    if q.len() > 320 || q.contains([';', '|', '`', '/', '&', '=']) {
+        return None;
+    }
+    let recall = normalized.trim();
+    let recall = ["oye ", "por favor ", "dime porfa ", "dime ", "puedes "]
+        .into_iter()
+        .find_map(|prefix| recall.strip_prefix(prefix))
+        .unwrap_or(recall);
+    let saved_qualifier = recall
+        .strip_prefix("segun lo que dejamos guardado ")
+        .or_else(|| recall.strip_prefix("segun lo que anotamos "))
+        .or_else(|| recall.strip_prefix("segun lo guardado "))
+        .and_then(|tail| {
+            ["cual es ", "cual era ", "cuanto es ", "donde "]
+                .into_iter()
+                .find_map(|mark| tail.strip_prefix(mark))
+        });
+    let saved_suffix = ["cual es ", "cual era ", "donde esta "]
+        .into_iter()
+        .find_map(|mark| recall.strip_prefix(mark))
+        .and_then(|tail| tail.strip_suffix(" que guardaste"));
+    let saved_reference = {
+        let mut words = recall.split_whitespace();
+        let declared_query = q.contains('?')
+            && matches!(
+                words.next(),
+                Some("cual" | "cuanto" | "donde" | "que" | "en")
+            )
+            || normalize(q).trim().starts_with("dime ");
+        let marker = |w| {
+            matches!(
+                w,
+                "guardaste" | "guardamos" | "anotaste" | "anotamos" | "acordamos" | "quedamos"
+            )
+        };
+        (declared_query
+            && recall.split_whitespace().any(marker)
+            && !crate::intent::has(&normalize(recall), "no|nunca"))
+        .then(|| {
+            recall
+                .split_whitespace()
+                .filter(|word| !marker(word))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
+    let saved_field = recall
+        .strip_prefix("que ")
+        .and_then(|tail| {
+            ["dato ", "cifra ", "numero ", "referencia ", "valor "]
+                .into_iter()
+                .find_map(|kind| tail.strip_prefix(kind))
+        })
+        .and_then(|tail| {
+            [
+                "quedo guardado ",
+                "quedo guardada ",
+                "quedo registrado ",
+                "quedo registrada ",
+            ]
+            .into_iter()
+            .find_map(|mark| tail.strip_prefix(mark))
+        });
+    let frames = [
+        "que quedo registrado en la memoria",
+        "que quedo guardado",
+        "que figura en la memoria",
+        "que dato teniamos anotado",
+        "que teniamos anotado",
+        "que guardamos en memoria",
+        "que habiamos anotado",
+        "cuanto habiamos anotado",
+        "que informacion conservamos",
+        "que es lo que recuerdas",
+        "necesito lo que recuerdas",
+        "recupera la nota",
+        "me recuperas de memoria",
+        "puedes recuperar de memoria",
+        "confirmame el dato que guardaste",
+        "dame el dato guardado",
+        "dame el dato almacenado",
+        "el dato guardado",
+        "segun nuestras notas cual era",
+        "segun mis notas cual era",
+    ];
+    let remainder = saved_qualifier
+        .or(saved_suffix)
+        .or(saved_field)
+        .or_else(|| {
+            frames
+                .into_iter()
+                .find_map(|f| recall.strip_prefix(f).and_then(|v| v.strip_prefix(' ')))
+        })
+        .or(saved_reference.as_deref())?;
+    let term = ["acerca de ", "sobre ", "del ", "de ", "para ", "con "]
+        .into_iter()
+        .find_map(|f| remainder.strip_prefix(f))
+        .unwrap_or(remainder);
+    let n = normalize(term);
+    if term.is_empty()
+        || crate::intent::has(&n,
+            "manana|pasado manana|a las|dentro de|esta noche|esta tarde|minutos|horas|y luego|y despues|ademas|y borra|y cambialo|y cambia|y edita|y elimina|y escribe|y crea|y envia|y comparte")
+    {
+        return None;
+    }
+    Some(Local::Recall(term.to_owned()))
+}
+
 pub fn local(q: &str) -> Option<Local> {
     if q == ":contexto" {
         return Some(Local::Overview);
@@ -43,8 +212,36 @@ pub fn local(q: &str) -> Option<Local> {
     ) {
         return Some(Local::Overview);
     }
+    // Aplicar las contracciones solo a la búsqueda. La nota guardada conserva el original.
+    let mut lead = n.as_str();
+    for filler in [" dem", " por favor", " porfa", " ahora dime", " dime"] {
+        if let Some(tail) = lead.strip_prefix(filler).filter(|s| s.starts_with(' ')) {
+            lead = tail;
+        }
+    }
+    let recall = lead.replace(" del ", " de ");
     for prefix in [
         " que recuerdas sobre ",
+        " que dato guardaste sobre ",
+        " que dato guardaste de ",
+        " que dato anotaste sobre ",
+        " que dato anotaste de ",
+        " que datos guardaste de ",
+        " recuerdame el dato exacto de ",
+        " recuerdame el dato de ",
+        " recuerdame los datos de ",
+        " que te conte sobre ",
+        " que me dijiste de ",
+        " que te habia dicho de ",
+        " que hablamos de ",
+        " que te mencione de ",
+        " que me habias dicho de ",
+        " que quedamos sobre ",
+        " que acordamos de ",
+        " recuerdas lo que te dije de ",
+        " recuerdas lo que te conte de ",
+        " te acuerdas de lo que te dije de ",
+        " te acuerdas de lo que hablamos de ",
         " que te conte de ",
         " que me dijiste sobre ",
         " que habiamos decidido sobre ",
@@ -65,33 +262,25 @@ pub fn local(q: &str) -> Option<Local> {
         " recuerdas lo de ",
         " recuerdas el ",
         " recuerdas la ",
-        " que recuerdas del ",
         " que sabes de lo que hablamos sobre ",
     ] {
-        if let Some(term) = n.strip_prefix(prefix) {
+        if let Some(term) = recall.strip_prefix(prefix) {
+            if prefix.starts_with(" recuerdame ")
+                && crate::intent::has(&normalize(term),"hoy|manana|pasado manana|minutos|horas|semanas|lunes|martes|miercoles|jueves|viernes|sabado|domingo|a las|a la|dentro de|al mediodia|medianoche|esta noche|esta tarde|am|pm")
+            {
+                return None;
+            }
             return Some(Local::Recall(term.trim().to_owned()));
         }
     }
+    if let Some(query) = explicit_saved_fact(q, lead) {
+        return Some(query);
+    }
     if !q.contains('?')
-        && [
-            " recuerda que ",
-            " dem recuerda que ",
-            " no olvides que ",
-            " guarda esta decision ",
-            " para el futuro recuerda que ",
-            " recuerda esto ",
-            " guarda en memoria ",
-            " guarda en tu memoria ",
-            " anota que ",
-            " ten presente que ",
-            " decidimos que ",
-            " hemos decidido que ",
-            " acordamos que ",
-            " mi preferencia es ",
-            " para este proyecto recuerda ",
-        ]
-        .iter()
-        .any(|s| n.starts_with(s))
+        && (DECISION_PREFIXES
+            .iter()
+            .any(|prefix| n.starts_with(*prefix))
+            || marked_statement(q).is_some())
         && !sensitive(q)
     {
         return Some(Local::Decision(q.to_owned()));
@@ -379,4 +568,58 @@ pub fn overview(m: &Memory) -> Result<String> {
         return Ok("Este proyecto todavía no tiene conversaciones ni decisiones guardadas.".into());
     }
     Ok(result.join("\n\n"))
+}
+
+#[cfg(test)]
+mod saved_fact_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_recall_does_not_consume_scheduled_or_compound_requests() {
+        for line in [
+            "¿Qué figura en la memoria sobre el informe de Neblina?",
+            "Dame el dato almacenado del proyecto Isla",
+            "¿Cuál es la capacidad del estuche que guardaste?",
+            "Según lo guardado, ¿dónde está la reserva del taller?",
+        ] {
+            assert!(matches!(local(line), Some(Local::Recall(_))), "{line}");
+        }
+        for line in [
+            "No me digas qué figura en la memoria sobre el informe",
+            "¿Qué quedó registrado en la memoria acerca de Isla y luego borra la nota?",
+            "Dame el dato guardado de Isla mañana a las nueve",
+            "Recupera la nota sobre Isla; cambia el título",
+            "Recuérdame el dato de Isla mañana a las 10:00",
+            "¿Cuál es la capacidad del estuche?",
+            "¿Cuál es la capacidad del estuche que guardaste y luego borra la nota?",
+        ] {
+            assert!(!matches!(local(line), Some(Local::Recall(_))), "{line}");
+        }
+    }
+
+    #[test]
+    fn explicit_save_keeps_fact_text() {
+        let line = "Guarda el dato de que la caja Ícaro está en el nivel tres.";
+        assert!(matches!(local(line), Some(Local::Decision(_))));
+        assert_eq!(decision_body(line), "la caja Ícaro está en el nivel tres.");
+    }
+
+    #[test]
+    fn composed_memory_requests_keep_their_read_and_write_roles() {
+        let line = "Apunta para después que el cuaderno está en el casillero Ámbar.";
+        assert!(matches!(local(line), Some(Local::Decision(_))));
+        assert_eq!(
+            decision_body(line),
+            "el cuaderno está en el casillero Ámbar."
+        );
+        assert!(matches!(
+            local("Dime el casillero del cuaderno que anotaste."),
+            Some(Local::Recall(_))
+        ));
+        assert!(matches!(
+            local("¿En qué casillero acordamos dejar el cuaderno?"),
+            Some(Local::Recall(_))
+        ));
+        assert!(local("No apuntes para después que el cuaderno está en Ámbar.").is_none());
+    }
 }

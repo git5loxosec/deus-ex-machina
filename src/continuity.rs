@@ -20,11 +20,18 @@ pub enum Need {
 #[derive(Debug)]
 pub enum Local {
     Visual(crate::visual::Reply),
+    Guide(crate::conversation::Guide),
     Thanks,
     Status,
+    DiskSpace,
     Files,
     Create(String, String),
     OneColor(bool, String),
+    ReplaceColor {
+        from: String,
+        to: String,
+        keep: Option<String>,
+    },
     Ask(Need),
     Cancel,
     Decision(String),
@@ -32,10 +39,11 @@ pub enum Local {
     Recall(String),
     Swap,
     Portrait(String),
+    Choices(Vec<Run>),
     Clarify,
 }
 
-fn direct_text(q: &str) -> bool {
+pub(crate) fn direct_text(q: &str) -> bool {
     !q.trim().is_empty()
         && q.len() <= 520
         && !q.starts_with(':')
@@ -260,8 +268,56 @@ fn request(id: &str, q: &str) -> Option<(Need, Vec<String>)> {
     if !own&&!has(&n,"paleta|el tema|los colores|colores de dem|tema de dem|colores del chat|colores de interfaz"){return None}
     Some((Need::Palette, values))
 }
+// Parse a change by its role, never by its position in an extracted list.
+fn replace_color(id: &str, q: &str) -> Option<Intent> {
+    if !matches!(id, DEFAULT | STUDIO) || !direct_text(q) || q.contains(['?', '¿']) {
+        return None;
+    }
+    let n = normalize(q);
+    let n = n.trim().strip_prefix("ahora ").unwrap_or(n.trim());
+    let n = n
+        .strip_prefix("cambia ")
+        .or_else(|| n.strip_prefix("reemplaza "))
+        .or_else(|| n.strip_prefix("sustituye "))?;
+    let n = n
+        .strip_prefix("solamente ")
+        .or_else(|| n.strip_prefix("solo "))
+        .unwrap_or(n);
+    let (from, to) = n.split_once(" por ").or_else(|| n.split_once(" a "))?;
+    let (to, keep) = to
+        .split_once(" pero conserva ")
+        .or_else(|| to.split_once(" y conserva "))
+        .or_else(|| to.split_once(" sin cambiar "))
+        .map_or((to, None), |(a, b)| (a, Some(b)));
+    let color = |s: &str| {
+        let s = s
+            .strip_prefix("el ")
+            .or_else(|| s.strip_prefix("la "))
+            .unwrap_or(s);
+        let s = s.strip_prefix("color ").unwrap_or(s);
+        if s.split_whitespace().count() == 1
+            || matches!(s, "azul marino" | "azul cielo" | "verde menta")
+        {
+            shade(s)
+        } else {
+            None
+        }
+    };
+    Some(Intent::Local(Local::ReplaceColor {
+        from: color(from)?,
+        to: color(to)?,
+        keep: match keep {
+            Some(name) => Some(color(name)?),
+            None => None,
+        },
+    }))
+}
+
 pub fn standalone(id: &str, q: &str) -> Option<Intent> {
     let q = q.trim();
+    if let Some(action) = replace_color(id, q) {
+        return Some(action);
+    }
     if let Some((head, reply)) = q.split_once("\nAclaración del usuario · ") {
         if let Some((need, original)) = request(id, head) {
             if original.is_empty() && direct_text(reply) {
@@ -269,6 +325,9 @@ pub fn standalone(id: &str, q: &str) -> Option<Intent> {
             }
         }
         return None;
+    }
+    if let Some(tip) = crate::conversation::guide(id, q) {
+        return Some(Intent::Local(Local::Guide(tip)));
     }
     if let Some(action) = crate::resolution::local(id, q) {
         return Some(action);
@@ -289,6 +348,37 @@ pub(crate) fn paint(id: &str, q: &str) -> Option<Intent> {
     let (need, values) = request(id, q)?;
     if values.is_empty() {
         return Some(Intent::Local(Local::Ask(need)));
+    }
+    if need == Need::Palette && values.len() > 1 {
+        let n = language(q);
+        let atom = |s: &str| {
+            if s.split_whitespace().count() == 1
+                || matches!(s, "azul marino" | "azul cielo" | "verde menta")
+            {
+                shade(s)
+            } else {
+                None
+            }
+        };
+        let mut words = n.split_whitespace();
+        let list = words.find(|word| atom(word).is_some());
+        // Two mentioned colors are not necessarily two assigned colors.
+        // Execute directly only when the rest is one coordinated color list.
+        let explicit = list.is_some_and(|first| {
+            let tail = std::iter::once(first)
+                .chain(words)
+                .collect::<Vec<_>>()
+                .join(" ");
+            [" y ", " e ", " and "]
+                .into_iter()
+                .find_map(|sep| tail.split_once(sep))
+                .is_some_and(|(left, right)| {
+                    atom(left).as_ref() == values.first() && atom(right).as_ref() == values.get(1)
+                })
+        });
+        if !explicit || values.len() != 2 {
+            return Some(Intent::Studio);
+        }
     }
     fill(&need, &values).or(Some(Intent::Studio))
 }
@@ -319,6 +409,11 @@ fn link(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<
     let Some(prior) = previous(mem, before)? else {
         return Ok(None);
     };
+    // A title is resolved exclusively by the agenda. Other turns, including
+    // greetings, must not inherit the previous question as model context.
+    if prior.goal == crate::agenda::TITLE_QUESTION {
+        return Ok(None);
+    }
     let waiting = prior.status == "waiting";
     // Una actualización nunca aplica sola un color del historial. En una versión anterior
     // que perdió la segunda frase, exigir una respuesta nueva del usuario.
@@ -415,7 +510,7 @@ fn link(id: &str, q: &str, mem: &Memory, before: Option<&str>) -> Result<Option<
         }
         return Ok(None);
     }
-    if waiting && need==Some(Need::Details) && !action(&n) && !has(&n,"hola|saludos|ayuda|gracias|adios|dime|busca|analiza|revisa|lee|olvida|resume|muestra|donde|nuevo|otra cosa|cambiando de tema|por cierto|crea|haz|borra|quita|agrega|edita|deshaz|ejecuta|instala|compila|bash|shell|prueba|test|comando|verifica|directorio") && q.split_whitespace().count()<=42 && !n.trim().is_empty(){
+    if waiting && need==Some(Need::Details) && !action(&n) && !has(&n,"hola|saludos|ayuda|gracias|adios|dime|busca|analiza|revisa|lee|olvida|resume|compara|contrasta|localiza|identifica|calcula|clasifica|enumera|redacta|traduce|investiga|examina|retoma|volvamos|retomemos|sigamos con|continua con|sigue con|muestra|donde|nuevo|otra cosa|cambiando de tema|por cierto|crea|haz|borra|quita|agrega|edita|deshaz|ejecuta|instala|compila|bash|shell|prueba|test|comando|verifica|directorio") && q.split_whitespace().count()<=42 && !n.trim().is_empty(){
         return Ok(Some((Intent::Model,prior)))
     }
     Ok(None)
@@ -465,7 +560,28 @@ pub fn resolve(
     before: Option<&str>,
     infer: bool,
 ) -> Result<(Intent, Option<Run>)> {
+    // A structural 3D request cannot be reduced to an immediate style change.
+    if crate::intent::has(
+        &crate::intent::language(q),
+        "3d|2d|tridimensional|webgl|blender|flotando|flotante",
+    ) && matches!(crate::intent::base(id, q), Intent::Studio)
+    {
+        return Ok((Intent::Studio, None));
+    }
     if infer {
+        // Una orden a un control de Studio con restricciones propias no es
+        // una respuesta breve al turno anterior.
+        if crate::visual::scoped_control(id, &language(q)) {
+            if let Some(action) = crate::visual::resolve(id, q, mem, before)? {
+                return Ok((action, None));
+            }
+        }
+        if let Some(next) = crate::conversation::named(q, mem, before)? {
+            return Ok(next);
+        }
+        if let Some((next, prior)) = crate::conversation::follow(id, q, mem, before)? {
+            return Ok((next, Some(prior)));
+        }
         if let Some(next) = crate::portrait::follow(q, mem, before)? {
             return Ok(next);
         }
@@ -524,9 +640,21 @@ pub async fn handle(
     r.goal = "Memoria del proyecto".into();
     match action {
         Local::Visual(action) => crate::visual::respond(action, live, id, r).await?,
+        Local::Guide(tip) => tip.respond(r),
         Local::Thanks => {
             r.goal = "Conversación".into();
             r.reply = "De nada. Aquí sigo.".into();
+        }
+        Local::DiskSpace => {
+            r.goal = "Espacio disponible".into();
+            let bytes = fs2::available_space(&m.dir).map_err(|_| {
+                anyhow::anyhow!("No pude leer el espacio disponible del volumen del proyecto.")
+            })?;
+            r.reply = format!(
+                "Hay {:.2} GB libres ({} bytes) en el volumen donde DEM guarda este proyecto. No es la suma de todos los volúmenes del dispositivo.",
+                bytes as f64 / 1_000_000_000.0,
+                bytes
+            );
         }
         Local::Status | Local::Create(..) => anyhow::bail!("Falta resolver la operación local."),
         Local::Files => {
@@ -544,6 +672,22 @@ pub async fn handle(
             );
         }
         Local::Portrait(tone) => crate::portrait::draw(r, tone),
+        Local::Choices(choices) => {
+            r.evidence = "Opciones".into();
+            r.goal = "Elegir tarea pendiente".into();
+            let mut lines =
+                vec!["Encontré varias tareas. Dime el número para retomar una.".to_string()];
+            for (i, task) in choices.into_iter().enumerate() {
+                let root = task.origin.as_deref().unwrap_or(&task.prompt);
+                lines.push(format!(
+                    "{}. {}",
+                    i + 1,
+                    crate::memory::clip(&crate::memory::clean(root), 140)
+                ));
+                r.choices.push(task.id);
+            }
+            r.reply = lines.join("\n");
+        }
         Local::Clarify => {
             r.evidence = "Falta una respuesta".into();
             r.goal = "Retomar la conversación".into();
@@ -576,30 +720,60 @@ pub async fn handle(
         }
         Local::Overview => r.reply = crate::journal::overview(m)?,
         Local::Recall(query) => {
-            let found = m.search(&query)?;
-            let topic = normalize(&query);
-            let notes = m
-                .pins()?
-                .into_iter()
-                .filter(|pin| {
-                    let text = normalize(&pin.text);
-                    topic
-                        .split_whitespace()
-                        .filter(|v| v.chars().count() >= 3)
-                        .any(|v| text.contains(v))
-                })
-                .map(|p| format!("Nota fijada · {}", p.text));
-            let mut hits: Vec<String> = notes.collect();
-            hits.extend(
-                found
-                    .iter()
-                    .take(4)
-                    .map(|(seq, s)| format!("Turno {seq}\n{}", crate::memory::clip(s, 680))),
-            );
+            use rusqlite::OptionalExtension;
+            let db = m.db()?;
+            let mut hits = Vec::new();
+            for (seq, summary) in m.recall(&query)?.into_iter().take(4) {
+                let hit = if seq < 0 {
+                    format!("Nota fijada · {}", crate::memory::clip(&summary, 680))
+                } else {
+                    let decision: Option<String> = db.query_row(
+                        "SELECT json_extract(data,'$.decision') FROM runs WHERE seq=?1 AND json_extract(data,'$.status')='done'",
+                        [seq],
+                        |row| row.get::<_, Option<String>>(0),
+                    ).optional()?.flatten();
+                    if let Some(decision) = decision {
+                        let body = crate::journal::decision_body(&decision);
+                        if body.is_empty() {
+                            continue;
+                        }
+                        format!(
+                            "Lo que me pediste recordar: {}",
+                            crate::memory::clip(&body, 680)
+                        )
+                    } else {
+                        format!(
+                            "En una conversación anterior (turno {seq}):
+{}",
+                            crate::memory::clip(&summary, 680)
+                        )
+                    }
+                };
+                if !hits.contains(&hit) {
+                    hits.push(hit);
+                }
+            }
             r.reply = if hits.is_empty() {
                 "No encontré esa referencia en las conversaciones de este proyecto.".into()
             } else {
                 hits.join("\n\n")
+            }
+        }
+        Local::ReplaceColor { from, to, keep } => {
+            r.goal = "Sustituir un color de la interfaz".into();
+            r.objective.destination = STUDIO.into();
+            let (revision, look) = live.appearance()?;
+            let desired =
+                crate::live::resolve_palette_replacement(&look, &from, &to, keep.as_deref());
+            if let Ok(op) = desired {
+                let ops = [op];
+                let msg = live.apply(id, &r.client, Some(revision), &ops).await?;
+                crate::mission::record(r, &ops, &msg);
+                r.reply = applied(msg);
+            } else {
+                r.reply = "No coincide un único color de la paleta con lo que pediste cambiar y conservar. No hice cambios; indica el color principal o secundario.".into();
+                let msg = r.reply.clone();
+                crate::mission::record(r, &[], &msg);
             }
         }
         change @ (Local::Swap | Local::OneColor(..)) => {
@@ -624,4 +798,41 @@ pub async fn handle(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod palette_replacement_tests {
+    use super::*;
+
+    #[test]
+    fn mentioned_colors_do_not_become_a_positional_palette() {
+        let relative =
+            "En tu interfaz cambia el acento que ya ves en rojo: déjalo violeta y respeta lo demás.";
+        assert!(matches!(paint(DEFAULT, relative), Some(Intent::Studio)));
+        assert!(matches!(
+            paint(DEFAULT, "Cambia los colores de la interfaz a azul y rojo"),
+            Some(Intent::Direct(_))
+        ));
+    }
+
+    #[test]
+    fn named_replacement_keeps_color_roles_and_scope() {
+        let request = "Ahora cambia solamente el rojo por violeta, pero conserva el azul";
+        let Some(Intent::Local(Local::ReplaceColor { from, to, keep })) =
+            replace_color(DEFAULT, request)
+        else {
+            panic!("La sustitución explícita debe resolverse localmente");
+        };
+        assert_eq!(from, "#F04454");
+        assert_eq!(to, "#8B5CF6");
+        assert_eq!(keep.as_deref(), Some("#438CFF"));
+        assert!(replace_color("otro-proyecto", request).is_none());
+        for non_action in [
+            "No cambies el rojo por violeta",
+            "¿Cambia el rojo por violeta?",
+            "Cambia el rojo por violeta y borra el código",
+        ] {
+            assert!(replace_color(DEFAULT, non_action).is_none(), "{non_action}");
+        }
+    }
 }

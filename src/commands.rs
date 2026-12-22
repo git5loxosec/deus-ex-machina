@@ -97,6 +97,7 @@ pub fn plan(store: &Store, project: &str, text: &str) -> Result<Plan> {
         }
     };
     Ok(Plan {
+        intent: None,
         goal,
         answer,
         actions: vec![action],

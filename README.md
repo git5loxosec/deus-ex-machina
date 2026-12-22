@@ -1,30 +1,18 @@
-# Deus Ex Machina
+# DEM · Deus Ex Machina
 
-**Autonomous Cognitive Presence**
+<p align="center">
+  <img src="docs/media/dem.svg" alt="Deus Ex Machina · Autonomous Cognitive Presence" width="100%">
+  <br>
+  <a href="https://hits.dwyl.com/git5loxosec/deus-ex-machina"><img src="https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg" alt="Visitas al repositorio"></a>
+</p>
 
-![El emblema de DEM Studio rodeado por una órbita cian y violeta](docs/media/dem.svg)
+**Autonomous Cognitive Presence** · Android con Termux y Linux
 
-[![Visitas al repositorio](https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg)](https://hits.dwyl.com/git5loxosec/deus-ex-machina)
+DEM reúne una terminal, un espacio de trabajo y una interfaz web en un núcleo escrito en Rust. Puedes abrir un proyecto desde el teléfono, pedir un cambio en Studio, comprobar el resultado y retomar la tarea en otra sesión. Cada proyecto conserva su historial, sus decisiones y sus pendientes en SQLite.
 
-**[Descargar DEM v2.0.0 para Termux con Termux:API](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Manual](docs/GUIA.md) · [Arquitectura](docs/ARQUITECTURA.md)
+**[Descargar v2.0.0 para Termux ARM64](https://github.com/git5loxosec/deus-ex-machina/releases/download/v2.0.0/DEM-v2.0.0-Termux-Android.zip)** · [Ver publicación](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) · [Instalación](#instalar) · [Manual](docs/GUIA.md) · [Videos](#dem-en-acción)
 
-DEM es un entorno local para trabajar con código y proyectos desde Android con Termux o desde Linux. Un núcleo Rust coordina la terminal, el historial de trabajo y Studio, una interfaz web diseñada primero para pantallas móviles y adaptable a tabletas y escritorio.
-
-El proyecto llama **presencia** a la capacidad de mantener un objetivo entre sesiones: recordar qué tarea quedó pendiente, sobre qué proyecto o interfaz debe actuar y cómo comprobar si el cambio se aplicó. DEM conserva ese estado localmente para que puedas retomar el trabajo al volver a abrirlo.
-
-## DEM en acción
-
-[**▶ Ver la galería de videos**](https://git5loxosec.github.io/es/#videos) · [Anuncio de TV](https://git5loxosec.github.io/es/#tv) · [Anuncio vertical](https://git5loxosec.github.io/es/#vertical)
-
-En los dos anuncios de 30 segundos, Alejandra te muestra cómo crear y probar un botón en Studio. Explora las cinco funciones en estos clips.
-
-| Clip | Qué verás | Duración |
-| --- | --- | --- |
-| [Botón a medida](https://git5loxosec.github.io/es/#boton) | Crea un contador de toques y muévelo junto al logo. | 18 s |
-| [Plugins](https://git5loxosec.github.io/es/#plugins) | Busca un repositorio en GitHub y prepara una ruta de San Juan a Ponce. | 18 s |
-| [Biblioteca](https://git5loxosec.github.io/es/#biblioteca) | Encuentra la hora del rodaje y la página exacta del PDF. | 14 s |
-| [Proyectos](https://git5loxosec.github.io/es/#proyectos) | Revisa el plan y aprueba la creación de `idea.txt`. | 16 s |
-| [Studio](https://git5loxosec.github.io/es/#studio) | Cambia el fondo del chat por un arcoíris con estrellas. | 14 s |
+> El ZIP corresponde a la publicación v2.0.0. Para probar los cambios posteriores, compila las fuentes de `main`. Consulta el [historial](CHANGELOG.md) y las [pruebas](VERIFICACION.md).
 
 ## Qué puedes hacer
 
@@ -38,6 +26,7 @@ En los dos anuncios de 30 segundos, Alejandra te muestra cómo crear y probar un
 | **Memoria local** | Consultar conversaciones, notas, decisiones y tareas pendientes por proyecto. |
 | **Laboratorio** | Probar cambios en copias de trabajo, incluido el núcleo Rust, antes de activar una versión candidata. |
 | **Protección y recuperación** | Interrumpir tareas gestionadas, suspender accesos de Studio y recuperar la interfaz integrada. |
+| **[MCP experimental](docs/MCP.md)** | Leer documentos locales de hasta 16 KiB en `mcp-docs` mediante un servidor Filesystem configurado por el usuario. |
 
 ## Instalar
 
@@ -108,6 +97,20 @@ Instala Git, Rust, Cargo y un compilador de C. En Linux de escritorio, DEM se in
 
 Abre en el mismo equipo el enlace privado de Studio que aparece en la terminal. Si has definido `DEM_BIN_DIR`, usa el ejecutable `dem` de ese directorio en ambas plataformas.
 
+## DEM en acción
+
+[**▶ Ver la galería de videos**](https://git5loxosec.github.io/es/#videos) · [Anuncio de TV](https://git5loxosec.github.io/es/#tv) · [Anuncio vertical](https://git5loxosec.github.io/es/#vertical)
+
+Los dos anuncios de 30 segundos muestran cómo crear y probar un botón en Studio. Explora las cinco funciones en estos clips.
+
+| Clip | Qué verás | Duración |
+| --- | --- | --- |
+| [Botón a medida](https://git5loxosec.github.io/es/#boton) | Crea un contador de toques y muévelo junto al logo. | 18 s |
+| [Plugins](https://git5loxosec.github.io/es/#plugins) | Busca un repositorio en GitHub y prepara una ruta de San Juan a Ponce. | 18 s |
+| [Biblioteca](https://git5loxosec.github.io/es/#biblioteca) | Encuentra la hora del rodaje y la página exacta del PDF. | 14 s |
+| [Proyectos](https://git5loxosec.github.io/es/#proyectos) | Revisa el plan y aprueba la creación de `idea.txt`. | 16 s |
+| [Studio](https://git5loxosec.github.io/es/#studio) | Cambia el fondo del chat por un arcoíris con estrellas. | 14 s |
+
 ## Integración con Android
 
 Esta compilación incorpora Termux:API para consultar batería y carga y, tras activar las opciones del proyecto, enviar avisos o vibración. También puede usar dictado y síntesis de voz con los permisos del dispositivo. Instala el complemento Android compatible con tu instalación de Termux y ejecuta `pkg install termux-api` en Bash. Dentro de DEM, abre `:android` o **Studio → + → Android y archivos** para comprobar qué funciones están disponibles. Los avisos requieren que DEM siga ejecutándose. Android puede suspenderlo en reposo.
@@ -176,9 +179,11 @@ El historial se guarda en SQLite. Las llamadas a un modelo remoto pueden incluir
 
 - [Manual de usuario](docs/GUIA.md): instalación, modelos, Studio y actualización.
 - [Arquitectura](docs/ARQUITECTURA.md): motor de tareas, memoria y ciclo de activación de módulos.
+- [Cliente MCP experimental](docs/MCP.md) · lectura de documentos con un servidor Filesystem local.
+- [Gateway y Daemon (experimental)](docs/GATEWAY.md): API local versionada y ciclo de vida supervisado.
 - [Auditoría funcional](docs/AUDITORIA.md) · correcciones, resultados y pruebas pendientes en Android.
 - [Verificación](VERIFICACION.md) · pruebas reproducibles del núcleo, del navegador y de instalación.
-- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md).
+- [Contribuir](CONTRIBUTING.md) · [Historial de cambios](CHANGELOG.md) · [Licencia PolyForm Noncommercial 1.0.0](LICENSE).
 
 ## Licencia
 

@@ -111,8 +111,26 @@ with tempfile.TemporaryDirectory() as h:
         api('decision',dict(yes=True,ticket=r['ticket']))
         r=latest('done')
         assert r['rounds']==4 and r['version']==2 and r['reply']=='Color verificado.',r
+        print(f"Plan simulado · {r['rounds']} rondas · {r['context_chars']} caracteres de contexto · {r['elapsed_ms']} ms")
         assert api('file?path=index.html')['content']=='<p>turquesa</p>'
         assert api('file?path=index.html&version=1')['content']=='<p>azul</p>'
+        # Compare two actual, verified agent runs, not injected history rows.
+        baseline=json.loads(cli(':evolucion base'))
+        assert baseline['verified']>=1,baseline
+        current=api('file?path=index.html')
+        api('file',{'path':'index.html','revision':current['revision'],'content':'<p>azul</p>'})
+        api('chat',{'query':'Construye la página turquesa'})
+        repeated=latest('pending')
+        assert repeated['id']!=r['id'],repeated
+        api('decision',dict(yes=True,ticket=repeated['ticket']))
+        repeated=latest('done')
+        assert repeated['reply']=='Color verificado.'
+        assert api('file?path=index.html')['content']=='<p>turquesa</p>'
+        comparison=json.loads(cli(':evolucion comparar'))
+        assert comparison['status']=='no_regression_observed',comparison
+        assert (comparison['matched'],comparison['unchanged'],comparison['performance_pairs'])==(1,1,1),comparison
+        assert comparison['rounds']=={'baseline':4,'candidate':4},comparison
+        print('OK · Evolution: dos ejecuciones reales del agente con modelo simulado, comprobación y métricas comparables')
         api('chat',dict(query='Rechazo de prueba'))
         r=latest('pending')
         cli(':reject '+r['ticket'])

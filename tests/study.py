@@ -83,7 +83,8 @@ def suite(engine, pw):
         pdfbook.write_bytes(pdf(["Title and edition", "Borrowing lets the caller read a value."]))
         blank = root / "vacio.pdf"
         blank.write_bytes(pdf([" "]))
-        assert "OCR" in cli(":estudiar " + str(blank), ok=False)
+        diagnostic = cli(":estudiar " + str(blank), ok=False)
+        assert "OCR" in diagnostic, diagnostic
         text = root / "local.md"
         text.write_text("MarcadorXYZ <script>invalido()</script> " + ("datos " * 550000))
         assert not hits
@@ -113,16 +114,48 @@ def suite(engine, pw):
             expect(loc("studyAnswer")).to_contain_text("pág. 2")
             expect(loc("studyAnswer")).to_contain_text("Borrowing")
             assert not hits
+            loc("studyQuery").fill("préstamos en Rust, sin conexión")
+            loc("studyForm").locator("button").tap()
+            expect(loc("studyStatus")).to_contain_text("Sin conexión:")
+            expect(loc("studyAnswer")).to_contain_text("pág. 2")
+            expect(loc("studyAnswer").get_by_role("button", name="Explicar con IA")).to_have_count(0)
+            assert not hits, hits
+            loc("studyQuery").fill("préstamos en Rust")
+            loc("studyForm").locator("button").tap()
+            expect(loc("studyAnswer")).to_contain_text("pág. 2")
+            expect(loc("studyStatus")).not_to_contain_text("Sin conexión:")
             p.get_by_text("Explicar con IA", exact=True).tap()
             p.get_by_text("Enviar pasajes", exact=True).tap()
             expect(loc("studyAnswer")).to_contain_text("Es un préstamo de lectura.")
             assert len(hits)==1 and "Title and edition" not in str(hits) and "MarcadorXYZ" not in str(hits)
+            loc("studyQuery").fill("préstamos en Rust, sin conexión")
+            loc("studyForm").locator("button").tap()
+            expect(loc("studyStatus")).to_contain_text("Sin conexión:")
+            expect(loc("studyAnswer")).to_contain_text("pág. 2")
+            expect(loc("studyAnswer")).not_to_contain_text("Es un préstamo de lectura.")
+            assert len(hits)==1, hits
             p.locator('#nav [data-page="presence"]').tap()
             loc("prompt").fill("¿Qué dice mi PDF sobre préstamos en Rust?")
             loc("send").tap()
             expect(loc("studyAnswer")).to_contain_text("pág. 2")
             expect(loc("studyQuery")).to_have_value("¿Qué dice mi PDF sobre préstamos en Rust?")
             expect(loc("studyForm").locator("button")).to_be_enabled()
+            p.locator('#nav [data-page="presence"]').tap()
+            question = "préstamos en Rust, sin recurrir a internet."
+            loc("prompt").fill("Busca en mis documentos de estudio " + question)
+            with p.expect_response(
+                lambda r: r.url.endswith("/study")
+                and r.request.method == "POST"
+                and (r.request.post_data_json or {}).get("q") == question
+            ) as answer:
+                p.locator('#send[aria-label="Enviar tarea"]:enabled').click()
+            assert answer.value.json()["offline"] is True
+            expect(loc("studyQuery")).to_have_value(question)
+            expect(loc("studyStatus")).to_contain_text("Sin conexión:")
+            expect(loc("studyAnswer")).to_contain_text("pág. 2")
+            expect(loc("studyAnswer")).not_to_contain_text("Es un préstamo de lectura.")
+            expect(loc("studyAnswer").get_by_role("button", name="Explicar con IA")).to_have_count(0)
+            assert len(hits) == 1, hits
             loc("studyQuery").fill("MarcadorXYZ")
             loc("studyForm").locator("button").tap()
             expect(loc("studyAnswer")).to_contain_text("MarcadorXYZ")
@@ -149,6 +182,14 @@ def suite(engine, pw):
             assert "Es un préstamo" in cli(":explicar préstamos en Rust")
             assert "Es un préstamo" in cli(":investigar préstamos en Rust")
             assert len(hits)==2
+            later = cli(":explicar préstamos en Rust sin consultar internet")
+            assert "Sin conexión:" in later and "pág. 2" in later
+            assert "Es un préstamo" not in later, later
+            natural = cli("En mis libros, busca el fragmento sobre préstamos en Rust sin recurrir a internet.")
+            assert "Sin conexión:" in natural and "pág. 2" in natural
+            assert "Es un préstamo" not in natural, natural
+            assert "Es un préstamo" in cli(":investigar préstamos en Rust")
+            assert len(hits)==2, hits
             assert "Las plantas" in cli(":explicar fototropismo en botánica")
             cli("¿Qué es el fototropismo en botánica?")
             assert "lecturas_de_estudio" not in hits[-1]["contexto"]

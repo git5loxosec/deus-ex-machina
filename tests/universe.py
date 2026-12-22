@@ -20,14 +20,29 @@ def run(browser,engine):
         p.on('pageerror',lambda e:errors.append(str(e)))
         capture=lambda name:p.screenshot(path=os.environ['DEM_TEST_SHOTS']+'/'+engine+'-uni-'+name+'.png') if 'DEM_TEST_SHOTS' in os.environ else None
         q=p.locator
-        def task(text):
-            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=12000)
+        last_sent=None
+        last_run=q('.run').last
+        send=q('#send[aria-label="Enviar tarea"]:enabled')
+        def task(text,chat_run=True):
+            nonlocal last_sent
+            # Wait on one live actionable locator. The same button can stop or
+            # review a task; its earlier label alone does not make it a send.
+            before=last_run.get_attribute('data-task') if last_run.count() else None
             q('#prompt').fill(text)
-            q('#send').click()
+            send.click(timeout=12000)
             expect(q('#prompt')).to_have_value('')
+            if chat_run:
+                expect(last_run.locator('.question')).to_have_text(text,timeout=12000)
+                if before:
+                    expect(last_run).not_to_have_attribute('data-task',before,timeout=12000)
+                last_sent=last_run.get_attribute('data-task')
+            else:
+                last_sent=None
         def done():
-            expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=16000)
-            expect(q('.run').last.locator('.answer.done')).to_be_visible()
+            if last_sent:
+                expect(last_run).to_have_attribute('data-task',last_sent)
+            expect(last_run.locator('.answer.done')).to_be_visible(timeout=16000)
+            expect(send).to_be_visible(timeout=16000)
         def activate():
             expect(q('#labActivate')).to_be_visible()
             q('#labActivate').click()
@@ -78,7 +93,7 @@ def run(browser,engine):
             q('#brand').click()
             expect(q('#welcome h1')).to_have_text('Universo de pruebas')
             print('OK',engine,'fondo, movimiento, instrucciones, estilos, deshacer, título y seis tamaños',flush=True)
-            task('Usa una foto de mi galería como fondo de pantalla')
+            task('Usa una foto de mi galería como fondo de pantalla',chat_run=False)
             expect(q('#photoFile')).to_be_visible()
             data=p.evaluate("""()=>{const c=document.createElement('canvas');c.width=260;c.height=380;const g=c.getContext('2d');g.fillStyle='#248561';g.fillRect(0,0,260,380);return c.toDataURL().split(',')[1]}""")
             q('#photoFile').set_input_files({'name':'foto.png','mimeType':'image/png','buffer':base64.b64decode(data)})
@@ -104,7 +119,7 @@ def run(browser,engine):
             task('Pon un fondo de aurora con partículas')
             done()
             task('Añade un reloj digital a tu interfaz')
-            expect(q('#projectName')).to_have_text('DEM Studio')
+            expect(q('#projectName')).to_have_text('Principal')
             expect(q('#toast')).to_be_hidden(timeout=6000)
             capture('aprobar')
             await_file=Path(h+'/work/projects/dem-studio/extension.js')
@@ -167,10 +182,41 @@ def run(browser,engine):
             app.terminate()
             app.wait(timeout=5)
 
+def workspace_creation(browser, engine):
+    """An explicit page from Studio must use the local project without a model."""
+    import sqlite3
+    with tempfile.TemporaryDirectory() as h:
+        env={k:os.environ[k] for k in ('PATH','LANG','LD_LIBRARY_PATH') if k in os.environ}
+        env.update(HOME=h,XDG_CONFIG_HOME=h+'/cfg',DEM_WORKSPACE=h+'/work')
+        app=subprocess.Popen([BIN,'--serve','-w','0'],env=env,stdout=subprocess.PIPE,text=True)
+        p=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
+        try:
+            for _ in range(3):
+                link=app.stdout.readline().strip()
+            p.goto(link)
+            q=p.locator
+            expect(q('#modelStatus')).to_contain_text('Modo local')
+            prompt='Crea una página con el título «Cuaderno del faro» y el contenido «¿Dónde están las notas? arena148; en el proyecto Faro.»'
+            q('#prompt').fill(prompt)
+            q('#send[aria-label="Enviar tarea"]:enabled').click()
+            expect(q('.run').last.locator('.question')).to_have_text(prompt)
+            expect(q('.run').last.locator('.answer.done')).to_contain_text('guardada y comprobada')
+            expect(q('#prompt')).to_have_value('')
+            path=Path(h)/'work/projects/principal/.presence/memory.db'
+            with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
+                assert db.execute('SELECT title,body,revision FROM workspace_pages').fetchall()==[('Cuaderno del faro','¿Dónde están las notas? arena148; en el proyecto Faro.',1)]
+            print('OK',engine,'creación explícita local desde el chat, sin proveedor',flush=True)
+        finally:
+            p.close()
+            app.terminate()
+            app.wait(timeout=6)
+
+
 if __name__=='__main__':
     with sync_playwright() as driver:
         for name in sys.argv[1:] or ['chromium','firefox','webkit']:
             opts={'executable_path':os.environ['DEM_CHROMIUM']} if name=='chromium' and os.getenv('DEM_CHROMIUM') else {}
             browser=getattr(driver,name).launch(**opts)
+            workspace_creation(browser,name)
             run(browser,name)
             browser.close()

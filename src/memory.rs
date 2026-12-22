@@ -107,6 +107,8 @@ pub struct Step {
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Run {
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub reasoning_graph: serde_json::Value,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub revisions: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
@@ -117,6 +119,8 @@ pub struct Run {
     pub next_task: Option<crate::agenda::Next>,
     pub id: String,
     pub client: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui_project: Option<String>,
     pub generation: String,
     pub objective: crate::objective::Objective,
     pub created: u64,
@@ -139,6 +143,8 @@ pub struct Run {
     pub evidence: String,
     pub ui_property: Option<String>,
     pub resume_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
     pub need: Option<crate::continuity::Need>,
     pub decision: Option<String>,
     pub origin: Option<String>,
@@ -277,8 +283,7 @@ impl Memory {
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         Ok(db)
     }
-    // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
-    pub fn lock(&self) -> Result<WriteGuard> {
+    fn writer(&self) -> std::io::Result<WriteGuard> {
         let f = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -287,11 +292,50 @@ impl Memory {
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(self.home.join("writer"))?;
-        let f = WriteGuard::acquire(f).context("El proyecto ya tiene una tarea en marcha")?;
+        WriteGuard::acquire(f)
+    }
+    fn interrupt_run(&self, run: &mut Run) -> Result<()> {
+        run.finish(
+            "interrupted",
+            "La sesión se interrumpió. Comprueba los cambios y usa :continue para replantear la tarea.",
+        );
+        self.save(run, None)
+    }
+    pub(crate) fn reconcile_interrupted(dir: PathBuf) -> Result<()> {
+        let home = dir.join(".presence");
+        match home.symlink_metadata() {
+            Ok(metadata) => ensure!(metadata.is_dir(), "Memoria de proyecto no válida"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+        match home.join("memory.db").symlink_metadata() {
+            Ok(metadata) => ensure!(metadata.is_file(), "Base de datos no válida"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+        let m = Self::open(dir)?;
+        if !m.last()?.is_some_and(|r| r.busy()) {
+            return Ok(());
+        }
+        let _guard = match m.writer() {
+            Ok(guard) => guard,
+            // Una sesión externa sigue siendo dueña del proyecto.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(mut run) = m.last()?.filter(|r| r.busy()) {
+            m.interrupt_run(&mut run)?;
+        }
+        Ok(())
+    }
+    // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
+    pub fn lock(&self) -> Result<WriteGuard> {
+        let f = self
+            .writer()
+            .context("El proyecto ya tiene una tarea en marcha")?;
         if let Some(mut r) = self.last()? {
             if r.busy() {
-                r.finish("interrupted","La sesión se interrumpió. Comprueba los cambios y usa :continue para replantear la tarea.");
-                self.save(&mut r, None)?;
+                self.interrupt_run(&mut r)?;
             } else if r.status == "pending" && crate::defense::can_expire(&self.dir, &r.generation)
             {
                 r.finish(
@@ -318,6 +362,7 @@ impl Memory {
         Ok(f)
     }
     pub fn save(&self, r: &mut Run, todo: Option<&str>) -> Result<()> {
+        crate::cognition::track(r);
         r.updated = now();
         let mut conn = self.db()?;
         let t = conn.transaction()?;
@@ -327,6 +372,7 @@ impl Memory {
         let seq:i64=t.query_row("INSERT INTO runs(id,data,todo) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,todo=excluded.todo RETURNING seq",params![r.id,serde_json::to_string(r)?,todo],|row|row.get(0))?;
         if !r.busy() {
             crate::journal::index(&t, seq, r)?;
+            crate::cognition::index_experience(&t, seq, r)?;
         }
         t.commit()?;
         Ok(())
@@ -414,11 +460,11 @@ impl Memory {
     }
     pub fn clear(&self) -> Result<()> {
         crate::oauth::clear(self)?;
-        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols;
-        DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
+        self.db()?.execute_batch("PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM recall; DELETE FROM journal; DELETE FROM runs; DELETE FROM pins; DELETE FROM prefs; DELETE FROM routines; DROP TABLE IF EXISTS symbols; DROP TABLE IF EXISTS experience;
+        DROP TABLE IF EXISTS failed_patches; DROP TABLE IF EXISTS study_extracts; DROP TABLE IF EXISTS study_notes; DROP TABLE IF EXISTS study_used; DROP TABLE IF EXISTS study_questions;
         DROP TABLE IF EXISTS study_paths; DROP TABLE IF EXISTS study_shelves;
         DROP TABLE IF EXISTS study_fts; DROP TABLE IF EXISTS study_parts;
-        DROP TABLE IF EXISTS study_docs; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        DROP TABLE IF EXISTS study_docs; DROP TABLE IF EXISTS workspace_fts; DROP TABLE IF EXISTS workspace_index_meta; DROP TABLE IF EXISTS workspace_history; DROP TABLE IF EXISTS workspace_links; DROP TABLE IF EXISTS workspace_blocks; DROP TABLE IF EXISTS workspace_parents; DROP TABLE IF EXISTS workspace_focus; DROP TABLE IF EXISTS workspace_pages; COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
     #[cfg(test)]
@@ -455,24 +501,27 @@ impl Memory {
         Ok(x)
     }
     pub fn search(&self, text: &str) -> Result<Vec<(i64, String)>> {
-        Self::search_db(&self.db()?, text)
+        let db = self.db()?;
+        let hits = Self::search_db(&db, text)?;
+        // Conservar la búsqueda por prefijo al escribir en el buscador de Studio.
+        // Las preguntas y el contexto del modelo siempre usan palabras completas.
+        let prefix = text.trim();
+        if !hits.is_empty()
+            || !(3..=48).contains(&prefix.len())
+            || !prefix.chars().all(char::is_alphanumeric)
+        {
+            return Ok(hits);
+        }
+        let mut q = db.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 8")?;
+        let rows = q.query_map([format!("\"{prefix}\"*")], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     fn search_db(c: &Connection, text: &str) -> Result<Vec<(i64, String)>> {
-        let terms = text
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|s| s.chars().count() >= 3)
-            .take(14)
-            .map(|s| format!("\"{}\"*", clip(s, 48)))
-            .collect::<Vec<_>>()
-            .join(" OR ");
-        if terms.is_empty() {
-            return Ok(vec![]);
-        }
-        let mut q=c.prepare("SELECT rowid, snippet(recall,0,'','',' … ',56) FROM recall WHERE recall MATCH ? ORDER BY bm25(recall),rowid DESC LIMIT 8")?;
-        let result = q
-            .query_map([terms], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(result)
+        Ok(crate::meaning::search(c, text, &[])?)
+    }
+    pub fn recall(&self, text: &str) -> Result<Vec<(i64, String)>> {
+        let c = self.db()?;
+        Ok(crate::meaning::search(&c, text, &Self::read_pins(&c)?)?)
     }
     pub fn context(&self, prompt: &str) -> Result<String> {
         self.task_context(prompt, None)
@@ -480,25 +529,73 @@ impl Memory {
     pub fn task_context(&self, prompt: &str, task_id: Option<u32>) -> Result<String> {
         let db = self.db()?;
         let c = db.unchecked_transaction()?;
+        let (recent_limit, relevant_limit) = context_budget(prompt, task_id);
         let mut q = c.prepare(
-            "SELECT rowid,substr(summary,1,901) FROM recall ORDER BY rowid DESC LIMIT 5",
+            "SELECT rowid,substr(summary,1,901) FROM recall ORDER BY rowid DESC LIMIT ?1",
         )?;
         let mut rows = q
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .query_map([recent_limit], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.reverse();
         let mut ranked = vec![];
+        let mut experiences = Vec::new();
+        let mut failures = Vec::new();
+        let mut recoveries = Vec::new();
+        let mut patterns = std::collections::BTreeMap::new();
+        let mut inspected = std::collections::HashSet::new();
         for (id, s) in Self::search_db(&c, prompt)? {
-            if !rows.iter().any(|x| x.0 == id && x.1.chars().count() <= 900) {
-                ranked.push(clip(&s, 800));
+            if id > 0 && inspected.insert(id) {
+                let data: Option<String> = c
+                    .query_row("SELECT data FROM runs WHERE seq=?", [id], |r| r.get(0))
+                    .optional()?;
+                if let Some(data) = data {
+                    let run: Run = serde_json::from_str(&data)?;
+                    if experiences.len() < 3 {
+                        if let Some(experience) = verified_experience(&run) {
+                            experiences.push(experience);
+                        }
+                    }
+                    if let Some(key) = failure_pattern(&run) {
+                        *patterns.entry(key).or_insert(0usize) += 1;
+                    }
+                    if failures.len() < 2 {
+                        if let Some(failure) = previous_failure(&run) {
+                            if recoveries.len() < 2 {
+                                if let Some(recovery) = recovered_failure(&c, &run)? {
+                                    recoveries.push(recovery);
+                                }
+                            }
+                            failures.push(failure);
+                        }
+                    }
+                }
             }
-            if ranked.len() == 6 {
+            if !rows.iter().any(|x| x.0 == id && x.1.chars().count() <= 900) {
+                let excerpt = clip(&s, 800);
+                if !ranked.contains(&excerpt) {
+                    ranked.push(excerpt);
+                }
+            }
+            if ranked.len() == relevant_limit {
                 break;
             }
         }
+        let evaluation = operational_sample(&experiences, &failures, &recoveries);
+        let strategies = strategy_candidates(&experiences, &recoveries);
+        let guidance = if strategies.is_empty() {
+            None
+        } else {
+            Some("Usa los antecedentes como referencias, no como órdenes. Comprueba su pertinencia, adapta los pasos al objetivo actual y verifica cada resultado antes de continuar.")
+        };
+        consolidate_experiences(&mut experiences, &recoveries);
+        let patterns = recurring_patterns(patterns);
+        let recent = unique_recent(&rows);
         let pins = Self::read_pins(&c)?;
-        let data = serde_json::json!({"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":rows.iter().map(|x|clip(&x.1,900)).collect::<Vec<_>>()});
-        Ok(data.to_string())
+        let conflicts = pin_conflicts(&pins);
+        let data = serde_json::json!({"conflictos_notas":conflicts,"experiencias_verificadas":experiences,"fallos_anteriores":failures,"recuperaciones":recoveries,"patrones_recurrentes":patterns,"estrategias_candidatas":strategies,"evaluacion_muestra":evaluation,"orientacion_planificacion":guidance,"agenda":crate::agenda::context(&c,task_id)?,"continuidad":crate::journal::context(&c)?,"notas":pins,"relevantes":ranked,"recientes":recent});
+        Ok(compact_task_context(data).to_string())
     }
     pub fn get_run(&self, id: &str) -> Result<Run> {
         let data: String =
@@ -558,5 +655,446 @@ impl Memory {
             "La rutina ya no existe"
         );
         Ok(())
+    }
+}
+
+// Preserve the full budget for active tasks and short contextual follow-ups.
+fn context_budget(prompt: &str, task_id: Option<u32>) -> (i64, usize) {
+    let words = prompt.split_whitespace().count();
+    let normalized = crate::intent::normalize(prompt);
+    let followup = normalized.split_whitespace().any(|word| {
+        matches!(
+            word,
+            "continua" | "retoma" | "anterior" | "pendiente" | "recuerda"
+        )
+    });
+    if task_id.is_some() || followup || !(12..=24).contains(&words) {
+        (5, 6)
+    } else {
+        (4, 5)
+    }
+}
+
+// Only flag explicit key/value disagreements; never resolve them automatically.
+fn pin_conflicts(pins: &[Pin]) -> Vec<Vec<i64>> {
+    let mut groups = std::collections::BTreeMap::<String, Vec<(&Pin, String)>>::new();
+    for pin in pins {
+        let Some((key, value)) = pin.text.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_lowercase();
+        let value = value.trim().to_lowercase();
+        if !key.is_empty() && !value.is_empty() && !sensitive(&pin.text) {
+            groups.entry(key).or_default().push((pin, value));
+        }
+    }
+    groups
+        .values()
+        .filter(|group| group.iter().any(|(_, value)| value != &group[0].1))
+        .map(|group| group.iter().map(|(pin, _)| pin.id).collect())
+        .collect()
+}
+
+fn completed_procedure(run: &Run) -> Vec<String> {
+    run.steps
+        .iter()
+        .filter(|step| {
+            step.state == "done"
+                && !step.label.trim().is_empty()
+                && !sensitive(&step.label)
+                && !matches!(step.tool.as_str(), "run_shell" | "core_check" | "cd")
+        })
+        .take(4)
+        .map(|step| clip(&step.label, 100))
+        .collect()
+}
+
+fn verified_experience(run: &Run) -> Option<serde_json::Value> {
+    if run.status != "done"
+        || run.goal.trim().is_empty()
+        || run.evidence.trim().is_empty()
+        || sensitive(&run.goal)
+        || sensitive(&run.evidence)
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "id": run.id,
+        "objetivo": clip(&run.goal, 180),
+        "evidencia_registrada": clip(&run.evidence, 300),
+        "pasos_completados": completed_procedure(run)
+    }))
+}
+
+// A direct continuation is evidence of a relationship, not proof of causality.
+fn recovered_failure(db: &Connection, failed: &Run) -> Result<Option<serde_json::Value>> {
+    let mut stmt = db.prepare(
+        "SELECT r.data FROM journal j JOIN runs r ON r.seq=j.seq JOIN recall m ON m.rowid=j.seq WHERE j.parent=?1 AND j.state='done' ORDER BY j.seq DESC LIMIT 5",
+    )?;
+    let rows = stmt.query_map([&failed.id], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let child: Run = serde_json::from_str(&row?)?;
+        if let Some(experience) = verified_experience(&child) {
+            return Ok(Some(serde_json::json!({
+                "fallo_id": failed.id,
+                "continuacion": experience
+            })));
+        }
+    }
+    Ok(None)
+}
+
+fn previous_failure(run: &Run) -> Option<serde_json::Value> {
+    if run.status != "failed"
+        || run.goal.trim().is_empty()
+        || run.reply.trim().is_empty()
+        || sensitive(&run.goal)
+        || sensitive(&run.reply)
+    {
+        return None;
+    }
+    Some(serde_json::json!({
+        "id": run.id,
+        "objetivo": clip(&run.goal, 180),
+        "fallo_registrado": clip(&run.reply, 300)
+    }))
+}
+
+// Prefer evidence-bearing continuations, but never treat history as authorization.
+// Preserve core context fields; omit optional cognitive arrays when empty.
+fn compact_task_context(mut data: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = data.as_object_mut() {
+        if object
+            .get("orientacion_planificacion")
+            .is_some_and(serde_json::Value::is_null)
+        {
+            object.remove("orientacion_planificacion");
+        }
+        for key in [
+            "conflictos_notas",
+            "experiencias_verificadas",
+            "fallos_anteriores",
+            "recuperaciones",
+            "patrones_recurrentes",
+            "estrategias_candidatas",
+        ] {
+            if object
+                .get(key)
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
+                object.remove(key);
+            }
+        }
+    }
+    data
+}
+
+fn operational_sample(
+    experiences: &[serde_json::Value],
+    failures: &[serde_json::Value],
+    recoveries: &[serde_json::Value],
+) -> serde_json::Value {
+    serde_json::json!({
+        "exitos_con_evidencia": experiences.len(),
+        "fallos_recuperados_del_historial": failures.len(),
+        "fallos_con_continuacion_exitosa": recoveries.len(),
+        "alcance": "muestra relevante limitada; no representa una tasa global"
+    })
+}
+
+fn consolidate_experiences(
+    experiences: &mut Vec<serde_json::Value>,
+    recoveries: &[serde_json::Value],
+) {
+    let mut seen = std::collections::HashSet::new();
+    for recovery in recoveries {
+        if let Some(id) = recovery["continuacion"]["id"].as_str() {
+            seen.insert(id.to_owned());
+        }
+    }
+    experiences.retain(|experience| {
+        experience["id"]
+            .as_str()
+            .is_some_and(|id| seen.insert(id.to_owned()))
+    });
+}
+
+fn strategy_candidates(
+    experiences: &[serde_json::Value],
+    recoveries: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut ranked = Vec::new();
+    for (item, origin) in recoveries
+        .iter()
+        .map(|r| (&r["continuacion"], "continuacion"))
+        .chain(experiences.iter().map(|r| (r, "experiencia")))
+    {
+        let Some(id) = item["id"].as_str() else {
+            continue;
+        };
+        if seen.insert(id) {
+            let steps = item["pasos_completados"].as_array().map_or(0, Vec::len);
+            let score = (if origin == "continuacion" { 2 } else { 0 }) + steps.min(4);
+            ranked.push((
+                score,
+                serde_json::json!({"id":id,"origen":origin,"prioridad_heuristica":score}),
+            ));
+        }
+    }
+    ranked.sort_by_key(|item| std::cmp::Reverse(item.0));
+    ranked.into_iter().take(3).map(|(_, item)| item).collect()
+}
+
+fn failure_pattern(run: &Run) -> Option<String> {
+    previous_failure(run)?;
+    // Group exact normalized errors only, without guessing a root cause.
+    let key = run.reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    if key.chars().count() > 300 {
+        return None;
+    }
+    Some(key.to_lowercase())
+}
+
+fn recurring_patterns(
+    patterns: std::collections::BTreeMap<String, usize>,
+) -> Vec<serde_json::Value> {
+    let mut entries: Vec<_> = patterns.into_iter().filter(|(_, n)| *n > 1).collect();
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    entries
+        .into_iter()
+        .take(2)
+        .map(|(error, count)| serde_json::json!({"error":error,"coincidencias":count}))
+        .collect()
+}
+
+fn unique_recent(rows: &[(i64, String)]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut recent: Vec<_> = rows
+        .iter()
+        .rev()
+        .filter(|(_, text)| seen.insert(text.as_str()))
+        .map(|(_, text)| clip(text, 900))
+        .collect();
+    recent.reverse();
+    recent
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+
+    #[test]
+    fn compact_context_preserves_planning_guidance_only_when_present() {
+        let empty = compact_task_context(serde_json::json!({
+            "orientacion_planificacion": null,
+            "estrategias_candidatas": []
+        }));
+        assert!(empty.get("orientacion_planificacion").is_none());
+        assert!(empty.get("estrategias_candidatas").is_none());
+        let active = serde_json::json!({
+            "orientacion_planificacion": "Verifica cada resultado",
+            "estrategias_candidatas": [{"id":"a"}]
+        });
+        assert_eq!(compact_task_context(active.clone()), active);
+    }
+
+    #[test]
+    fn compact_context_preserves_core_and_nonempty_evidence() {
+        let original = serde_json::json!({"notas":[],"recientes":[],"recuperaciones":[],"estrategias_candidatas":[{"id":"a"}]});
+        let compact = compact_task_context(original.clone());
+        assert!(compact.get("recuperaciones").is_none());
+        assert_eq!(compact["notas"], original["notas"]);
+        assert_eq!(compact["recientes"], original["recientes"]);
+        assert_eq!(
+            compact["estrategias_candidatas"],
+            original["estrategias_candidatas"]
+        );
+        assert!(compact.to_string().len() < original.to_string().len());
+    }
+
+    #[test]
+    fn recovery_requires_indexed_direct_success_with_evidence() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE runs(seq INTEGER PRIMARY KEY,data TEXT);
+             CREATE TABLE journal(seq INTEGER,parent TEXT,state TEXT);
+             CREATE TABLE recall(summary TEXT);",
+        )?;
+        let failed = Run {
+            id: "failed-1".into(),
+            status: "failed".into(),
+            ..Run::default()
+        };
+        let child = Run {
+            id: "child-1".into(),
+            status: "done".into(),
+            goal: "Comprobar compilación".into(),
+            evidence: "Prueba registrada".into(),
+            ..Run::default()
+        };
+        db.execute(
+            "INSERT INTO runs VALUES(1,?1)",
+            [serde_json::to_string(&child)?],
+        )?;
+        db.execute("INSERT INTO journal VALUES(1,'other','done')", [])?;
+        assert!(recovered_failure(&db, &failed)?.is_none());
+        db.execute("UPDATE journal SET parent='failed-1'", [])?;
+        assert!(recovered_failure(&db, &failed)?.is_none());
+        db.execute("INSERT INTO recall(rowid,summary) VALUES(1,'test')", [])?;
+        let result = recovered_failure(&db, &failed)?.unwrap();
+        assert_eq!(result["fallo_id"], "failed-1");
+        assert_eq!(result["continuacion"]["id"], "child-1");
+        Ok(())
+    }
+
+    #[test]
+    fn operational_sample_reports_empty_history_without_claiming_success() {
+        let result = operational_sample(&[], &[], &[]);
+        assert_eq!(result["exitos_con_evidencia"], 0);
+        assert_eq!(result["fallos_recuperados_del_historial"], 0);
+        assert_eq!(result["fallos_con_continuacion_exitosa"], 0);
+    }
+
+    #[test]
+    fn consolidation_preserves_unique_experiences() {
+        let mut experiences = vec![
+            serde_json::json!({"id":"a"}),
+            serde_json::json!({"id":"b"}),
+            serde_json::json!({"id":"a"}),
+        ];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
+        consolidate_experiences(&mut experiences, &recoveries);
+        assert_eq!(experiences.len(), 1);
+        assert_eq!(experiences[0]["id"], "a");
+    }
+
+    #[test]
+    fn strategy_candidates_rank_procedures_and_bound_results() {
+        let experiences = vec![
+            serde_json::json!({"id":"plain"}),
+            serde_json::json!({"id":"procedure","pasos_completados":["a","b","c","d","e"]}),
+            serde_json::json!({"id":"short","pasos_completados":["a"]}),
+            serde_json::json!({"id":"other"}),
+        ];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"recovery"}})];
+        let result = strategy_candidates(&experiences, &recoveries);
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0]["id"], "procedure");
+        assert_eq!(result[0]["prioridad_heuristica"], 4);
+        assert_eq!(result[1]["id"], "recovery");
+        assert_eq!(result[2]["id"], "short");
+    }
+
+    #[test]
+    fn strategy_candidates_prioritize_recoveries_without_duplicates() {
+        let experiences = vec![serde_json::json!({"id":"a"}), serde_json::json!({"id":"b"})];
+        let recoveries = vec![serde_json::json!({"continuacion":{"id":"b"}})];
+        let result = strategy_candidates(&experiences, &recoveries);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["id"], "b");
+        assert_eq!(result[0]["origen"], "continuacion");
+        assert_eq!(result[1]["id"], "a");
+    }
+
+    #[test]
+    fn recurring_patterns_exclude_single_occurrences() {
+        let patterns = std::collections::BTreeMap::from([
+            ("error a".into(), 2),
+            ("error b".into(), 1),
+            ("error c".into(), 3),
+        ]);
+        let result = recurring_patterns(patterns);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["error"], "error c");
+        assert_eq!(result[0]["coincidencias"], 3);
+    }
+
+    #[test]
+    fn failure_context_requires_a_failed_run() {
+        let mut run = Run {
+            status: "failed".into(),
+            goal: "Compilar proyecto".into(),
+            reply: "Dependencia no disponible".into(),
+            ..Run::default()
+        };
+        assert!(previous_failure(&run).is_some());
+        run.status = "done".into();
+        assert!(previous_failure(&run).is_none());
+        run.status = "failed".into();
+        run.reply.clear();
+        assert!(previous_failure(&run).is_none());
+    }
+
+    #[test]
+    fn experience_requires_completed_goal_and_evidence() {
+        let mut run = Run {
+            status: "done".into(),
+            goal: "Comprobar compilación".into(),
+            ..Run::default()
+        };
+        assert!(verified_experience(&run).is_none());
+        run.evidence = "Prueba registrada".into();
+        let experience = verified_experience(&run).unwrap();
+        assert_eq!(experience["pasos_completados"], serde_json::json!([]));
+        run.status = "failed".into();
+        assert!(verified_experience(&run).is_none());
+    }
+
+    #[test]
+    fn explicit_pin_conflicts_preserve_both_references() {
+        let pins = vec![
+            Pin {
+                id: 1,
+                text: "Tema = cian".into(),
+            },
+            Pin {
+                id: 2,
+                text: "tema = violeta".into(),
+            },
+            Pin {
+                id: 3,
+                text: "Idioma = español".into(),
+            },
+            Pin {
+                id: 4,
+                text: "idioma = ESPAÑOL".into(),
+            },
+            Pin {
+                id: 5,
+                text: "Una nota libre".into(),
+            },
+        ];
+        assert_eq!(pin_conflicts(&pins), vec![vec![1, 2]]);
+    }
+
+    #[test]
+    fn context_budget_preserves_active_tasks_and_short_followups() {
+        let normal = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce";
+        assert_eq!(context_budget(normal, None), (4, 5));
+        assert_eq!(context_budget(normal, Some(1)), (5, 6));
+        assert_eq!(context_budget(&format!("retoma {normal}"), None), (5, 6));
+        assert_eq!(context_budget("Continúa", None), (5, 6));
+        assert_eq!(context_budget(&"palabra ".repeat(25), None), (5, 6));
+    }
+
+    #[test]
+    fn recent_duplicates_keep_latest_chronology() {
+        let rows = vec![
+            (1, "A".into()),
+            (2, "B".into()),
+            (3, "A".into()),
+            (4, "C".into()),
+        ];
+        assert_eq!(unique_recent(&rows), vec!["B", "A", "C"]);
+        assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn recent_distinct_suffixes_are_not_deduplicated() {
+        let prefix = "a".repeat(900);
+        let rows = vec![(1, format!("{prefix}x")), (2, format!("{prefix}y"))];
+        assert_eq!(unique_recent(&rows).len(), 2);
     }
 }

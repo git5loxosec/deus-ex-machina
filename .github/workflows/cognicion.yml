@@ -1,0 +1,106 @@
+name: DEM · cognición y ARM64
+on:
+  push:
+    branches: [prueba/cognicion-nueve-ce5494d]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Instalar servidor MCP de referencia
+        run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/dem-mcp" @modelcontextprotocol/server-filesystem@2.0.1
+      - run: |
+          cargo fmt --all --check
+          cargo test --locked
+          cargo build --locked
+          DEM_MCP_NODE="$(command -v node)" DEM_MCP_FILESYSTEM="$RUNNER_TEMP/dem-mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js" python3 tests/mcp_filesystem.py
+          python3 tests/cognition.py
+          python3 tests/frontier.py
+          python3 tests/lab_core.py
+          python3 tests/learning.py
+          if ! command -v pdftotext; then
+            sudo apt-get update -qq
+            sudo apt-get install -y poppler-utils
+          fi
+          python3 tests/lecturas.py --dem target/debug/deus-ex-machina
+          python3 tests/contracts.py
+          python3 tests/evolution.py
+          python3 tests/gateway_restart.py
+          python3 tests/gateway_agenda.py
+          python3 tests/defense_recovery.py
+          python3 tests/android.py --cli
+          DEM_SOAK_SHORT=1 python3 tests/soak_android.py
+          python3 tests/aceptacion.py --dem target/debug/deus-ex-machina
+          python3 scripts/probar_paquete.py
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium firefox webkit
+          python3 tests/latency.py
+          python3 tests/reasoning.py
+          mkdir -p /tmp/previous-studio
+          for asset in studio.css vision.js; do
+            git show "8a64ec8e007654d2065b149045f4b4beb7deefcc:studio/$asset" > "/tmp/previous-studio/$asset"
+          done
+          DEM_PREVIOUS_ASSETS=/tmp/previous-studio python3 tests/first_contact.py
+          python3 tests/components.py
+          python3 tests/plugins.py chromium
+          DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
+          python3 tests/vision_model.py /tmp/studio.png
+  aprendizaje:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo build --locked
+      - name: Lectura con Gemini en un proyecto temporal
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: |
+          test -n "$GEMINI_API_KEY"
+          python3 tests/learning.py --gemini
+      - name: Comprobar propuestas visuales de Gemini sin ejecutar el código
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: DEM_TRIAL_DIR="$RUNNER_TEMP" python3 tests/first_contact.py --gemini
+      - name: Crear botón de prueba en un Studio sin credenciales
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
+      - name: Ensayar propuestas en copias de Studio sin activar ni compartir fallos
+        run: DEM_TRIAL_DIR="$RUNNER_TEMP" python3 tests/preview_generated.py
+      - name: Comprobar el recorte sintético con Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.DEM_GEMINI_TEST_KEY }}
+        run: python3 tests/vision_model.py /tmp/studio.png --gemini
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+          fi
+          export CC_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --release --target aarch64-linux-android
+          file target/aarch64-linux-android/release/deus-ex-machina
+          sha256sum target/aarch64-linux-android/release/deus-ex-machina
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEM-ARM64-cognicion
+          path: target/aarch64-linux-android/release/deus-ex-machina

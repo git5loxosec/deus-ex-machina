@@ -1,0 +1,81 @@
+# Vocabulario de consulta. Una fila por concepto, sin tildes.
+# Formas directas | formas ambiguas | pistas del mismo sentido | pistas de otro sentido
+mar mares oceano oceanos ocean
+playa playas beach beaches
+montana montanas monte montes
+empleado empleada empleados empleadas trabajador trabajadora trabajadores trabajadoras staff|personal|empresa nomina equipo recursos humanos contratacion oficina turno tienda empleados laboral|privado privada opinion uso cuenta diario vida individual
+archivo archivos fichero ficheros file files documento documentos
+carpeta carpetas directorio directorios folder folders|||telefonico telefonica telefonos contactos junta
+wallpaper wallpapers tapiz background backgrounds|fondo fondos|pantalla escritorio chat interfaz cambiar imagen foto color oscuro claro tema studio aplicacion ui|ahorros inversion emergencia retiro pension mutual monetario financiero investigacion profundidad
+contrasena contrasenas password passwords|clave claves|cuenta acceso acceder sesion iniciar inicio login entrar restablecer restablecimiento recuperar autenticacion correo wifi cambio cambiar|sol fa musica musical mapa leyenda palabra palabras primaria principal diccionario publica cifrado
+boton botones button buttons pulsador pulsadores|control controles|ui interfaz pantalla chat menu enviar agregar pulsar presionar tocar panel reproductor volumen formulario barra navegacion|gastos acceso calidad inventario remoto versiones produccion asistencia trafico natalidad
+ventana ventanas window
+pestana pestanas tab tabs
+pagina paginas page pages
+enlace enlaces link links hipervinculo hipervinculos
+ajuste ajustes configuracion configuraciones settings preferencias
+interfaz interfaces ui
+estilo estilos style styles
+paleta paletas palette palettes
+efecto efectos effect effects
+icono iconos icon icons
+captura capturas screenshot screenshots
+microfono microfonos mic microphone microphones
+altavoz altavoces bocina bocinas parlante parlantes speaker speakers
+audifonos auriculares headphones
+teclado teclados keyboard keyboards
+raton mouse
+monitor monitores pantalla pantallas screen screens
+portatil portatiles laptop laptops
+aplicacion aplicaciones app apps
+navegador navegadores browser browsers
+internet conectividad|red redes|wifi datos movil telefono web velocidad|social sociales pesca
+almacenamiento almacenaje storage
+impresora impresoras printer printers
+respaldo respaldos backup backups|copia copias|seguridad restaurar recuperar archivos|texto impresa legal traduccion
+repositorio repositorios repo repos
+rama ramas branch branches
+version versiones versionado
+error errores fallo fallos falla fallas bug bugs
+rendimiento performance
+velocidad rapidez
+latencia demora retardo retraso
+conversacion conversaciones dialogo dialogos chat chats
+idioma idiomas language languages
+mensaje mensajes message messages
+notificacion notificaciones aviso avisos
+recordatorio recordatorios reminder reminders
+tarea tareas task tasks
+calendario calendarios calendar calendars|agenda agendas|reunion reuniones cita citas horario evento eventos fecha fechas|politica legislativa
+reunion reuniones meeting meetings
+paquete paquetes package packages
+autobus autobuses guagua guaguas bus buses
+boleto boletos billete billetes ticket tickets
+equipaje equipajes maleta maletas
+hogar hogares vivienda viviendas casa casas
+factura facturas invoice invoices
+recibo recibos comprobante comprobantes
+costo costos coste costes
+tienda tiendas comercio comercios
+compra compras adquisicion adquisiciones
+descuento descuentos rebaja rebajas
+contrato contratos convenio convenios
+vacaciones holiday holidays
+desayuno desayunos breakfast
+cena cenas dinner
+perro perros perra perras canino caninos
+gato gatos gata gatas felino felinos
+libro libros book books
+biblioteca bibliotecas library libraries
+curso cursos
+alumno alumnos alumna alumnas estudiante estudiantes
+profesor profesora profesores profesoras maestro maestra maestros maestras docente docentes
+examen examenes evaluacion evaluaciones
+abogado abogada abogados abogadas letrado letrada letrados letradas
+consultorio consultorios clinica clinicas
+farmacia farmacias botica boticas
+pelicula peliculas filme filmes movie movies
+cancion canciones
+fiesta fiestas celebracion celebraciones
+cumple cumpleanos
+bicicleta bicicletas bici bicis

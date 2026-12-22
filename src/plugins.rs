@@ -52,6 +52,21 @@ define_plugins! {
     "maps","Google Maps","web","","Dirección o lugar";
     "ruta","Cómo llegar","web","","Destino o bien origen | destino";
 }
+const GATEWAY_TRANSPORTS: &[(&str, &str)] = &[
+    ("telegram", "messaging"),
+    ("discord", "messaging"),
+    ("mcp", "tools"),
+    ("webhook", "events"),
+];
+
+fn gateway_catalog() -> Value {
+    let transports: Vec<_> = GATEWAY_TRANSPORTS
+        .iter()
+        .map(|&(key, kind)| json!({"key":key,"kind":kind,"enabled":false,"implemented":false}))
+        .collect();
+    json!({"transports":transports,"native_plugins":CATALOG.len()})
+}
+
 pub fn find(name: &str) -> Result<Plugin> {
     CATALOG
         .iter()
@@ -133,6 +148,7 @@ pub fn intent(text: &str) -> Option<Request> {
             let (svc, rest) = split(tail);
             match op {
                 "" | "estado" | "lista" => return Some(Request::new("list", "", "")),
+                "gateway" if tail.is_empty() => return Some(Request::new("gateway", "", "")),
                 "conectar" => return Some(Request::new("connect", svc, "")),
                 "desconectar" => return Some(Request::new("disconnect", svc, "")),
                 "retirar" => return Some(Request::new("forget", svc, "")),
@@ -347,6 +363,7 @@ pub async fn handle(app: &Presence, id: &str, req: Request) -> Result<Value> {
             return Ok(data);
         }
         "status" => return Ok(hub.status(id)),
+        "gateway" => return Ok(gateway_catalog()),
         "cancel" => return hub.cancel(id),
         "forget" => {
             oauth::forget_registration(&m, &req.service)?;
@@ -426,6 +443,8 @@ pub async fn cli(app: &Presence, id: &str, mut req: Request) -> Result<()> {
                 }
             }
         }
+    } else if r["transports"].is_array() {
+        println!("{r}");
     } else if let Some(list) = r["services"].as_array() {
         println!("Plugins · {id}");
         for s in list {
@@ -470,4 +489,18 @@ pub async fn cli(app: &Presence, id: &str, mut req: Request) -> Result<()> {
         bail!("No hay una respuesta disponible.")
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod gateway_tests {
+    use super::*;
+
+    #[test]
+    fn planned_transports_are_not_executable_plugins() {
+        assert_eq!(intent(":plugins gateway").unwrap().op, "gateway");
+        for transport in gateway_catalog()["transports"].as_array().unwrap() {
+            assert_eq!(transport["enabled"], false);
+            assert!(find(transport["key"].as_str().unwrap()).is_err());
+        }
+    }
 }

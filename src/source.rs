@@ -6,10 +6,18 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/cognition.rs",
+    "src/pre_concepts.sha256",
+    "src/conceptos.txt",
+    "src/pre_meaning.sha256",
+    "src/meaning.rs",
+    "src/pre_voice.sha256",
+    "src/conversation.rs",
     "src/pre_audit.sha256",
     "tests/flow.py",
     "src/oauth.rs",
     "src/plugins.rs",
+    "src/mcp.rs",
     "src/plugin_api.rs",
     "src/pre_plugins.sha256",
     "tests/plugins.py",
@@ -31,6 +39,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/android.rs",
     "studio/android.js",
     "tests/android.py",
+    "qa/ANDROID.html",
     "src/before_agenda.sha256",
     "src/agenda.rs",
     "studio/agenda.js",
@@ -47,6 +56,11 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "config.toml.example",
     "install.sh",
     "src/main.rs",
+    "src/daemon.rs",
+    "tests/gateway.py",
+    "tests/gateway_agenda.py",
+    "tests/gateway_restart.py",
+    "docs/GATEWAY.md",
     "src/live.rs",
     "src/lab.rs",
     "src/upgrade.rs",
@@ -75,10 +89,16 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "studio/palette.js",
     "tests/continuity.py",
     "src/dialogue.rs",
+    "src/evolution.rs",
+    "docs/EVOLUTION.md",
+    "tests/evolution.py",
     "studio/vision.js",
     "tests/dialogue.py",
     "src/defense.rs",
     "src/objective.rs",
+    "src/orchestration.rs",
+    "docs/ORQUESTACION.md",
+    "tests/orchestration.py",
     "studio/plan.js",
     "studio/protection.html",
     "tests/defense.py",
@@ -114,6 +134,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/router.rs",
     "src/safety.rs",
     "src/web_server.rs",
+    "src/workspace.rs",
     "src/tests.rs",
     "studio/index.html",
     "studio/studio.css",
@@ -122,6 +143,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "studio/live.js",
     "studio/lab.js",
     "studio/audit.js",
+    "studio/surface.js",
     "studio/extension.js",
     "tests/live.py",
     "tests/workflow.py",
@@ -146,7 +168,7 @@ pub fn draft_notice(store: &Store) -> Option<&'static str> {
     if version == env!("CARGO_PKG_VERSION") && !dir.join("src/agenda.rs").is_file() {
         return Some("El borrador de DEM Core es anterior a la agenda. Se conservó tu código. Revisa los cambios antes de compilar.");
     }
-    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_audit.sha256").is_file() {
+    if version == env!("CARGO_PKG_VERSION") && !dir.join("src/pre_concepts.sha256").is_file() {
         return Some("Tu copia de DEM Core conserva cambios propios. Compara las fuentes de v2.0.0 antes de recompilar.");
     }
     (version!=env!("CARGO_PKG_VERSION")).then_some("El código editable de DEM Core tiene otra versión. Se conservó tu borrador. Revisa Cargo.toml y el historial antes de compilar.")
@@ -155,7 +177,7 @@ pub fn open(store: &Store) -> Result<ProjectMeta> {
     let _catalog = store.catalog_lock()?;
     if store.root.join("dem-core").try_exists()? {
         let dir = store.dir("dem-core")?;
-        if !dir.join("src/pre_audit.sha256").exists() {
+        if !dir.join("src/pre_concepts.sha256").exists() {
             // Una versión anterior permitía crear un proyecto vacío con este nombre.
             if projects::files(&dir)?.is_empty() && !dir.join(".versions").try_exists()? {
                 write_base(&dir, false)?;
@@ -208,6 +230,18 @@ fn previous_studio(text: &str) -> bool {
             .filter_map(|s| s.split_once(' '))
             .any(|(h, k)| k == "studio/studio.js" && projects::hash(text) == h)
 }
+const BEFORE_VOICE: &str = include_str!("pre_voice.sha256");
+fn previous_settings_studio(text: &str) -> bool {
+    projects::hash(text) == "59650087a38053addd91c266a2744390d7cc1846d2e32fafc1df8559e7b08a37"
+}
+fn original_studio(text: &str) -> bool {
+    text != include_str!("../studio/studio.js")
+        && BEFORE_VOICE
+            .lines()
+            .filter_map(|s| s.split_once(' '))
+            .any(|(hash, file)| file == "studio/studio.js" && projects::hash(text) == hash)
+}
+
 const PLUGINS: &str = include_str!("pre_audit.sha256");
 fn plugins_studio(text: &str) -> bool {
     text != include_str!("../studio/studio.js")
@@ -226,8 +260,9 @@ fn study_studio(text: &str) -> bool {
 }
 pub fn legacy_studio(dir: &std::path::Path) -> bool {
     !dir.join("android.js").is_file()
-        || projects::read_text(dir, "studio.js")
-            .is_ok_and(|s| plugins_studio(&s) || study_studio(&s) || previous_studio(&s))
+        || projects::read_text(dir, "studio.js").is_ok_and(|s| {
+            original_studio(&s) || plugins_studio(&s) || study_studio(&s) || previous_studio(&s)
+        })
         || projects::read_text(dir, "universe.js").is_ok_and(|s| previous_renderer(&s))
         || !dir.join("progress.js").is_file()
         || !dir.join("agenda.js").is_file()
@@ -238,7 +273,66 @@ pub fn legacy_studio(dir: &std::path::Path) -> bool {
 
 // Reconocer el paquete completo antes de servir un recurso. Si solo se añadieron
 // módulos a la base anterior, conservarlos con la nueva base sin reescribir la copia guardada.
+const REFRESHABLE: [&str; 4] = ["studio.js", "lab.js", "vision.js", "studio.css"];
+
+pub(crate) fn needs_refresh(dir: &std::path::Path) -> bool {
+    REFRESHABLE.iter().any(|path| {
+        projects::read_text(dir, path).is_ok_and(|old| {
+            refreshed_studio_asset(path, &old).is_some_and(|current| current != old)
+        })
+    })
+}
+
+fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
+    match path {
+        "studio.js"
+            if original_studio(source)
+                || previous_settings_studio(source)
+                || projects::hash(source)
+                    == "592b3bcfdb9801463c18a45b13fbe78ffacfcda4bff15cc8421d7afb04fa8a5b"
+                || projects::hash(source)
+                    == "c9d63226468f8d54154dbbac2dea1ddab95d0f5521bebaf31a02bfc031d04df9"
+                || projects::hash(source)
+                    == "dd5f309f5c92a2da55969c2cde16328529b29137214aeac74b916604e371ebb6" =>
+        {
+            Some(include_str!("../studio/studio.js"))
+        }
+        "studio.css"
+            if projects::hash(source)
+                == "bd2042d27e89b318a402a7534c1814959d0bda68fa35e860308cd6897cee61b5"
+                || projects::hash(source)
+                    == "4c98572ed3627657620b310bff7d0443007c2e497db3ef23ec9679d19296fccc" =>
+        {
+            Some(include_str!("../studio/studio.css"))
+        }
+        "vision.js"
+            if projects::hash(source)
+                == "833fdbf0f194541f72f51c437b4b3f67c872c0b7cb0981578eba90df918482f4"
+                || projects::hash(source)
+                    == "bd86f592473df7ff9cfd8d34d81306f9bc597616fd3b9055c9d25fdcdd79ca4d" =>
+        {
+            Some(include_str!("../studio/vision.js"))
+        }
+        "lab.js"
+            if projects::hash(source)
+                == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c"
+                || projects::hash(source)
+                    == "653c79abb2b88b586762cfb27ca3949e9a97918e7df95ab8e68bc786b8bb903a" =>
+        {
+            Some(include_str!("../studio/lab.js"))
+        }
+        _ => None,
+    }
+}
 pub fn compatible(data: &mut std::collections::BTreeMap<String, String>) -> bool {
+    // Actualiza solo recursos distribuidos intactos. Conserva el código personalizado.
+    for path in REFRESHABLE {
+        if let Some(text) = data.get_mut(path) {
+            if let Some(new) = refreshed_studio_asset(path, text) {
+                *text = new.into();
+            }
+        }
+    }
     let plus = data.contains_key("progress.js")
         && data.get("agenda.js").is_some_and(|s| previous_agenda(s));
     let release = !plus && data.contains_key("progress.js") && !data.contains_key("android.js");
@@ -342,7 +436,18 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     } else {
         dir.join("src/pre_plugins.sha256").is_file()
     };
-    let legacy = if plugins {
+    let voice = if studio {
+        projects::read_text(dir, "studio.js").is_ok_and(|s| original_studio(&s))
+    } else {
+        dir.join("src/pre_audit.sha256").is_file()
+    };
+    let legacy = if !studio && dir.join("src/pre_meaning.sha256").is_file() {
+        include_str!("pre_concepts.sha256")
+    } else if !studio && dir.join("src/pre_voice.sha256").is_file() {
+        include_str!("pre_meaning.sha256")
+    } else if voice {
+        BEFORE_VOICE
+    } else if plugins {
         PLUGINS
     } else if study {
         STUDY
@@ -451,6 +556,20 @@ pub fn upgrade(dir: &std::path::Path, studio: bool) -> Result<()> {
     let Ok(_guard) = guard.writable() else {
         return Ok(());
     };
+    if studio {
+        let edits = REFRESHABLE
+            .into_iter()
+            .filter_map(|path| {
+                let old = projects::read_text(dir, path).ok()?;
+                let new = refreshed_studio_asset(path, &old)?;
+                Some((path.into(), Some(new.into()), projects::hash(&old)))
+            })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() && !dialogue && !study && !plugins {
+            projects::apply(dir, &edits)?;
+            return Ok(());
+        }
+    }
     let expected: Vec<_> = legacy
         .lines()
         .filter_map(|l| l.split_once(' '))

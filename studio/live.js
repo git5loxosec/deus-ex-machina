@@ -62,14 +62,24 @@ window.DEM=(()=>{
   function screen(){
     const available=inventory().filter(t=>visible(first(t))),measured={};
     for(const k of available)measured[k]=describe(k).slice(0,205);
-    return {palette_proof:DemPalette.sample(),scene_proof:DemVision.sample(),selectors:DemRuntime.inventory(),modules:DemRuntime.names(),previous,active:[baseCode,baseCss,baseExtension],painted:state?.revision||0,clock:!!visible($('dem-clock')),faults:[...window.Missions.health(),...DemRuntime.faults()],client,project:id,page,width:innerWidth,height:innerHeight,selected,visible:available,measured,event:seen,results:receipts};
+    return {palette_proof:DemPalette.sample(),scene_proof:DemVision.sample(),layout_proof:DemVision.layout(first),selectors:DemRuntime.inventory(),modules:DemRuntime.names(),previous,active:[baseCode,baseCss,baseExtension],painted:state?.revision||0,clock:!!visible($('dem-clock')),faults:[...window.Missions.health(),...DemRuntime.faults()],client,project:id,page,width:innerWidth,height:innerHeight,selected,visible:available,measured,event:seen,results:receipts};
   }
   // Las mediciones solo son válidas en la pestaña y el proyecto que las generaron.
-  let reportController=null,leaving=false;
+  let reporting=null,reportAgain=false,leaving=false;
+  const canReport=()=>!leaving&&ready&&!demo&&!safe()&&!document.hidden&&state&&!previewLook&&$('pair').hidden;
   async function feedback(){
-    if(leaving||!ready||demo||safe()||document.hidden||!state||previewLook||!$('pair').hidden)return;
-    reportController??=new AbortController();
-    await api('/api/live/report',screen(),'POST',reportController.signal).catch(()=>{});
+    if(!canReport())return;
+    if(reporting){reportAgain=true;return reporting}
+    // Un informe en curso por pestaña: evita abortos de WebKit al recargar.
+    // Cada informe conserva client y project, incluso si termina tras una navegación.
+    reporting=(async()=>{
+      do{
+        reportAgain=false;
+        if(!canReport())break;
+        await api('/api/live/report',screen(),'POST',undefined,true).catch(()=>{});
+      }while(reportAgain);
+    })();
+    try{await reporting}finally{reporting=null}
   }
   function report(){clearTimeout(reportTimer);reportTimer=setTimeout(feedback,150)}
   function hue(s){
@@ -289,7 +299,7 @@ window.DEM=(()=>{
   }
   function pauseStream(){
     ++stream;controller?.abort();clearTimeout(reportTimer);
-    reportController?.abort();reportController=null;
+    reportAgain=false;
   }
   function reconnect(){
     pauseStream();if(!ready||document.hidden||demo||safe())return;

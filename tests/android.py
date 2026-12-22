@@ -3,12 +3,16 @@ import json
 import os
 import re
 import shutil
+import sqlite3
+import time
 import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 if sys.platform != 'linux' or hasattr(sys,'getandroidapilevel') or 'com.termux' in os.environ.get('PREFIX',''):
     raise SystemExit('Ejecuta la simulación en Linux. Para el teléfono usa ANDROID.html.')
@@ -29,6 +33,12 @@ if name=='battery-status':
     raw=(p/'state').read_text()
     time.sleep(3 if raw=='timeout' else 0.08)
     print(raw)
+if name=='camera-info':
+    assert not args
+    print(json.dumps([{'id':'0','facing':'back','private_detail':'omitido'}]))
+if name=='sensor':
+    assert args==['-l']
+    print(json.dumps({'sensors':['Accelerometer','Light','Accelerometer']}))
 if name=='wallpaper':
     assert args[0]=='-f' and Path(args[1]).read_bytes().startswith(bytes([255,216,255]))
 if name=='speech-to-text':
@@ -38,7 +48,7 @@ if name=='speech-to-text':
 if name=='tts-speak':
     assert args[:2]==['-l','es'] and 'campo' not in args[-1]
 """
-CLIENTS = ('battery-status','notification','notification-remove','vibrate',
+CLIENTS = ('battery-status','camera-info','sensor','notification','notification-remove','vibrate',
            'speech-to-text','tts-speak','wallpaper')
 
 
@@ -73,8 +83,8 @@ class Lab:
         assert (call.returncode==0)==success,(q,output[:400])
         return output
 
-    def start(self):
-        self.proc=subprocess.Popen([BIN,'--serve','-w','0'],env=self.env,stdout=subprocess.PIPE,text=True)
+    def start(self, daemon=False):
+        self.proc=subprocess.Popen([BIN,'--daemon' if daemon else '--serve','-w','0'],env=self.env,stdout=subprocess.PIPE,text=True)
         assert 'v2.0.0' in self.proc.stdout.readline()
         self.proc.stdout.readline()
         return self.proc.stdout.readline().strip()
@@ -93,6 +103,12 @@ def terminal(lab):
     assert not lab.log.stat().st_size
     lab.install()
     assert 'instalado sin comprobar' in run(':android')
+    cameras=run(':camaras')
+    assert 'capture_enabled' in cameras and 'private_detail' not in cameras
+    assert 'Accelerometer' in run(':sensores')
+    (lab.base/'deny-camera-info').touch()
+    assert 'denegado' in run(':camaras',False)
+    (lab.base/'deny-camera-info').unlink()
     for state,expected in [('', 'vacía'),('xxx','desconocido'),('timeout','agotado'),
                            ('{"error":"Permission denied"}','denegado')]:
         (lab.base/'state').write_text(state)
@@ -152,6 +168,151 @@ def terminal(lab):
     print('OK · energía, espera, desconexión antes de aprobar, rechazo, avisos y dos proyectos')
 
 
+def background(lab):
+    """No browser or model: periodic events, single delivery, recovery and native reply."""
+    lab.install()
+    lab.run(':aviso Revisar equipo | en 1 hora')
+    lab.run(':new Auxiliar')
+    db_path = lab.project/'.presence/memory.db'
+    with sqlite3.connect(db_path) as db:
+        seq, raw = next((seq, raw) for seq, raw in db.execute('SELECT seq,data FROM runs')
+                        if json.loads(raw)['prompt'].startswith(':aviso'))
+        run = json.loads(raw)
+        run['reply'] = 'Texto comprobado ``` código interno ``` https://example.invalid En pantalla'
+        db.execute('UPDATE runs SET data=? WHERE seq=?', (json.dumps(run), seq))
+
+    def open_daemon():
+        url = lab.start(daemon=True)
+        base, auth = url.split('/#key=')
+        def call(path, body=None, expected=200):
+            req = Request(base+'/api/'+path, headers={'Authorization': 'Bearer '+auth.split('&')[0],
+                                                       'Content-Type': 'application/json'},
+                          data=None if body is None else json.dumps(body).encode())
+            try:
+                with urlopen(req, timeout=8) as response:
+                    assert response.status == expected
+                    return json.load(response)
+            except HTTPError as err:
+                assert err.code == expected, (err.code, err.read())
+                return json.loads(err.read()) if expected == 200 else {}
+        return call
+
+    def until(predicate):
+        expires=time.monotonic()+8
+        while time.monotonic()<expires:
+            if predicate():
+                return
+            time.sleep(.05)
+        raise AssertionError('No se observó el evento de segundo plano')
+
+    def update_due(due, interrupted=False):
+        with sqlite3.connect(db_path) as db:
+            board=json.loads(db.execute("SELECT value FROM prefs WHERE key='agenda'").fetchone()[0])
+            board['items'][0]['due']=due
+            db.execute("UPDATE prefs SET value=? WHERE key='agenda'",(json.dumps(board),))
+            if interrupted:
+                ledger=json.loads(db.execute("SELECT value FROM prefs WHERE key='android.events'").fetchone()[0])
+                ledger['1']['state']='retirando'
+                db.execute("UPDATE prefs SET value=? WHERE key='android.events'",(json.dumps(ledger),))
+
+    android='projects/principal/android'
+    events='gateway/v1/projects/principal/events'
+    # The local inbox works even when device delivery has not been enabled.
+    update_due(int(time.time())-1)
+    call=open_daemon()
+    try:
+        assert call(events)['items'][0]['delivery']=='solo local'
+        assert not lab.calls('notification')
+    finally:
+        lab.stop()
+    update_due(int(time.time())+3600)
+    lab.run(':android avisos si')
+    call=open_daemon()
+    try:
+        assert call(events)['total']==0 and not lab.calls('notification')
+        text=call(android,{'op':'reply_text','run':run['id']})['text']
+        assert 'Texto comprobado' in text and 'código interno' not in text and 'https://' not in text
+        call(android,{'op':'speak_reply','key':'test-voice','run':run['id']})
+        assert lab.calls('tts-speak')[-1][-1]==text
+        call('projects/auxiliar/android',{'op':'speak_reply','key':'test-voice','run':run['id']},400)
+        assert len(lab.calls('tts-speak'))==1
+        update_due(int(time.time())-1)
+        assert call(events)['items'][0]['kind']=='Aviso vencido'
+        until(lambda:len(lab.calls('notification'))==1)
+        until(lambda:call(events)['items'][0]['delivery']=='aceptado por el cliente')
+    finally:
+        lab.stop()
+    call=open_daemon()
+    try:
+        assert call(events)['items'][0]['delivery']=='aceptado por el cliente'
+        time.sleep(1.25)
+        assert len(lab.calls('notification'))==1
+    finally:
+        lab.stop()
+    update_due(int(time.time())+3600, interrupted=True)
+    call=open_daemon()
+    try:
+        until(lambda:len(lab.calls('notification-remove'))==1)
+        assert lab.calls('notification-remove')[0][1]==lab.calls('notification')[0][2]
+        assert call(events)['total']==0
+        # Retire authority during a native dictation, never return the result.
+        (lab.base/'wait').touch()
+        result=[]
+        def dictate():
+            call(android,{'op':'dictate','key':'cancel-test'},423)
+            result.append('contained')
+        worker=threading.Thread(target=dictate,daemon=True)
+        worker.start()
+        until(lambda:len(lab.calls('speech-to-text'))==1)
+        call('defense/pause',{},423)
+        worker.join(2)
+        assert result==['contained']
+        call(android,{'op':'speak_reply','key':'after-pause','run':run['id']},423)
+        assert len(lab.calls('tts-speak'))==1
+    finally:
+        lab.stop()
+    print('OK · Daemon inactivo, aviso vencido, reinicio sin duplicados, retirada recuperada y voz contenida')
+
+
+def notification_counts(lab):
+    """Retired and historical events stay in the inbox without pending delivery."""
+    lab.install()
+    lab.run(':tarea Anterior a los avisos')
+    lab.run(':hecha 1')
+    lab.run(':aviso Revisar mañana | 2000-01-01 09:00')
+    lab.run(':android avisos si')
+    (lab.base/'deny-notification').touch()
+    lab.run(':aviso Entrega fallida | 2000-01-01 10:00')
+    base, auth = lab.start(daemon=True).split('/#key=')
+    try:
+        def call(path, body=None):
+            req = Request(base+'/api/'+path, headers={'Authorization':'Bearer '+auth.split('&')[0],
+                                                      'Content-Type':'application/json'},
+                          data=None if body is None else json.dumps(body).encode())
+            with urlopen(req, timeout=8) as response:
+                return json.load(response)
+
+        route = 'gateway/v1/projects/principal/capabilities'
+        android = 'projects/principal/android'
+        before = call(route)['android']
+        assert before['notification_receipts'] == 1, before
+        assert before['pending_or_unconfirmed'] == 1, before
+        call(android, {'op':'dismiss', 'task':2})
+        after = call(route)
+        assert after['android']['notification_receipts'] == 0, after
+        assert after['android']['pending_or_unconfirmed'] == 1, after
+        rows = after['proactivity']['items']
+        assert {v['id']:v['delivery'] for v in rows} == {
+            1:'anterior', 2:'retirado', 3:'no confirmado'}, rows
+        assert call(android, {'op':'status'})['inbox']['items'] == rows
+        call(android, {'op':'dismiss', 'task':3})
+        assert call(route)['android']['pending_or_unconfirmed'] == 0
+        assert len(lab.calls('notification')) == 2
+    finally:
+        lab.stop()
+    print('OK · Los avisos retirados o anteriores no cuentan como entregas pendientes')
+
+
 def compilation(lab):
     # Compilación real de una caja mínima sin dependencias de red.
     cargo=shutil.which('cargo')
@@ -209,8 +370,12 @@ def providers(lab):
             before=len(requests)
             reply=lab.run('Describe el alcance de la biblioteca Faro en tres párrafos',False)
             assert msg in reply,reply[:320]
+            after_inference = len(requests)
+            # Gateway timeouts use the router's bounded two retries. An agenda
+            # write stays local regardless of the provider's last response.
+            assert after_inference - before == (3 if code == 504 else 1)
             lab.run(':tarea Verificar la respuesta pendiente')
-            assert len(requests)==before+1
+            assert len(requests) == after_inference
     finally:
         srv.shutdown()
         srv.server_close()
@@ -220,9 +385,35 @@ def providers(lab):
 
 
 if __name__=='__main__':
-    for flow in (terminal,compilation,providers):
+    for flow in (terminal,background,notification_counts,compilation,providers):
         with tempfile.TemporaryDirectory() as folder:
             flow(Lab(folder))
+
+
+def field_report(browser, name):
+    page = browser.new_page(viewport={'width':320,'height':568})
+    try:
+        page.set_default_timeout(6000)
+        page.goto((Path(__file__).resolve().parents[1]/'qa/ANDROID.html').as_uri())
+        assert page.locator('article').count() == 12
+        page.locator('#device input').last.fill('abc1234')
+        row = page.locator('article').first
+        row.locator('select').select_option('Pasó')
+        row.locator('input').fill('  ')
+        assert '1 sin evidencia' in page.locator('#summary').inner_text()
+        assert page.locator('progress').evaluate('p=>p.value') == 0
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        row.locator('input').fill('Observación de prueba')
+        assert page.locator('progress').evaluate('p=>p.value') == 1
+        with page.expect_download() as download:
+            page.locator('#export').click()
+        data = json.loads(download.value.path().read_text(encoding='utf-8'))
+        assert data['revision'] == 'abc1234' and len(data['casos']) == 12
+        assert data['casos'][0]['evidencia'] == 'Observación de prueba'
+        assert data['casos'][1]['estado'] == 'Pendiente'
+        print('OK ·',name,'informe Android parcial con revisión y evidencia')
+    finally:
+        page.close()
 
 
 def studio(browser, lab, name):
@@ -251,11 +442,25 @@ def studio(browser, lab, name):
             page.set_viewport_size({'width':w,'height':h})
             loc('#plus').tap()
             loc('#sheetBody .item').filter(has_text='Android y archivos').tap()
-            expect(loc('.deviceIntro')).to_contain_text('7 clientes')
+            expect(loc('.deviceIntro')).to_contain_text('9 clientes')
             fits()
             clear()
         assert not lab.log.stat().st_size
         page.set_viewport_size({'width':320,'height':590})
+        loc('#prompt').fill(':camaras')
+        loc('#send').tap()
+        expect(loc('#sheetTitle')).to_have_text('Cámaras disponibles')
+        assert not lab.calls('camera-info')
+        press('Consultar cámaras')
+        expect(loc('.devicePanel')).to_contain_text('Cámara 0 · trasera')
+        fits()
+        clear()
+        panel('sensor_info')
+        press('Consultar sensores')
+        expect(loc('.devicePanel')).to_contain_text('Accelerometer')
+        expect(loc('.deviceState')).to_have_text('2 sensores detectados')
+        fits()
+        clear()
         assert page.evaluate('''async()=> (await Promise.all(Array.from({length:6},
                ()=>api(P('/android'),{op:'battery'})))).every(x=>x.battery.percent===18)''')
         assert len(lab.calls('battery-status'))==1
@@ -322,7 +527,7 @@ def studio(browser, lab, name):
         loc('.devicePanel select').select_option('docs/nota.txt')
         press('Revisar archivo')
         with page.expect_download() as download:
-            press('Guardar copia')
+            page.get_by_role('link', name='Guardar copia').click()
         assert download.value.path().read_bytes()==data.encode()
         clear()
         # Imagen de prueba local, sin información de cámara ni archivos del usuario.
@@ -364,6 +569,13 @@ def studio(browser, lab, name):
         page.evaluate("()=>switchTo('principal')")
         page.evaluate("""()=>submit(':aviso Próxima reunión | 2000-01-01 09:00')""")
         expect(loc('.run').last).to_contain_text('Próxima reunión')
+        loc('.run').last.get_by_role('button',name='Escuchar',exact=True).tap()
+        expect(loc('#sheetTitle')).to_have_text('Escuchar respuesta')
+        if loc('.devicePanel select').count():
+            loc('.devicePanel select').select_option('native')
+        press('Escuchar respuesta')
+        expect(loc('.deviceState')).to_contain_text('aceptada')
+        clear()
         def accepted():
             return page.evaluate("""async()=> (await api(P('/android'),{op:'status'})).events
                 .some(e=>e.state==='aceptado por el cliente')""")
@@ -400,5 +612,6 @@ if __name__=='__main__' and '--cli' not in sys.argv:
             try:
                 with tempfile.TemporaryDirectory() as folder:
                     studio(browser,Lab(folder),engine)
+                field_report(browser,engine)
             finally:
                 browser.close()

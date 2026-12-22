@@ -128,7 +128,7 @@ Comparar el mismo proyecto en Termux con el complemento disponible y ausente, y 
 
 ## Cobertura de Termux:API
 
-El inventario se tomó de la sección `script_files` del [paquete oficial de clientes](https://github.com/termux/termux-api-package/blob/master/CMakeLists.txt). Los 57 nombres de esta revisión incluyen funciones alternativas y de mantenimiento. Su disponibilidad depende del dispositivo, de la distribución y de los permisos. Esta tabla conserva el inventario de evaluación. El adaptador invoca siete clientes y el selector de documentos utiliza las capacidades del navegador. No indica que esté instalado o activado.
+El inventario se tomó de la sección `script_files` del [paquete oficial de clientes](https://github.com/termux/termux-api-package/blob/master/CMakeLists.txt). Los 57 nombres de esta revisión incluyen funciones alternativas y de mantenimiento. Su disponibilidad depende del dispositivo, de la distribución y de los permisos. Esta tabla conserva el inventario de evaluación. El adaptador invoca nueve clientes y el selector de documentos utiliza las capacidades del navegador. No indica que esté instalado o activado.
 
 | Uso previsto | Clientes de referencia | Criterio |
 | --- | --- | --- |
@@ -180,3 +180,8 @@ Desde el repositorio, `python3 -B scripts/probar_plan_android.py ./target/debug/
 - [Campos de batería y carga](https://github.com/termux/termux-api/blob/master/app/src/main/java/com/termux/api/apis/BatteryStatusAPI.java).
 - [Android y sus límites en reposo](https://developer.android.com/training/monitoring-device-state/doze-standby) y [uso responsable de bloqueos de CPU](https://developer.android.com/develop/background-work/background-tasks/awake/wakelock/best-practices).
 - [Permiso de notificaciones](https://developer.android.com/develop/ui/views/notifications/notification-permission), [reconocimiento de voz](https://developer.android.com/reference/android/speech/SpeechRecognizer) y [estado de las redes](https://developer.android.com/develop/connectivity/network-ops/reading-network-state).
+
+
+**Ampliación de la rama de prueba.** El Daemon puede conciliar avisos sin una pestaña abierta, reintentar de forma segura una retirada interrumpida y consultar eventos locales aunque no haya entrega Android. Studio permite leer una respuesta terminada con la voz del navegador o el cliente nativo después de revisar el texto. El modo de voz ofrece acceso al panel de dictado si falta Web Speech. Las funciones de datos personales fuera del perfil base siguen sin ejecución habilitada. La comprobación física en Android sigue pendiente.
+
+Studio expone el inventario de cámaras y sensores mediante consulta explícita, sin captura ni muestreo. El diagnóstico registra respuestas válidas, errores y clientes ausentes sin guardar identificadores adicionales.

@@ -346,6 +346,9 @@ fn transaction(dir: &Path, change: impl FnOnce() -> Result<()>) -> Result<u32> {
 }
 pub type Edit = (String, Option<String>, String);
 pub fn apply(dir: &Path, changes: &[Edit]) -> Result<u32> {
+    apply_checked(dir, changes, None)
+}
+pub(crate) fn apply_checked(dir: &Path, changes: &[Edit], build: Option<&str>) -> Result<u32> {
     for (name, text, base) in changes {
         ensure!(
             revision(before(dir, name)?.as_deref()) == *base,
@@ -369,8 +372,31 @@ pub fn apply(dir: &Path, changes: &[Edit]) -> Result<u32> {
                 ensure!(!path.try_exists()?, "No se eliminó {name}");
             }
         }
+        if let Some(expected) = build {
+            ensure!(
+                crate::source::fingerprint(dir)? == expected,
+                "El resultado difiere de la copia probada. Se canceló la transacción."
+            );
+        }
         Ok(())
     })
+}
+#[test]
+fn rollback_if_trial_differs() -> Result<()> {
+    let dir = std::env::temp_dir().join(random_id(12)?);
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("base.txt"), "original")?;
+    let expected = crate::source::fingerprint(&dir)?;
+    let edits = vec![(
+        "base.txt".into(),
+        Some("cambio".to_owned()),
+        hash("original"),
+    )];
+    let err = apply_checked(&dir, &edits, Some(&expected)).unwrap_err();
+    assert!(err.to_string().contains("difiere"));
+    assert_eq!(read_text(&dir, "base.txt")?, "original");
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 pub fn restore(dir: &Path, v: u32) -> Result<u32> {
     let src = version_dir(dir, Some(v))?;
@@ -412,7 +438,8 @@ impl Store {
             s.meta(id)?;
         }
         let draft = s.dir(STUDIO)?;
-        if crate::source::legacy_studio(&draft) && crate::defense::status(&s.root)?.allow().is_ok()
+        if (crate::source::legacy_studio(&draft) || crate::source::needs_refresh(&draft))
+            && crate::defense::status(&s.root)?.allow().is_ok()
         {
             crate::source::upgrade(&draft, true)?;
         }

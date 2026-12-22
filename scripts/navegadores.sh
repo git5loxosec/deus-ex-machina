@@ -9,7 +9,7 @@ case "$motor" in
 esac
 export DEM_TEST_BIN="${DEM_TEST_BIN:-$PWD/target/debug/deus-ex-machina}"
 test -x "$DEM_TEST_BIN" || { echo "Compila DEM con cargo build --locked"; exit 1; }
-for prueba in version study plugins flow reactions agenda android reasoning portrait checkpoint continuity dialogue visual objective components studio live lab_ui universe missions interpret; do
+for prueba in version conversation study plugins flow reactions agenda android reasoning portrait checkpoint continuity dialogue visual objective components studio live lab_ui universe missions interpret; do
   printf '\n== %s · %s ==\n' "$motor" "$prueba"
   timeout -k 10 240 python3 -Bu "tests/$prueba.py" "$motor"
 done

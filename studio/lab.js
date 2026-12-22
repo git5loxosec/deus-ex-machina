@@ -1,7 +1,7 @@
 'use strict';
 window.Lab=(()=>{
   const sizes=[[320,580,'Compacto'],[360,800,'Móvil'],[768,1024,'Tablet'],[1366,768,'PC']];
-  const supported=path=>names.includes(path)||/^modules\/[a-z0-9-]+\.js$/.test(path);
+  const supported=path=>names.includes(path)||/^modules\/[a-z0-9_-]+\.js$/.test(path);
   const names=['portrait.js','release.js','history.js','palette.js','vision.js','plan.js','runtime.js','index.html','studio.css','studio.js','live.js','extension.js','lab.js','universe.js','missions.js'];
   const pane=$('labPane'),canvas=$('labCanvas'),watch=$('watchCode'),choice=$('labSize');
   let timer,serial=0,selected=null,current=null,autoKey='',pending=false;
@@ -139,10 +139,10 @@ window.Lab=(()=>{
       }else button.disabled=false;
     }catch(e){node.textContent=e.message}
   }
-  function offer(panel,r,decide){
-    if(!['dem-studio','dem-core'].includes(id)||r.lab||(!r.rounds&&r.provider!=='Editor local')||demo||window.demSafe)return;
-    if(id==='dem-core'&&info.local_approval)return;
-    const core=id==='dem-core',steps=r.steps.slice(r.pending_at);
+  function offer(panel,r,decide,project=id){
+    if(!['dem-studio','dem-core'].includes(project)||r.lab||(!r.rounds&&r.provider!=='Editor local')||demo||window.demSafe)return;
+    if(project==='dem-core'&&info.local_approval)return;
+    const core=project==='dem-core',steps=r.steps.slice(r.pending_at);
     if(!steps.length||!steps.every(s=>(['patch_file','write_file'].includes(s.tool)||(!core&&s.tool==='remove_file'&&s.label.startsWith('modules/')))&&(core?/^(src\/.*\.rs|studio\/.*\.(js|css|html))$/.test(s.label):supported(s.label))))return;
     const box=el('div',undefined,'labOffer');
     const label=el('label'),share=el('input');share.id='labRepair';share.type='checkbox';

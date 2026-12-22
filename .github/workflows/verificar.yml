@@ -1,0 +1,39 @@
+name: Verificar DEM
+on:
+  push:
+    branches: [main, integracion/dem-fad66cd]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  distribution:
+    name: Portada, licencia y distribución
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -B scripts/probar_paquete.py
+      - run: python3 -B scripts/empaquetar.py --sin-android
+      - run: unzip -p dist/DEM-v*-GitHub.zip SHA256SUMS.txt | diff -u SHA256SUMS.txt -
+  core:
+    name: Rust y MCP Filesystem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/dem-mcp" @modelcontextprotocol/server-filesystem@2.0.1
+      - run: |
+          export DEM_MCP_NODE="$(command -v node)"
+          export DEM_MCP_FILESYSTEM="$RUNNER_TEMP/dem-mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"
+          python3 tests/mcp_filesystem.py
+          python3 tests/cognition.py
+          python3 tests/learning.py
+          python3 tests/aceptacion.py --dem target/debug/deus-ex-machina

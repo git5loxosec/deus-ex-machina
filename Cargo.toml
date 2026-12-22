@@ -9,6 +9,7 @@ repository = "https://github.com/git5loxosec/deus-ex-machina"
 readme = "README.md"
 
 [dependencies]
+syn = { version = "3", default-features = false, features = ["full", "parsing"] }
 base64 = "0.22"
 tokio = { version = "1.38", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -43,7 +43,7 @@ def until(condition):
     raise AssertionError('No llegó el estado esperado')
 with tempfile.TemporaryDirectory() as tmp:
     env={k:v for k,v in os.environ.items() if k in ['PATH','LANG','LD_LIBRARY_PATH','TERM','TZ']}
-    env.update(HOME=tmp,XDG_CONFIG_HOME=tmp+'/cfg',DEM_WORKSPACE=tmp+'/work',NO_PROXY='127.0.0.1')
+    env.update(HOME=tmp,XDG_CONFIG_HOME=tmp+'/cfg',DEM_WORKSPACE=tmp+'/work',NO_PROXY='127.0.0.1',DEM_TEST_SHORT='1')
     projects=Path(tmp)/'work/projects'
     cli(':remember Conservar mis notas')
     base=projects/'principal/index.html'
@@ -80,8 +80,15 @@ with tempfile.TemporaryDirectory() as tmp:
         key=ticket(cli(':run pwd'))
         assert 'terminal local' in api('projects/principal/decision',dict(ticket=key,yes=True),400)['error']
         assert 'exit=0' in cli(':approve '+key)
+        # Preserve metadata used by the fast check; periodic content verification
+        # must still detect drift without a UI request to reload Studio.
+        time.sleep(1)
+        before=live.stat()
         live.write_text(original+' ')
-        until(lambda:last()['status']=='done' and 'En contención' in cli(':defensa'))
+        os.utime(live,ns=(before.st_atime_ns,before.st_mtime_ns))
+        assert live.stat().st_mtime_ns==before.st_mtime_ns
+        until(lambda:json.loads((projects/'.proteccion42.json').read_text())['reason'])
+        assert last()['status']=='done' and 'En contención' in cli(':defensa')
         assert api('info',code=423)['ok']==False
     finally:app.terminate();app.wait(timeout=5)
     assert 'En contención' in cli(':defensa')

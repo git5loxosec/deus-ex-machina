@@ -29,6 +29,9 @@ pub fn open(m: &Memory) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS study_questions(q TEXT PRIMARY KEY,checked INTEGER NOT NULL,pending INTEGER NOT NULL,reason TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS study_used(q TEXT NOT NULL,doc INTEGER NOT NULL,PRIMARY KEY(q,doc));
     CREATE INDEX IF NOT EXISTS study_used_docs ON study_used(doc);
+    CREATE TABLE IF NOT EXISTS study_extracts(q TEXT PRIMARY KEY,digest TEXT NOT NULL,body TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS expire_extract AFTER DELETE ON study_used BEGIN
+        DELETE FROM study_extracts WHERE q=old.q AND NOT EXISTS(SELECT 1 FROM study_docs WHERE id=old.doc); END;
     CREATE TABLE IF NOT EXISTS study_notes(q TEXT PRIMARY KEY,digest TEXT NOT NULL,answer TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS part_in AFTER INSERT ON study_parts BEGIN
         INSERT INTO study_fts(rowid,body) VALUES(new.id,new.body); END;
@@ -137,6 +140,9 @@ pub fn set_online(m: &Memory, enabled: bool) -> Result<()> {
     Ok(())
 }
 fn online(db: &Connection) -> Result<bool> {
+    if crate::router::local_only() {
+        return Ok(false);
+    }
     Ok(db.query_row(
         "SELECT COALESCE((SELECT value FROM prefs WHERE key='study_online'),'yes') != 'no'",
         [],
@@ -144,7 +150,7 @@ fn online(db: &Connection) -> Result<bool> {
     )?)
 }
 pub fn set_context(m: &Memory, enabled: bool) -> Result<()> {
-    m.db()?.execute(
+    open(m)?.execute(
         "INSERT OR REPLACE INTO prefs(key,value) VALUES('study_context',?)",
         [if enabled { "yes" } else { "no" }],
     )?;
@@ -254,6 +260,40 @@ pub fn catalog_text(m: &Memory) -> Result<String> {
     Ok(out.join("\n"))
 }
 
+fn scoped_consultation(raw: &str) -> Option<&str> {
+    if raw.len() > 800 || raw.contains(['\n', ';', '|', '`', ':']) {
+        return None;
+    }
+    let n = normalize(raw);
+    if crate::intent::has(
+        &n,
+        "no|nunca|y luego|y despues|ademas|y borra|y edita|y elimina|y crea|y envia",
+    ) {
+        return None;
+    }
+    let words = n.split_whitespace().collect::<Vec<_>>();
+    let lead = usize::from(matches!(
+        words.first(),
+        Some(&("puedes" | "podrias" | "quiero" | "quisiera"))
+    ));
+    let ["revisa" | "revisar" | "consulta" | "consultar" | "busca" | "buscar", "en", "mi" | "mis", "libro" | "libros" | "pdf" | "biblioteca" | "apuntes", topic @ ..] =
+        &words[lead..]
+    else {
+        return None;
+    };
+    let framing = match topic {
+        ["que" | "como", _, "en" | "con" | "sobre", ..] => 3,
+        ["sobre" | "de", ..] => 1,
+        _ => 0,
+    };
+    let mut tail = raw;
+    for _ in 0..lead + 4 + framing {
+        tail = tail.trim_start().split_once(char::is_whitespace)?.1;
+    }
+    let tail = tail.trim_start();
+    (!groups(tail).is_empty()).then_some(tail)
+}
+
 pub fn question(raw: &str) -> Option<&str> {
     let s = raw.trim();
     for prefix in [":investigar ", ":explicar ", ":estudio "] {
@@ -262,6 +302,41 @@ pub fn question(raw: &str) -> Option<&str> {
         }
     }
     let norm = normalize(s);
+    // Keep only the original topic and its offline suffix after a
+    // recognizable, explicitly library-scoped read request.
+    let consultation = [
+        "quisiera saber que dice mi biblioteca acerca de ",
+        "quiero saber que dice mi biblioteca sobre ",
+        "dime que dice mi biblioteca acerca de ",
+        "encuentra en mi biblioteca la parte de ",
+        "localiza en mis libros el pasaje sobre ",
+        "en mis libros busca el fragmento sobre ",
+        "en mis libros, busca el fragmento sobre ",
+        "busca en mis documentos de estudio ",
+        "localiza en mi biblioteca ",
+        "encuentra en mis apuntes de estudio ",
+    ];
+    if !s.contains(['\n', ';', '|', '`']) {
+        if let Some(prefix) = consultation
+            .iter()
+            .find(|p| norm.trim_start().starts_with(**p))
+        {
+            let skip = prefix.split_whitespace().count();
+            let mut in_word = false;
+            let mut count = 0;
+            for (index, ch) in s.char_indices() {
+                if ch.is_whitespace() {
+                    in_word = false;
+                } else if !in_word {
+                    if count == skip {
+                        return Some(&s[index..]);
+                    }
+                    count += 1;
+                    in_word = true;
+                }
+            }
+        }
+    }
     let starts = norm.trim_start();
     if (starts.starts_with("estudia ") || starts.starts_with("investiga "))
         && [
@@ -310,7 +385,7 @@ pub fn question(raw: &str) -> Option<&str> {
     {
         return Some(s);
     }
-    None
+    scoped_consultation(s)
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -349,7 +424,7 @@ fn groups(q: &str) -> Vec<Vec<String>> {
         if w.len() < 2
             || w.len() > 60
             || STOP.contains(&format!(" {w} "))
-            || w == "rust" && !chapters.is_empty()
+            || chapters.iter().any(|c| c.lang == w && c.aliases != w)
         {
             continue;
         }
@@ -503,6 +578,10 @@ fn evaluate(db: &Connection, q: &str, failed: bool) -> Result<(Vec<Source>, Stri
         "DELETE FROM study_notes WHERE q=? AND digest<>?",
         params![q, digest(&sources)],
     )?;
+    tx.execute(
+        "DELETE FROM study_extracts WHERE q=? AND (digest<>? OR ?)",
+        params![q, digest(&sources), gap],
+    )?;
     tx.execute("DELETE FROM study_used WHERE q=?", [q])?;
     for source in &sources {
         tx.execute(
@@ -516,6 +595,7 @@ fn evaluate(db: &Connection, q: &str, failed: bool) -> Result<(Vec<Source>, Stri
 
 #[derive(Serialize)]
 pub struct Answer {
+    pub offline: bool,
     pub text: String,
     pub pending: bool,
     pub sources: Vec<Source>,
@@ -602,19 +682,53 @@ pub fn review_local(db: &Connection) -> Result<()> {
     }
     Ok(())
 }
+fn offline_topic(raw: &str) -> Option<String> {
+    let n = normalize(raw);
+    let n = n.trim();
+    let suffix = [
+        "sin conexion",
+        "sin internet",
+        "sin consultar internet",
+        "sin recurrir a internet",
+    ]
+    .into_iter()
+    .find(|suffix| {
+        n.strip_suffix(suffix)
+            .is_some_and(|head| head.ends_with(' '))
+    })?;
+    let words = raw.split_whitespace().collect::<Vec<_>>();
+    let end = words.len().checked_sub(suffix.split_whitespace().count())?;
+    let topic = words[..end].join(" ");
+    if !matches!(suffix, "sin consultar internet" | "sin recurrir a internet")
+        && !topic.ends_with([',', ':', ';'])
+    {
+        // "Aplicaciones sin conexión" may be the topic, not a request mode.
+        return None;
+    }
+    let topic = topic.trim_end_matches([',', ':', ';', ' ']);
+    (!topic.is_empty()).then(|| topic.to_owned())
+}
+
 pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Answer> {
     let q = q.trim();
     ensure!(
         !q.is_empty() && q.len() <= 800 && !sensitive(q) && !q.chars().any(char::is_control),
         "Usa una pregunta breve, sin datos sensibles."
     );
+    // An explicit offline request overrides both external paths for this query;
+    // it never changes the saved project preference.
+    let offline = offline_topic(q);
+    let q = offline.as_deref().unwrap_or(q);
     let _lock = m.writable()?;
     let db = open(m)?;
     let mut notes = Vec::new();
+    if offline.is_some() {
+        notes.push("Sin conexión: no consulté internet ni un proveedor.".into());
+    }
     let mut failed = false;
     let topics = rust::chapters(q);
     ensure!(!groups(q).is_empty(), "Indica un concepto concreto.");
-    if !topics.is_empty() && online(&db)? {
+    if offline.is_none() && !topics.is_empty() && online(&db)? {
         let client = rust::client()?;
         for ch in topics.into_iter().take(2) {
             let msg = match rust::update(&client, m, ch, false).await {
@@ -630,14 +744,18 @@ pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Ans
     let (sources, reason, pending) = evaluate(&db, q, failed)?;
     notes.insert(0, reason);
     let digest = digest(&sources);
-    let mut explanation = db
-        .query_row(
+    // Explicit offline answers show evidence, not cached model prose.
+    let mut explanation = if offline.is_some() {
+        None
+    } else {
+        db.query_row(
             "SELECT answer FROM study_notes WHERE q=? AND digest=?",
             params![q, digest],
             |r| r.get::<_, String>(0),
         )
-        .optional()?;
-    if model && !sources.is_empty() && explanation.is_none() {
+        .optional()?
+    };
+    if offline.is_none() && model && !sources.is_empty() && explanation.is_none() {
         match explain(app, q, &sources).await {
             Ok(s) => {
                 db.execute(
@@ -658,6 +776,7 @@ pub async fn ask(app: &Presence, m: &Memory, q: &str, model: bool) -> Result<Ans
         .collect::<Vec<_>>()
         .join("\n\n");
     Ok(Answer {
+        offline: offline.is_some(),
         text,
         sources,
         pending,
@@ -694,7 +813,11 @@ pub async fn refresh(m: &Memory) -> Result<String> {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for url in urls {
-            if let Some(ch) = rust::BOOK.iter().find(|c| c.url() == url) {
+            if let Some(ch) = rust::BOOK
+                .iter()
+                .chain(rust::GUIDES)
+                .find(|c| c.url() == url)
+            {
                 add(*ch)
             }
         }
@@ -722,15 +845,188 @@ pub async fn refresh(m: &Memory) -> Result<String> {
     Ok(notes.join("\n"))
 }
 
+// Project-local evidence. The task already holds the writer lock, so never
+// call ask() here or hold a SQLite connection across a network request.
+pub(crate) fn automatic_topic(m: &Memory, task: &str) -> Result<Option<String>> {
+    let db = m.db()?;
+    if !connected(&db)? || sensitive(task) || offline_topic(task).is_some() {
+        return Ok(None);
+    }
+    let chapters = rust::chapters(task);
+    if let Some(chapter) = chapters.first() {
+        if let Some(alias) = chapter.aliases.split_whitespace().next() {
+            return Ok(Some(format!("{} {alias}", chapter.lang)));
+        }
+    }
+    let mut terms = Vec::new();
+    let mut lookup =
+        db.prepare("SELECT EXISTS(SELECT 1 FROM study_fts WHERE study_fts MATCH ?)")?;
+    for word in crate::meaning::terms(task) {
+        if word.len() < 3
+            || matches!(
+                word.as_str(),
+                "explica"
+                    | "crea"
+                    | "archivo"
+                    | "proyecto"
+                    | "como"
+                    | "codigo"
+                    | "quiero"
+                    | "usar"
+                    | "puedes"
+                    | "necesito"
+                    | "estudia"
+                    | "aplica"
+                    | "implementa"
+                    | "documentacion"
+                    | "libro"
+            )
+        {
+            continue;
+        }
+        if lookup.query_row([format!("\"{word}\"")], |r| r.get::<_, bool>(0))? {
+            terms.push(word);
+            if terms.len() == 3 {
+                break;
+            }
+        }
+    }
+    let topic = terms.join(" ");
+    Ok((!groups(&topic).is_empty()).then_some(topic))
+}
+
+pub(crate) async fn learn(m: &Memory, task: &str, topic: &str) -> Result<Value> {
+    let q = normalize(topic);
+    let q = q.trim();
+    if q.is_empty()
+        || q.len() > 160
+        || sensitive(task)
+        || sensitive(topic)
+        || groups(q).is_empty()
+        || !groups(q).iter().any(|group| {
+            group
+                .iter()
+                .any(|w| normalize(task).split_whitespace().any(|v| v == w))
+        })
+    {
+        return Ok(json!({"estado":"Se necesita un tema breve relacionado con el objetivo"}));
+    }
+    let allow_web = {
+        let db = m.db()?;
+        if !connected(&db)? {
+            return Ok(
+                json!({"estado":"Biblioteca privada. Para compartir lecturas en este proyecto usa :biblioteca contexto si"}),
+            );
+        }
+        online(&db)? && offline_topic(task).is_none()
+    };
+    let chapters = rust::chapters(q);
+    let mut stale = false;
+    if allow_web && !chapters.is_empty() {
+        let client = rust::client()?;
+        for chapter in chapters.into_iter().take(2) {
+            stale |= rust::update(&client, m, chapter, false).await.is_err();
+        }
+    }
+    let db = open(m)?;
+    if !connected(&db)? {
+        return Ok(Value::Null);
+    }
+    let (sources, reason, pending) = evaluate(&db, q, stale)?;
+    if pending
+        || sources
+            .iter()
+            .any(|s| sensitive(&s.text) || sensitive(&s.title))
+    {
+        return Ok(json!({"tema":q,"estado":reason,"pendiente":true}));
+    }
+    let key = digest(&sources);
+    let saved: Option<String> = db
+        .query_row(
+            "SELECT answer FROM study_notes WHERE q=? AND digest=?",
+            params![q, key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let excerpt = sources
+        .iter()
+        .take(2)
+        .enumerate()
+        .map(|(i, s)| s.cite(i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Store extracts separately from model syntheses so :explicar can still
+    // generate and verify its own answer for the same topic.
+    let prior: Option<String> = db
+        .query_row(
+            "SELECT body FROM study_extracts WHERE q=? AND digest=?",
+            params![q, key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if prior.is_none() {
+        db.execute(
+            "INSERT OR REPLACE INTO study_extracts VALUES(?,?,?)",
+            params![q, key, excerpt],
+        )?;
+    }
+    Ok(
+        json!({"tema":q,"estado":reason,"reutilizada":prior.is_some(),"pasajes":prior.unwrap_or(excerpt),"sintesis":saved.map(|s|clip(&s,900))}),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_mode_does_not_strip_the_subject() {
+        assert_eq!(
+            offline_topic("Préstamos en Rust, sin conexión.").as_deref(),
+            Some("Préstamos en Rust")
+        );
+        assert_eq!(
+            offline_topic("Préstamos en Rust sin consultar internet").as_deref(),
+            Some("Préstamos en Rust")
+        );
+        assert_eq!(
+            offline_topic("Préstamos en Rust sin recurrir a internet.").as_deref(),
+            Some("Préstamos en Rust")
+        );
+        assert!(offline_topic("Aplicaciones sin conexión").is_none());
+    }
+
     #[test]
     fn study_keeps_agent_work_separate() {
         assert!(question("Investiga este proyecto y corrige el texto").is_none());
         assert!(question("Añade un botón al chat").is_none());
         assert!(question("¿Qué dice mi PDF sobre préstamos en Rust?").is_some());
         assert!(question("Estudia Rust ownership").is_some());
+        assert_eq!(
+            question(
+                "En mis libros, busca el fragmento sobre capilaridad sin recurrir a internet."
+            ),
+            Some("capilaridad sin recurrir a internet.")
+        );
+        assert_eq!(
+            question("Busca en mis documentos de estudio convección, sin consultar internet."),
+            Some("convección, sin consultar internet.")
+        );
+        assert_eq!(
+            question("Encuentra en mis apuntes de estudio cómo funciona la tara."),
+            Some("cómo funciona la tara.")
+        );
+        assert!(question("Busca en mis documentos el informe de enero").is_none());
+        assert!(question("No busques en mis documentos de estudio convección.").is_none());
+        assert!(question("Localiza en mi biblioteca convección; cambia el proyecto").is_none());
+        assert_eq!(
+            question("¿Podrías consultar en mis apuntes cómo actúa sobre el tungsteno?"),
+            Some("el tungsteno?")
+        );
+        assert!(question("¿Podrías consultar en mis documentos la nómina?").is_none());
+        assert!(
+            question("¿Podrías consultar en mis apuntes el tungsteno y borra la nota?").is_none()
+        );
     }
     #[test]
     fn study_model_requires_a_real_span_and_valid_ref() {

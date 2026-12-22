@@ -42,6 +42,8 @@ pub struct Item {
     #[serde(default)]
     reminder: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     charge: Option<Condition>,
     stage: Stage,
     note: String,
@@ -78,6 +80,7 @@ impl Item {
             priority: "normal".into(),
             due: None,
             reminder: false,
+            repeat_seconds: None,
             charge: None,
             stage: Pendiente,
             note: String::new(),
@@ -108,6 +111,12 @@ impl Item {
                 .all(|v| !v.contains(char::is_control) && !sensitive(v)),
             "Revisa la tarea. Usa un título de hasta 400 caracteres, sin secretos ni comandos."
         );
+        ensure!(
+            self.repeat_seconds.is_none_or(|n| self.reminder
+                && self.due.is_some()
+                && (3600..=31536000).contains(&n)),
+            "La recurrencia requiere un aviso con fecha e intervalo válido."
+        );
         if self.path.is_empty() {
             ensure!(
                 self.marker.is_empty() && self.mode != Mode::Verificar,
@@ -122,6 +131,24 @@ impl Item {
             );
         }
         Ok(())
+    }
+    fn next_occurrence(&self, at: u64) -> Option<Self> {
+        let interval = self.repeat_seconds.filter(|n| *n > 0)?;
+        let due = self.due?;
+        let next = if due > at {
+            due.checked_add(interval)?
+        } else {
+            due.checked_add(((at - due) / interval + 1).checked_mul(interval)?)?
+        };
+        if next > 253402300799 {
+            return None;
+        }
+        let mut item = self.clone();
+        item.id = 0;
+        item.due = Some(next);
+        item.stage = Pendiente;
+        item.note.clear();
+        Some(item)
     }
     fn rank(&self, at: u64) -> (bool, u8, u64, u32) {
         (
@@ -178,6 +205,9 @@ impl Item {
         if let Some(c) = self.charge {
             line.push_str(&format!(" · {} · requiere revisión", c.label()));
         }
+        if let Some(interval) = self.repeat_seconds {
+            line.push_str(&format!(" · cada {} horas", interval / 3600));
+        }
         if let Some(due) = self.due {
             let when: String = db.query_row(
                 "SELECT strftime('%Y-%m-%d %H:%M',?1,'unixepoch','localtime')",
@@ -224,7 +254,13 @@ impl Board {
         &self,
         battery: Option<&Battery>,
     ) -> std::collections::BTreeMap<u32, &'static str> {
-        let stamp = now();
+        self.events_at(battery, now())
+    }
+    fn events_at(
+        &self,
+        battery: Option<&Battery>,
+        stamp: u64,
+    ) -> std::collections::BTreeMap<u32, &'static str> {
         self.items
             .iter()
             .filter_map(|t| {
@@ -378,6 +414,62 @@ pub fn context(db: &Connection, task_id: Option<u32>) -> Result<Value> {
     Ok(
         json!({"activo":active,"siguiente":b.next_at(at).map(|t|t.id),"tareas":open.into_iter().take(5).map(|i|json!({"id":i.id,"titulo":clip(&i.title,120),"estado":i.stage,"prioridad":i.priority,"vence":i.due,"aviso":i.reminder,"depende":i.after})).collect::<Vec<_>>() }),
     )
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct AddReceipt {
+    pub(crate) id: u32,
+    title: String,
+}
+
+fn add_receipt(db: &Connection, key: &str) -> Result<Option<AddReceipt>> {
+    let data: Option<String> = db
+        .query_row("SELECT value FROM prefs WHERE key=?1", [key], |r| r.get(0))
+        .optional()?;
+    Ok(data.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+
+/// A typed local operation: no models, reminders, commands or approvals.
+pub(crate) fn add_once(m: &Memory, operation: &str, title: &str) -> Result<Option<AddReceipt>> {
+    ensure!(
+        projects::valid_id(operation) && operation.len() >= 16,
+        "ID de operación inválido (16–48 caracteres)"
+    );
+    let title = title.trim();
+    let item = Item::new(title);
+    item.validate()?;
+    let key = format!("agenda:add:{operation}");
+    let mut db = m.db()?;
+    // A committed retry is read-only, even while another task owns the project.
+    if let Some(receipt) = add_receipt(&db, &key)? {
+        return Ok((receipt.title == title).then_some(receipt));
+    }
+    let _guard = m.lock()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // A different process may have committed between the read and the lock.
+    if let Some(receipt) = add_receipt(&tx, &key)? {
+        return Ok((receipt.title == title).then_some(receipt));
+    }
+    ensure!(
+        !Memory::latest(&tx, 1, None)?
+            .pop()
+            .is_some_and(|r| r.status == "pending"),
+        "Revisa primero el plan pendiente."
+    );
+    let mut b = read(&tx)?;
+    let id = b.add(item)?;
+    b.store(&tx)?;
+    let receipt = AddReceipt {
+        id,
+        title: title.into(),
+    };
+    tx.execute(
+        "INSERT INTO prefs(key,value) VALUES(?1,?2)",
+        rusqlite::params![key, serde_json::to_string(&receipt)?],
+    )?;
+    tx.execute("INSERT INTO prefs VALUES('cursor',hex(randomblob(8))) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
+    tx.commit()?;
+    Ok(Some(receipt))
 }
 
 /// The task transition, the check and the run are committed together.
@@ -679,17 +771,115 @@ pub fn in_project(store: &Store, raw: &str) -> Result<Option<(String, String)>> 
 }
 enum Command<'a> {
     Show,
+    ShowReminders,
     Add(&'a str, bool),
+    ScheduledReminder {
+        title: &'a str,
+        clock: &'a str,
+        day: &'static str,
+    },
     Charged(&'a str, Condition),
     Plan(&'a str),
     Edit(&'static str, String),
     Step(&'a str),
+}
+
+fn requested_reminder(q: &str) -> Option<&str> {
+    if q.contains(['?', '¿', '|', ';']) || q.contains("=>") {
+        return None;
+    }
+    let q = strip(q, &["necesito", "quiero", "quisiera"])?;
+    let q = strip(q, &["que"])?;
+    let q = strip(q, &["me"])?;
+    let q = strip(q, &["avises", "recuerdes", "notifiques"])?;
+    let title = strip(q, &["para", "de"]).unwrap_or(q);
+    (!title.is_empty()).then_some(title)
+}
+
+fn scheduled_reminder(q: &str) -> Option<Command<'_>> {
+    if q.contains(['?', '¿', '|', ';']) || q.contains("=>") {
+        return None;
+    }
+    let rest = strip(q, &["a las", "a la"])?;
+    let (clock, rest) = rest.split_once(' ')?;
+    let rest = strip(rest.trim_start(), &["de"])?;
+    let (day, rest) = rest.split_once(' ')?;
+    let day = match fold(day.trim_end_matches(',')).as_str() {
+        "hoy" => "hoy",
+        "manana" => "manana",
+        _ => return None,
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+    let title = requested_reminder(rest)
+        .or_else(|| {
+            strip(
+                rest,
+                &[
+                    "necesito un recordatorio para",
+                    "pon un recordatorio para",
+                    "programa un recordatorio para",
+                    "recuerdame",
+                    "avisame",
+                ],
+            )
+        })?
+        .trim_end_matches('.')
+        .trim_end();
+    if title.is_empty() {
+        return None;
+    }
+    Some(Command::ScheduledReminder { title, clock, day })
+}
+// Scope these read-only aliases to the selected project. Date filters, names
+// and compound requests are not treated as an unfiltered agenda query.
+fn reminder_listing(q: &str) -> bool {
+    if q.len() > 240 || q.contains([':', ';', '|', '/', '&', '\\']) {
+        return false;
+    }
+    let n = crate::intent::normalize(q);
+    let n = n.trim();
+    let n = n.strip_suffix(" por favor").unwrap_or(n);
+    let words = n.split_whitespace().collect::<Vec<_>>();
+    let tail = match words.as_slice() {
+        ["muestra" | "muestrame" | "ensena" | "ensename" | "lista" | "abre", tail @ ..]
+        | ["me", "muestras" | "ensenas", tail @ ..]
+        | ["quiero", "ver" | "repasar" | "revisar", tail @ ..]
+        | ["que", tail @ ..] => tail,
+        _ => return false,
+    };
+    matches!(
+        tail,
+        ["mis" | "los", "avisos" | "recordatorios"]
+            | [
+                "mis" | "los",
+                "avisos" | "recordatorios",
+                "pendientes" | "programados"
+            ]
+            | ["la" | "mi", "lista", "de", "avisos" | "recordatorios"]
+            | ["la", "lista", "de", "mis", "avisos" | "recordatorios"]
+            | ["avisos" | "recordatorios", "quedan", "pendientes"]
+            | ["avisos" | "recordatorios", "tengo"]
+            | [
+                "avisos" | "recordatorios",
+                "tengo",
+                "pendientes" | "programados"
+            ]
+    )
 }
 fn command(raw: &str) -> Option<Command<'_>> {
     if raw.len() > 24000 || raw.contains('\n') {
         return None;
     }
     let q = request(raw);
+    if let Some(reminder) = scheduled_reminder(raw.trim()) {
+        return Some(reminder);
+    }
+    if let Some(title) = requested_reminder(raw.trim()) {
+        return Some(Command::Add(title, true));
+    }
+    if reminder_listing(q) {
+        return Some(Command::ShowReminders);
+    }
     if let Some((title, c)) = energy_request(q) {
         return Some(Command::Charged(
             strip(
@@ -795,6 +985,10 @@ fn command(raw: &str) -> Option<Command<'_>> {
             "avisame de",
             "avisame",
             "crea un recordatorio para",
+            "pon un aviso para",
+            "pon un recordatorio para",
+            "programa un recordatorio para",
+            "programa un aviso para",
         ],
     ) {
         return Some(Command::Add(v, true));
@@ -873,6 +1067,43 @@ fn command(raw: &str) -> Option<Command<'_>> {
     }
     None
 }
+pub(crate) const TITLE_QUESTION: &str = "Elegir título para la tarea";
+
+pub(crate) fn title_reply(m: &Memory, q: &str) -> Result<Option<String>> {
+    if q.starts_with(':') || q.contains(['?', '¿', '|', '\n']) || recognized(q) {
+        return Ok(None);
+    }
+    let Some(prev) = m
+        .last()?
+        .filter(|r| r.status == "waiting" && r.goal == TITLE_QUESTION)
+    else {
+        return Ok(None);
+    };
+    let title = q.trim();
+    let n = crate::intent::normalize(title);
+    let explicit = n.trim_start().starts_with("titulo ");
+    let infinitive = n
+        .split_whitespace()
+        .next()
+        .is_some_and(|v| v.len() > 3 && ["ar", "er", "ir"].iter().any(|end| v.ends_with(end)));
+    if !explicit
+        && (!infinitive
+            || crate::intent::self_ref(&n)
+            || crate::intent::has(
+                &n,
+                "hola|gracias|adios|cancelar|salir|olvidar|detener|no|ayer|como|puedes|quiero|hoy",
+            ))
+    {
+        return Ok(None);
+    }
+    let value = if explicit {
+        title.split_once([' ', ':']).map_or("", |(_, v)| v.trim())
+    } else {
+        title
+    };
+    Ok((!value.is_empty()).then(|| format!(":responder {} {value}", prev.id)))
+}
+
 pub fn recognized(raw: &str) -> bool {
     command(raw).is_some()
 }
@@ -899,6 +1130,47 @@ fn number(s: &str) -> Result<u32> {
         .filter(|v| *v > 0)
         .context("Indica el número de tarea. Por ejemplo, «ejecuta la tarea 2».")
 }
+/// Restringe la sesión al plan cuyo primer paso eligió el usuario.
+pub fn workflow_ids(m: &Memory, root: u32) -> Result<Vec<u32>> {
+    let b = read(&m.db()?)?;
+    let first = b.get(root)?;
+    ensure!(
+        !first.group.is_empty() && first.after.is_none() && !first.reminder,
+        "Elige el primer paso de un plan."
+    );
+    let mut ids = vec![root];
+    for t in b.items.iter().skip(root as usize) {
+        if !t.reminder && t.group == first.group && t.after.is_some_and(|p| ids.contains(&p)) {
+            ids.push(t.id);
+        }
+    }
+    Ok(ids)
+}
+
+#[derive(PartialEq, Eq)]
+pub enum WorkflowStep {
+    Complete,
+    Ready,
+    Barrier(&'static str),
+}
+
+/// No confundir una respuesta exitosa con un entregable realmente comprobado.
+pub fn workflow_step(m: &Memory, id: u32) -> Result<WorkflowStep> {
+    let b = read(&m.db()?)?;
+    let t = b.get(id)?;
+    if !b.ready(t) {
+        return Ok(WorkflowStep::Barrier("dependency"));
+    }
+    Ok(match t.stage {
+        Hecha if !t.path.is_empty() && !t.clone().verify(m) => WorkflowStep::Barrier("stale"),
+        Hecha => WorkflowStep::Complete,
+        Pendiente if !t.reminder => WorkflowStep::Ready,
+        Aprobacion => WorkflowStep::Barrier("approval"),
+        Revision => WorkflowStep::Barrier("review"),
+        _ => WorkflowStep::Barrier("blocked"),
+    })
+}
+
 pub fn select(m: &Memory, raw: &str) -> Result<Option<(u32, String)>> {
     let Some(Command::Step(arg)) = command(raw) else {
         return Ok(None);
@@ -996,6 +1268,8 @@ fn task(db: &Connection, raw: &str, reminder: bool) -> Result<Item> {
         let field = fold(v);
         match field.as_str() {
             "alta" | "normal" | "baja" => t.priority = field,
+            "diario" if reminder => t.repeat_seconds = Some(86400),
+            "semanal" if reminder => t.repeat_seconds = Some(604800),
             "cargador" if !reminder => t.charge = Some(Condition::Connected),
             "cargando" if !reminder => t.charge = Some(Condition::Charging),
             "" => (),
@@ -1071,9 +1345,30 @@ pub(crate) fn literal(title: &str) -> Option<(String, String)> {
         ],
     )?;
     let (file, text) = rest.split_once(' ')?;
-    let text = strip(text, &["con el texto", "con el contenido", "con texto"])?;
+    let text = strip(
+        text,
+        &[
+            "con el texto exacto",
+            "con el contenido exacto",
+            "con el texto",
+            "con el contenido",
+            "con texto",
+        ],
+    )?;
     let file = file.trim_matches(['«', '»', '"', '`']);
-    let text = text.trim_matches(['«', '»', '"']);
+    let text = if let Some((_, end)) = [('«', '»'), ('“', '”'), ('"', '"')]
+        .into_iter()
+        .find(|(start, _)| text.starts_with(*start))
+    {
+        let body = text.chars().next()?.len_utf8();
+        let inner = text[body..].split_once(end)?;
+        if !matches!(inner.1, "" | ".") {
+            return None;
+        }
+        inner.0
+    } else {
+        text
+    };
     (file.contains('.') && !text.is_empty() && text.len() <= 500)
         .then(|| (file.into(), text.into()))
 }
@@ -1168,6 +1463,27 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
             r.reply = format!("{}\n\n{}", b.summary(&db)?, crate::journal::overview(m)?);
             return Ok(());
         }
+        Command::ShowReminders => {
+            let mut items = b
+                .items
+                .iter()
+                .filter(|t| t.reminder && t.stage != Hecha)
+                .collect::<Vec<_>>();
+            items.sort_by_key(|t| (t.due.unwrap_or(u64::MAX), t.id));
+            let mut lines = vec![format!(
+                "{} avisos pendientes de este proyecto.",
+                items.len()
+            )];
+            for item in items.iter().take(18) {
+                lines.push(item.describe(&db)?);
+            }
+            if items.len() > 18 {
+                lines.push(format!("{} más en el plan de Studio.", items.len() - 18));
+            }
+            r.evidence = "Lectura de avisos del proyecto".into();
+            r.reply = lines.join("\n");
+            return Ok(());
+        }
         Command::Plan(raw) => {
             let (goal, steps, origin) = decompose(app, m, r, raw, stop).await?;
             let mut lines = vec![goal.clone(), origin];
@@ -1192,8 +1508,20 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                     .push_str(" Activa los avisos del proyecto en :android si quieres recibirlos.");
             }
         }
+        Command::Add(raw, false) if !raw.chars().any(char::is_alphanumeric) => {
+            r.goal = TITLE_QUESTION.into();
+            r.need = Some(crate::continuity::Need::Details);
+            r.evidence = "Falta una respuesta".into();
+            r.reply="¿Qué título le pongo a la tarea? Puedes escribir «Revisar el informe» o «Título: Reunión de equipo».".into();
+            return Ok(());
+        }
         Command::Add(raw, reminder) => {
             let t = task(&db, raw, reminder)?;
+            let id = b.add(t)?;
+            r.reply = b.get(id)?.describe(&db)?;
+        }
+        Command::ScheduledReminder { title, clock, day } => {
+            let t = task(&db, &format!("{title} | {day} {clock}"), true)?;
             let id = b.add(t)?;
             r.reply = b.get(id)?.describe(&db)?;
         }
@@ -1225,6 +1553,7 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                     "Indica una sola tarea por mensaje."
                 );
             }
+            let item_was_pending = item.stage != Hecha;
             let t = &mut b.items[id as usize - 1];
             match op {
                 "block" => {
@@ -1272,6 +1601,7 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 }
                 "due" => {
                     t.due = if fold(detail) == "quitar" {
+                        t.repeat_seconds = None;
                         None
                     } else {
                         Some(due(&db, detail)?)
@@ -1279,8 +1609,27 @@ pub async fn respond(app: &Presence, m: &Memory, r: &mut Run, stop: &Notify) -> 
                 }
                 _ => bail!("Operación inválida"),
             }
-            r.reply = t.describe(&db)?;
+            let next = if matches!(op, "done" | "check") && item_was_pending && t.stage == Hecha {
+                t.next_occurrence(now())
+            } else {
+                None
+            };
             b.changed(id);
+            let next_id = if let Some(next) = next {
+                let next_id = b.add(next)?;
+                // Only the successor owns the recurrence, even if the old item is reopened.
+                b.items[id as usize - 1].repeat_seconds = None;
+                Some(next_id)
+            } else {
+                None
+            };
+            r.reply = b.get(id)?.describe(&db)?;
+            if let Some(next_id) = next_id {
+                r.reply.push_str(&format!(
+                    "\nPróximo aviso · {}",
+                    b.get(next_id)?.describe(&db)?
+                ));
+            }
         }
         Command::Step(_) => bail!("Indica una tarea válida."),
     }
@@ -1471,6 +1820,97 @@ mod tests {
     use super::*;
 
     #[test]
+    fn subordinate_reminder_uses_the_same_deadline_validation() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let prompt = "Quisiera que me notifiques para retirar el sello Álamo mañana a las 14:52.";
+        let Some(Command::Add(title, true)) = command(prompt) else {
+            panic!("No se reconoció un aviso");
+        };
+        let item = task(&db, title, true)?;
+        assert_eq!(item.title, "retirar el sello Álamo");
+        assert_eq!(item.due, Some(due(&db, "mañana a las 14:52")?));
+        assert!(task(&db, "retirar el sello", true).is_err());
+        assert!(command("No quiero que me avises para salir mañana a las 08:00.").is_none());
+        assert!(command("¿Quiero que me avises para salir mañana a las 08:00?").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_leading_deadline_keeps_the_reminder_title_and_exact_time() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        for (prompt, expected) in [
+            (
+                "A las 07:40 de mañana, recuérdame recoger la carpeta Índigo.",
+                "mañana a las 07:40",
+            ),
+            (
+                "A las 20:05 de hoy necesito un recordatorio para recoger la carpeta Índigo.",
+                "hoy a las 20:05",
+            ),
+        ] {
+            let Some(Command::ScheduledReminder { title, clock, day }) = command(prompt) else {
+                panic!("No se reconoció el plazo inicial: {prompt}");
+            };
+            let item = task(&db, &format!("{title} | {day} {clock}"), true)?;
+            assert_eq!(item.title, "recoger la carpeta Índigo");
+            assert_eq!(item.due, Some(due(&db, expected)?));
+        }
+        assert!(command("¿A las 10:00 de hoy necesito un recordatorio para salir?").is_none());
+        assert!(command("A las 10:00 de hoy no necesito un recordatorio para salir.").is_none());
+        assert!(task(&db, "recoger la carpeta | manana 25:12", true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn parses_explicit_reminders_with_a_due_time() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        let before = now() + 120;
+        for prompt in [
+            "Pon un aviso para revisar el cuaderno en 2 minutos",
+            "Programa un recordatorio para revisar el cuaderno en 2 minutos",
+            "Pon un recordatorio para revisar el cuaderno en 2 minutos",
+            "Programa un aviso para revisar el cuaderno en 2 minutos",
+        ] {
+            let Some(Command::Add(title, true)) = command(prompt) else {
+                panic!("No se reconoció el aviso: {prompt}");
+            };
+            let item = task(&db, title, true)?;
+            assert_eq!(item.title, "revisar el cuaderno");
+            assert!(item
+                .due
+                .is_some_and(|due| (before..=now() + 120).contains(&due)));
+        }
+        assert!(command("No pongas un aviso para revisar el cuaderno en 2 minutos").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn lists_reminders_without_swallowing_another_action() {
+        for prompt in [
+            "Muéstrame mis avisos programados.",
+            "¿Qué recordatorios tengo pendientes?",
+            "Quiero ver los recordatorios por favor",
+        ] {
+            assert!(
+                matches!(command(prompt), Some(Command::ShowReminders)),
+                "{prompt}"
+            );
+        }
+        for prompt in [
+            "No abras los avisos",
+            "Muestra mis avisos de mañana",
+            "Muestra los avisos y elimina el vencido",
+            "Muestra mis avisos: edita el primero",
+            "Muestra mis tareas",
+        ] {
+            assert!(
+                !matches!(command(prompt), Some(Command::ShowReminders)),
+                "{prompt}"
+            );
+        }
+    }
+
+    #[test]
     fn una_condicion_de_carga_no_es_parte_del_titulo() {
         for text in [
             "crea una tarea cuando conecte el cargador: leer Rust",
@@ -1498,6 +1938,36 @@ mod tests {
         assert!(recognized("¿Puedes añadir una tarea para hoy?"));
         assert!(recognized("¿Qué tengo pendiente?"));
         assert!(recognized("Recuérdame revisar la web mañana"));
+    }
+
+    #[test]
+    fn reminder_events_respect_deadline_and_completion() {
+        let mut board = Board::default();
+        let mut item = Item::new("Revisar proyecto");
+        item.reminder = true;
+        item.due = Some(100);
+        let id = board.add(item).unwrap();
+        assert!(board.events_at(None, 99).is_empty());
+        assert_eq!(board.events_at(None, 100).get(&id), Some(&"Aviso vencido"));
+        board.items[0].stage = Hecha;
+        assert_eq!(
+            board.events_at(None, 101).get(&id),
+            Some(&"Tarea terminada")
+        );
+    }
+
+    #[test]
+    fn recurring_reminder_skips_missed_intervals() {
+        let c = Connection::open_in_memory().unwrap();
+        let mut t = task(&c, "revisar | mañana | diario", true).unwrap();
+        t.due = Some(100);
+        let next = t.next_occurrence(200000).unwrap();
+        assert_eq!(next.due, Some(259300));
+        assert_eq!(next.stage, Pendiente);
+        assert_eq!(next.repeat_seconds, Some(86400));
+        t.repeat_seconds = Some(0);
+        assert!(t.next_occurrence(200000).is_none());
+        assert!(t.validate().is_err());
     }
 
     #[test]
@@ -1596,6 +2066,13 @@ mod tests {
         .unwrap();
         assert_eq!(t.path, "Nota.txt");
         assert_eq!(t.marker, "Nos vemos mañana");
+        assert_eq!(
+            literal("Crea un archivo nota.txt con el texto exacto «Cielo».")
+                .unwrap()
+                .1,
+            "Cielo"
+        );
+        assert!(literal("Crea nota.txt con el texto «Cielo» y otra cosa").is_none());
         assert_eq!(t.due, None);
     }
 }

@@ -65,6 +65,11 @@ impl Status {
         ensure!(!self.model_hold, "{MODEL_HOLD}");
         Ok(())
     }
+    pub fn evidence(&self) -> serde_json::Value {
+        serde_json::json!({"scope":"dem_local","contained":self.paused(),
+            "custom_studio":self.custom(),"integrity_checked":!self.paused(),
+            "model_hold":self.model_hold,"recent_events":self.events.len()})
+    }
     pub fn summary(&self) -> String {
         let label = if self.paused() {
             "En contención"
@@ -136,8 +141,10 @@ pub fn status(root: &Path) -> Result<Status> {
         .context("No se pudo leer la protección")?;
     ensure!(
         s.generation.len() == 32
+            && s.generation.bytes().all(|b| b.is_ascii_hexdigit())
             && s.events.len() <= 32
-            && (s.active.is_empty() || s.active.len() == 64),
+            && (s.active.is_empty()
+                || (s.active.len() == 64 && s.active.bytes().all(|b| b.is_ascii_hexdigit()))),
         "Registro de protección inválido."
     );
     Ok(s)
