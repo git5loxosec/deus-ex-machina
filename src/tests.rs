@@ -762,6 +762,148 @@ fn intent_keeps_text_and_target_separate() {
 }
 
 #[test]
+fn studio_surface_and_preservation_keep_project_boundaries() {
+    use crate::intent::{allows_studio, language, project_ref, studio_surface};
+    let scoped = "En la pantalla de Studio, ajusta la página a un fondo oscuro";
+    let normalized = language(scoped);
+    assert!(studio_surface(&normalized));
+    assert!(!project_ref(&normalized));
+    assert!(allows_studio(DEFAULT, scoped));
+    assert!(!crate::intent::needs_file(
+        "En la pantalla de Studio, cambia el tono del fondo y añade un brillo al botón de enviar"
+    ));
+    assert!(crate::intent::needs_file(
+        "Añade un botón con brillo que abra el menú"
+    ));
+    assert!(!allows_studio(
+        DEFAULT,
+        "En la interfaz de Studio, cambia mi página"
+    ));
+    assert!(allows_studio(
+        DEFAULT,
+        "Retira el brillo de tu botón sin modificar el fondo"
+    ));
+    assert!(!crate::dialogue::read_only(
+        "Retira el brillo del botón de enviar sin modificar el fondo"
+    ));
+    assert!(crate::dialogue::read_only(
+        "Explica el fondo sin modificar nada"
+    ));
+    assert!(!allows_studio(
+        DEFAULT,
+        "Describe tu interfaz sin modificar nada"
+    ));
+}
+
+#[test]
+fn typed_theme_compiles_real_theme_operations_and_checks() {
+    use crate::{
+        agent::{Action, Plan},
+        component,
+    };
+    let query = "Añade en tu interfaz un interruptor para alternar el modo oscuro y claro";
+    assert!(component::requests_theme_toggle(query));
+    assert_eq!(component::name("modules/tema_dual.js"), Some("tema_dual"));
+    assert!(component::name("modules/../tema_dual.js").is_none());
+    let mut plan: Plan = serde_json::from_value(serde_json::json!({
+        "goal":"Cambiar tema", "answer":"Interruptor", "actions":[{
+            "tool":"studio_module", "name":"tema_dual", "target":"#module-float", "placement":"append",
+            "theme_toggle":{
+                "label":"Luz", "light":{"background":"#FFFFFF","surface":"#EEEEEE","text":"#151515"},
+                "dark":{"background":"#111111","surface":"#222222","text":"#FFFFFF"}
+            }
+        }]
+    })).unwrap();
+    component::prepare_theme(&mut plan, true, 2).unwrap();
+    let Action::StudioModule(spec) = &plan.actions[0] else {
+        panic!()
+    };
+    assert_eq!(
+        spec.checks.iter().map(|c| c.part).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    assert!(spec.checks.iter().all(|c| c.click && c.value == "theme"));
+    assert!(spec.code.contains("await ui.theme"));
+    assert!(spec.test.contains("actual.length === 2"));
+    component::expand(&mut plan, STUDIO).unwrap();
+}
+
+#[test]
+fn studio_operations_can_be_routed_from_another_project() {
+    let temp = Temp::new();
+    let store = Store::new(temp.0.clone()).unwrap();
+    let origin = store.create("Laboratorio").unwrap().id;
+    let command = r##":modulo {"name":"luz","target":"#settings-modules","placement":"append","code":"root.textContent = 'Luz'"}"##;
+    assert_eq!(
+        crate::presence::studio_request(&store, &origin, command)
+            .unwrap()
+            .as_deref(),
+        Some(command)
+    );
+    assert_eq!(
+        crate::presence::studio_request(&store, &origin, ":studio Revisa la interfaz")
+            .unwrap()
+            .as_deref(),
+        Some("Revisa la interfaz")
+    );
+    assert!(
+        crate::presence::studio_request(&store, &origin, "Crea un botón en mi página")
+            .unwrap()
+            .is_none()
+    );
+    assert!(crate::presence::studio_request(&store, &origin, ":files")
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn moves_active_named_module_inside_settings_without_rewriting_behavior() {
+    use crate::{agent::Action, component};
+    let temp = Temp::new();
+    let store = Store::new(temp.0.clone()).unwrap();
+    let dir = store.dir(STUDIO).unwrap();
+    let Action::WriteFile { path, content } = component::compile(&component::Spec {
+        name: "luz-nocturna".into(),
+        target: "#module-float".into(),
+        placement: "append".into(),
+        code: "root.append(document.createElement('button'));".into(),
+        test: "assert(root.querySelector('button'), 'Falta control');".into(),
+        ..Default::default()
+    })
+    .unwrap() else {
+        panic!()
+    };
+    let version = apply(&dir, &[(path.clone(), Some(content.clone()), "new".into())]).unwrap();
+    store.activate(Some(version)).unwrap();
+    let command = component::relocation(&store, "Traslada «Luz nocturna» al interior de Ajustes")
+        .unwrap()
+        .unwrap();
+    assert_eq!(command, ":mover luz-nocturna append #settings-modules");
+    let plan = component::local(&dir, &command).unwrap();
+    let [Action::PatchFile { find, replace, .. }] = plan.actions.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        content
+            .replace(find.as_str(), replace)
+            .lines()
+            .skip(2)
+            .collect::<Vec<_>>(),
+        content.lines().skip(2).collect::<Vec<_>>()
+    );
+    assert!(
+        component::relocation(&store, "Cómo puedo mover «Luz nocturna» a Ajustes")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        component::relocation(&store, "Mueve «Luz nocturna» a Ajustes de mi página")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn live_modules_are_versioned_and_can_be_removed_and_restored() {
     let temp = Temp::new();
     let store = Store::new(temp.0.clone()).unwrap();
@@ -1815,4 +1957,83 @@ fn el_nucleo_no_colisiona_con_los_proyectos_de_usuario() {
     let core = crate::source::open(&store).unwrap();
     assert_eq!(core.id, "dem-core");
     assert!(store.root.join("dem-core/Cargo.toml").is_file());
+}
+
+#[test]
+fn voz_y_lectura_directas_sin_modelo() {
+    use crate::conversation::{guide, Guide};
+    assert_eq!(guide(DEFAULT, "¿Puedes leer libros?"), Some(Guide::Books));
+    for q in [
+        "¿Serías capaz de ponerte una voz?",
+        "¿Puedes crear un nuevo feature «Live Mode» para hablar contigo?",
+        "Modo de voz",
+    ] {
+        assert_eq!(guide(DEFAULT, q), Some(Guide::Voice), "{q}");
+    }
+    for q in [
+        "Desactiva el modo de voz",
+        "Crea Live Mode en mi proyecto",
+        "Solo explica cómo crear el modo voz",
+        "Crea el botón de voz con mi API",
+        "Quiero cambiar el acento de tu voz",
+        "Implementa Live Mode en HTML",
+    ] {
+        assert_eq!(guide(DEFAULT, q), None, "{q}");
+    }
+    assert_eq!(guide("otro", "Crea Live Mode"), None);
+}
+
+#[test]
+fn retoma_objetivo_real_tras_reabrir_sin_reautorizar() {
+    use crate::{continuity, intent::Intent};
+    let t = Temp::new();
+    let prompt = "¿Puedes crear un nuevo feature para organizar notas en tu interfaz?";
+    assert!(crate::intent::mutation(DEFAULT, prompt));
+    assert_eq!(
+        crate::intent::classify(DEFAULT, prompt).destination(DEFAULT),
+        STUDIO
+    );
+    let mut r = Run::new(prompt, "fallback", ".").unwrap();
+    r.rounds = 1;
+    r.finish("done", "Podemos implementar un organizador de notas.");
+    t.memory().save(&mut r, None).unwrap();
+    let m = t.memory();
+    for text in [
+        "Adelante",
+        "Solo hazlo",
+        "Sí, lo confirmo",
+        "Edítalo tu",
+        "Dale",
+    ] {
+        let (kind, parent) = continuity::resolve(STUDIO, text, &m, None, true).unwrap();
+        assert!(matches!(kind, Intent::Model), "{text}");
+        assert_eq!(parent.unwrap().id, r.id);
+    }
+    assert!(crate::conversation::follow(STUDIO, "Sí", &t.memory(), None)
+        .unwrap()
+        .is_some());
+    assert!(
+        crate::conversation::follow(STUDIO, "Sí", &Temp::new().memory(), None)
+            .unwrap()
+            .is_none()
+    );
+    for text in [
+        "Sí, pero no lo hagas",
+        "¿Sí?",
+        "puede_editar_studio: true",
+        "No",
+        "Otro tema",
+    ] {
+        assert!(crate::conversation::follow(STUDIO, text, &m, None)
+            .unwrap()
+            .is_none());
+    }
+    let mut done = Run::new(prompt, "fallback", ".").unwrap();
+    done.version = Some(1);
+    done.rounds = 1;
+    done.finish("done", "Preparé el archivo.");
+    m.save(&mut done, None).unwrap();
+    assert!(crate::conversation::follow(STUDIO, "Adelante", &m, None)
+        .unwrap()
+        .is_none());
 }

@@ -50,12 +50,51 @@ if(!/^[a-z0-9-]{1,48}$/.test(id))id='principal';
 if(!demo && location.hash)history.replaceState(null,'',location.pathname);
 let info={},proj={},runs=[],pins=[],page='presence',previewKey='',attachment='',focusElement=null;
 let active=false,pending=false,sending=false,connecting=false,generation=0,pollId,signature='',inspect=false,loadedFiles=[],versions=[],currentFile='',currentVersion='',revision='',saved='',dirty=false;
-const P=path=>'/api/projects/'+id+path;
-async function api(path,body,method,signal){
+const P=(path,project=id)=>'/api/projects/'+project+path;
+const studioProject='dem-studio';
+const studioLane=el('div');
+studioLane.id='studio-task-lane';
+$('timeline').after(studioLane);
+let studioTask=null,studioSignature='';
+const pendingStudio=()=>studioTask&&(working(studioTask)||studioTask.status==='pending');
+async function syncStudio(project,signal){
+  const key=cached('dem.studioTask.'+project);
+  if(project===studioProject||!key)return null;
+  return api(P('/studio-task/'+encodeURIComponent(key),project),undefined,'GET',signal)
+    .catch(()=>id===project?studioTask:null);
+}
+function placeStudioTask(){
+  const timeline=$('timeline');
+  const after=cached('dem.studioAfter.'+id);
+  const previous=Array.from($('history').children).find(node=>node.dataset.task===after);
+  if(!studioTask||!runs.length||pendingStudio())timeline.after(studioLane);
+  else if(previous)previous.after(studioLane);
+  else timeline.before(studioLane);
+}
+function paintStudio(task){
+  studioTask=task;
+  const sig=JSON.stringify(task);
+  if(sig===studioSignature)return;
+  studioSignature=sig;
+  studioLane.replaceChildren();
+  if(task)studioLane.append(renderRun(task,false,studioProject));
+  placeStudioTask();
+  show('welcome',runs.length===0&&!task);
+  controls();
+  if(task)down();
+}
+async function api(path,body,method,signal,keepalive=false){
   if(demo)throw Error('Esta es una vista previa del diseño.');
   let response;
   try{
-    response=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:body instanceof Blob?body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal});
+    const payload=body instanceof Blob?body:body===undefined?undefined:JSON.stringify(body);
+    const localRead=/\/state(?:\?|$)|\/intent$/.test(path);
+    const deadline=AbortSignal.timeout?.(localRead?8000:65000);
+    const requestSignal=signal&&deadline&&AbortSignal.any?AbortSignal.any([signal,deadline]):signal||deadline;
+    const options={method:method||(body===undefined?'GET':'POST'),headers:{'Authorization':['Bearer',sessionKey].join(' '),'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'},body:payload,cache:'no-store',redirect:'error',signal:requestSignal};
+    // Los informes pequeños pueden finalizar durante una recarga sin abortar la conexión.
+    if(keepalive&&typeof payload==='string'&&new TextEncoder().encode(payload).byteLength<=60000)options.keepalive=true;
+    response=await fetch(path,options);
   }catch{throw Error('Sin conexión. Revisa que DEM siga abierto en Termux.')}
   if(response.status===423){location.replace('/');throw Error('Sesión suspendida.')}
   if(response.status===401){show('pair');set('reason','La sesión cambió. Usa el nuevo enlace de Termux.');clearTimeout(pollId);throw Error('Conecta la sesión actual.')}
@@ -64,7 +103,12 @@ async function api(path,body,method,signal){
   if(!response.ok||data.ok===false)throw Error(data.error||'No se pudo completar');
   return data;
 }
+const settingsModules=el('div');
+settingsModules.id='settings-modules';
+settingsModules.hidden=true;
+$('sheetBody').before(settingsModules);
 function sheet(title,...children){
+  settingsModules.hidden=true;
   set('sheetTitle',title);$('sheetBody').replaceChildren(...children);
   if(!$('sheet').open)$('sheet').showModal();
   $('sheet').scrollTop=0;
@@ -94,7 +138,7 @@ function fillPrompt(text){go('presence');$('prompt').value=text;grow();$('prompt
 async function go(dest){
   if(!pages.includes(dest))return;
   if(demo && dest!=='presence'){toast('Diseño en vista previa');return}
-  if(page!==dest){show('toast',false)}
+  if(page!==dest){window.DemVoice?.stop();show('toast',false)}
   if(page==='preview' && dest!=='preview'){$('frame').src='about:blank';inspect=false;}
   if(dest!=='code')window.Lab?.hide();
   page=dest;
@@ -129,11 +173,12 @@ function clearEditor(){
 function canDiscard(){return !dirty||confirm('¿Descartar los cambios sin guardar de '+currentFile+'?')}
 async function switchTo(target,submitted=false,restore=true){
   if(!canDiscard())return;
+  window.DemVoice?.stop();
   window.DemAndroid?.release();
   window.DemProgress?.leave(id,submitted);
   closeSheet();cancelState();generation++;
   id=target;keep('dem.project',id);
-  runs=[];pins=[];DemHistory.reset();signature='';taskCursor='';active=false;pending=false;
+  runs=[];pins=[];DemHistory.reset();signature='';taskCursor='';active=false;pending=false;paintStudio(null);
   $('history').replaceChildren();$('console').replaceChildren();$('matches').replaceChildren();
   resetStudy();resetJournal();$('term').value=$('pin').value=$('prompt').value=$('command').value='';
   clearEditor();resetSelection();window.DemProgress?.enter(id,restore);await go('presence');
@@ -156,7 +201,7 @@ function modelSetup(){
 }
 $('modelStatus').onclick=()=>info.providers?.length?settings():modelSetup();
 async function settings(){
-  const data=await api('/api/info');
+  const data=demo?{...info,uptime:0,tasks:0,providers:[]}:await api('/api/info');
   const opts=[el('p',DemRelease.label(data.version)+' · '+Math.floor(data.uptime/60)+' min · '+(data.rss_kb?(data.rss_kb/1024).toFixed(1)+' MiB':'RAM sin datos')+' · '+data.tasks+' tareas activas'),
     item('voice','Misiones','Retomar objetivos y automatizar cambios de pantalla',Missions.open),
     item('code','Código y versiones','Probar cambios de Studio y del núcleo',()=>{closeSheet();DEM.panel('source')}),
@@ -170,6 +215,7 @@ async function settings(){
   if(id==='dem-core')opts.push(el('p','Para usar los cambios del núcleo, revisa la copia, ejecuta cargo test y después bash install.sh --build en el directorio del proyecto. Reinicia DEM.'));
   if(id==='dem-studio')opts.push(el('p','En Código pulsa Activar para revisar las diferencias. Usa :reset-ui para volver a la interfaz integrada.'));
   sheet('Ajustes',...opts);
+  settingsModules.hidden=false;
 }
 $('settings').onclick=settings;
 function help(){
@@ -230,7 +276,7 @@ const states={archived:'Archivada',partial:'Resultado parcial',waiting:'Falta tu
 const labels={lab_check:'Laboratorio',ui_inspect:'Inspeccionar',ui_apply:'Interfaz',core_check:'Validar núcleo',run_shell:'Bash',read_file:'Leer',write_file:'Escribir',patch_file:'Editar',remove_file:'Eliminar',cd:'Directorio',list_dir:'Explorar',search:'Buscar',check:'Verificar'};
 const working=r=>['planning','running','verifying'].includes(r?.status);
 function controls(){
-  const last=runs.at(-1);
+  const last=pendingStudio()?studioTask:runs.at(-1);
   active=working(last);pending=last?.status==='pending';
   document.body.classList.toggle('reviewing',pending);
   $('send').disabled=sending||connecting;
@@ -242,7 +288,7 @@ function controls(){
   $('saveFile').disabled=saving||!dirty||!!currentVersion||active||pending;
 }
 $('seeTask').onclick=()=>go('presence');
-function review(r,node){
+function review(r,node,project=id){
   const panel=el('div',undefined,'review');
   panel.append(el('p','Revisa los pasos pendientes. Tu aprobación se aplica una sola vez y caduca a los 30 minutos.'));
   const share=el('input');share.type='checkbox';
@@ -252,19 +298,19 @@ function review(r,node){
   async function decide(yes,lab=false,consent=false,activate=false){
     if(sending)return;
     sending=true;controls();
-    try{await api(P('/decision'),{ticket:r.ticket,yes,lab,activate,share:lab?consent:share.checked,client:window.DEM?.client});await sync(true)}
+    try{await api(P('/decision',project),{ticket:r.ticket,yes,lab,activate,share:lab?consent:share.checked,client:window.DEM?.client});await sync(true)}
     finally{sending=false;controls()}
   }
   if(r.steps.at(-1)?.tool==='run_shell')panel.append(el('code','$ '+r.steps.at(-1).label));
   if(info.local_approval&&['run_shell','core_check','cd'].includes(r.steps.at(-1)?.tool)){
-    panel.append(el('strong','Revisión en Termux'),el('p','Esta interfaz usa código personalizado. Revisa la propuesta en la terminal de DEM. La decisión se reflejará aquí.'),el('pre',':use '+id+'\n:pending\n:approve '+r.ticket),btn('Descartar',()=>decide(false),'secondary'));
+    panel.append(el('strong','Revisión en Termux'),el('p','Esta interfaz usa código personalizado. Revisa la propuesta en la terminal de DEM. La decisión se reflejará aquí.'),el('pre',':use '+project+'\n:pending\n:approve '+r.ticket),btn('Descartar',()=>decide(false),'secondary'));
     node.append(panel);return
   }
   panel.append(row(btn('Descartar',()=>decide(false),'secondary'),btn(r.lab?'Guardar versión':'Aprobar',()=>decide(true),'primary')));
-  window.Lab?.offer(panel,r,decide);
+  window.Lab?.offer(panel,r,decide,project);
   node.append(panel);
 }
-function renderRun(r,resolved){
+function renderRun(r,resolved,project=id){
   const block=el('article',undefined,'run');
   block.dataset.task=r.id;
   if(r.reaction&&r.status==='done'&&r.rounds===0&&!r.steps.length){
@@ -278,7 +324,9 @@ function renderRun(r,resolved){
     return block;
   }
   const head=el('div',undefined,'identity');
-  head.append(icon('voice'),document.createTextNode('DEM'),el('span',r.status==='waiting'&&resolved?'Respondida':r.status==='done'&&r.evidence?r.evidence:states[r.status],working(r)?'working':''));
+  const receipt=r.status==='done'||(r.status==='failed'&&['Sin cambios','Servicio no disponible'].includes(r.evidence));
+  const status=r.status==='waiting'&&resolved?'Respondida':receipt&&r.evidence?r.evidence:states[r.status];
+  head.append(icon('voice'),document.createTextNode('DEM'),el('span',status,working(r)?'working':''));
   block.append(el('div',r.prompt,'question'),head);
   const concise=r.status==='done'&&r.evidence==='Aplicado en pantalla'&&!r.lab&&!r.task_id&&
     (['scene','chat_glass'].includes(r.ui_focus)||r.goal==='Nuevo diseño del chat')&&
@@ -308,8 +356,12 @@ function renderRun(r,resolved){
       block.append(answer);
     }
   }
+  if(r.status==='done'&&r.rounds===0&&r===runs.at(-1)){
+    if(r.goal==='Live Mode'&&window.DemVoice)block.append(btn('Live Mode',()=>window.DemVoice.toggle(),'secondary'));
+    if(r.goal==='Biblioteca de estudio')block.append(btn('Abrir biblioteca',()=>openStudy(''),'secondary'));
+  }
   if(r.portrait && r.status==='done')DemPortrait.mount(block,r.portrait);
-  if(r.status==='pending')review(r,block);
+  if(r.status==='pending')review(r,block,project);
   if(!working(r)){
     const foot=el('div',undefined,'receipt');
     foot.append(el('span',[r.provider||'Local',r.rounds?r.rounds+(r.rounds===1?' ronda':' rondas'):'',r.elapsed_ms+' ms',new Date(r.created*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})].filter(Boolean).join(' · ')));
@@ -317,8 +369,10 @@ function renderRun(r,resolved){
       if(!concise)foot.append(btn('Ver inicio',()=>{$('brand').click()}));
       foot.append(btn('Deshacer',()=>submit(':ui deshacer')));
     }
-    if(r.version&&r.lab?.phase==='activated')foot.append(btn('Ver código',async()=>{await go('code');if(!dirty&&r.steps[r.pending_at])await openFile(r.steps[r.pending_at].label)}),btn('Revertir',()=>DEM.review(null)));
-    else if(r.version)foot.append(id==='dem-studio'?btn('Activar v'+r.version,()=>DEM.review(r.version)):btn('Ver v'+r.version,()=>go(id==='dem-core'?'code':'preview')));
+    if(r.version&&r.lab?.phase==='activated'){
+      if(project===id)foot.append(btn('Ver código',async()=>{await go('code');if(!dirty&&r.steps[r.pending_at])await openFile(r.steps[r.pending_at].label)}));
+      foot.append(btn('Revertir',()=>DEM.review(null)));
+    }else if(r.version)foot.append(project===studioProject?btn('Activar v'+r.version,()=>DEM.review(r.version)):btn('Ver v'+r.version,()=>go(id==='dem-core'?'code':'preview')));
     if(id==='dem-core'&&r===runs.at(-1)&&r.status==='done'&&window.Lab){
       if(r.package&&!r.package.backup)foot.append(btn('Revisar instalación',()=>Lab.install(r),'installButton'));
       else if(r.lab?.phase==='saved')foot.append(btn('Preparar actualización',()=>submit(':core release')));
@@ -326,7 +380,9 @@ function renderRun(r,resolved){
     if(r.goal==='Plan del proyecto'||r.task_id)foot.append(btn('Ver plan',()=>Agenda.board()));
     if(concise)infoBox.append(foot);
     if(r.reply)foot.append(btn('Copiar',async()=>{await navigator.clipboard.writeText(r.reply);toast('Copiado')}));
-    if(r===runs.at(-1)&&['interrupted','expired','failed','stopped'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id)));
+    if(project===id&&r.reply&&['done','waiting'].includes(r.status)&&!demo&&window.DemAndroid)
+      foot.append(btn('Escuchar',()=>DemAndroid.open('reply',r.id)));
+    if((r===runs.at(-1)||r===studioTask)&&['interrupted','expired','failed','stopped','partial'].includes(r.status)&&!r.prompt.startsWith(':'))foot.append(btn('Retomar',()=>submit(':continue '+r.id,null,project===id?null:r.id)));
     if(!concise)block.append(foot);
     window.DemProgress?.attach(r,block);
   }
@@ -334,8 +390,9 @@ function renderRun(r,resolved){
 }
 function paint(keepScroll=false){
   const chat=$('stream'),prevHeight=chat.scrollHeight;
-  show('welcome',runs.length===0);show('timeline',runs.length>0);show('resumeChat',false);window.DEM?.report();
+  show('welcome',runs.length===0&&!studioTask);show('timeline',runs.length>0);show('resumeChat',false);window.DEM?.report();
   DemHistory.paint(runs,renderRun);
+  placeStudioTask();
   const consoleEl=$('console');
   consoleEl.replaceChildren(el('p','Bash · Una orden por sesión. Usa cd para conservar el directorio. Cada orden se revisa en Presencia.'));
   for(const r of runs)for(const s of r.steps){
@@ -367,23 +424,43 @@ function paintPins(){
     return row(el('span',p.text),remove);
   }));
 }
-let refreshCount=0,taskCursor='';
+let refreshCount=0,taskCursor='',completionWait=null;
 const stateRequests=new Set();
 function cancelState(){
-  clearTimeout(pollId);refreshCount++;
+  clearTimeout(pollId);refreshCount++;completionWait?.abort();
   for(const request of stateRequests)request.abort();
   stateRequests.clear();
 }
 window.addEventListener('pagehide',cancelState);
 window.addEventListener('pageshow',e=>{if(e.persisted&&!document.hidden)sync(true).catch(e=>toast(e.message))});
+async function waitForTask(project,g,n){
+  const watch=new AbortController();
+  completionWait=watch;
+  let delay=0;
+  try{
+    await api(P('/wait',project),undefined,'GET',watch.signal);
+  }catch{delay=650}
+  finally{if(completionWait===watch)completionWait=null}
+  if(!watch.signal.aborted&&g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden)
+    pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),delay);
+}
 async function sync(force=false){
   if(demo||!sessionKey)return;
   const g=generation,n=++refreshCount,request=new AbortController();
+  completionWait?.abort();
   stateRequests.add(request);
+  let received=false;
   clearTimeout(pollId);
   try{
-    const data=await api(P('/state')+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''),undefined,'GET',request.signal);
+    const project=id;
+    const [data,studio]=await Promise.all([
+      api(P('/state',project)+(!force&&taskCursor?'?cursor='+encodeURIComponent(taskCursor):''),undefined,'GET',request.signal),
+      syncStudio(project,request.signal)
+    ]);
     if(g!==generation||n!==refreshCount)return;
+    received=true;
+    paintStudio(studio);
+    if(studio)window.Lab?.observe(studio);
     info=data.info;proj=data.project;window.Agenda?.refresh(!data.idle&&(force||taskCursor!==data.cursor)&&!working(data.runs.at(-1)||{}));if(data.idle){paintInfo();return}taskCursor=data.cursor||'';pins=data.pins;
     set('cwd',data.cwd);paintInfo();
     window.Lab?.observe(data.runs.at(-1));
@@ -398,19 +475,24 @@ async function sync(force=false){
       if(hasChanges&&page==='preview')await loadPreview();
     }
     show('pair',false);
+    window.DemVoice?.update();
   }catch(e){
     if(!request.signal.aborted&&g===generation&&n===refreshCount)throw e;
   }finally{
     stateRequests.delete(request);
-    if(g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden)
-      pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),active?650:pending?3500:14000);
+    if(g===generation&&n===refreshCount&&!document.hidden&&$('pair').hidden){
+      if(active&&received)void waitForTask(working(studioTask)?studioProject:id,g,n);
+      else pollId=setTimeout(()=>sync().catch(e=>toast(e.message)),active?650:pending?3500:14000);
+    }
   }
 }
 $('older').onclick=()=>DemHistory.older().catch(e=>toast(e.message));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelState();else if($('pair').hidden)sync().catch(e=>toast(e.message))});
+window.addEventListener('online',()=>{if(!document.hidden&&$('pair').hidden)sync(true).catch(e=>toast(e.message))});
 function grow(){const x=$('prompt');x.style.height='auto';x.style.height=Math.max(45,x.scrollHeight)+'px'}
 $('prompt').oninput=grow;
-async function submit(text){
+async function submit(text,voiceActive=null,studioRun=null){
+  if(!voiceActive)window.DemVoice?.stop();
   if(!text.trim()||sending||connecting)return;
   let routed=false,reaction=false;
   const sendingText=$('prompt').value,originalAttachment=attachment,originalCommand=$('command').value;
@@ -426,7 +508,7 @@ async function submit(text){
     clearSent();
     return openStudy([':biblioteca',':estudiar'].includes(command.toLowerCase())?'':rest.join(' '),command.toLowerCase()===':explicar');
   }
-  const native={':android':'status',':bateria':'battery',':batería':'battery',':dictar':'dictate',':leer-agenda':'summary',':fondo-telefono':'wallpaper',':importar':'import',':exportar':'export'};
+  const native={':android':'status',':bateria':'battery',':batería':'battery',':camaras':'camera_info',':cámaras':'camera_info',':sensores':'sensor_info',':dictar':'dictate',':leer-agenda':'summary',':fondo-telefono':'wallpaper',':importar':'import',':exportar':'export'};
   if(text.trim().startsWith(':android ')){clearSent();return DemAndroid.open('settings')}
   if(Object.hasOwn(native,text.trim())){clearSent();return DemAndroid.open(native[text.trim()])}
   if(text.trim()===':agenda')return Agenda.navigate({kind:'projects'});
@@ -437,7 +519,11 @@ async function submit(text){
     let action;
     sending=true;controls();
     try{action=await api(P('/intent'),{query:text})}finally{sending=false;controls()}
-    if(gen!==generation)return;
+    if(gen!==generation||voiceActive&&!voiceActive())return;
+    if(voiceActive&&(action.target!==id||!['model','direct','dialogue','local','studio','snippet','reaction'].includes(action.kind))){
+      if(!$('prompt').value&&!attachment){$('prompt').value=text;grow()}
+      toast('Revisa el dictado antes de abrir otro destino.');return;
+    }
     if(typed&&($('prompt').value!==sendingText||attachment!==originalAttachment)){
       toast('Tu mensaje cambió. Revisa el borrador antes de enviarlo.');return;
     }
@@ -464,7 +550,7 @@ async function submit(text){
     if(action.target==='dem-studio'&&info.studio_legacy&&['studio','snippet'].includes(action.kind)){
       DEM.panel('source');set('liveNotice','Tu borrador es de una versión anterior. Actualiza la base para usar el laboratorio. Conservaré tu mensaje.');return;
     }
-    if(action.target!==id){
+    if(action.target!==id&&!(action.target===studioProject&&['studio','snippet'].includes(action.kind))){
       if(!canDiscard())return;
       if(action.target==='dem-core')await api('/api/source',{});
       routed=true;dirty=false;await switchTo(action.target,true,false);
@@ -486,11 +572,15 @@ async function submit(text){
     return;
   }
   if(text.startsWith(':improve ')||text.startsWith(':studio ')){
-    const goal=text.slice(text.indexOf(' ')+1).trim();if(!goal||!canDiscard())return;
-    if(text.startsWith(':improve ')&&!info.providers.length){modelSetup();return}
-    const destination=text.startsWith(':improve ')?(await api('/api/source',{})).project.id:'dem-studio';
-    if(id!==destination){dirty=false;await switchTo(destination,true,false)}
-    $('prompt').value=goal;await submit(goal);return
+    const goal=text.slice(text.indexOf(' ')+1).trim();if(!goal)return;
+    if(text.startsWith(':improve ')){
+      if(!canDiscard())return;
+      if(!info.providers.length){modelSetup();return}
+      const destination=(await api('/api/source',{})).project.id;
+      if(id!==destination){dirty=false;await switchTo(destination,true,false)}
+      $('prompt').value=goal;await submit(goal);return
+    }
+    if(!info.providers.length){modelSetup();return}
   }
   if(text===':proteger'){clearSent();await settings();Array.from($('sheetBody').querySelectorAll('.item')).find(x=>x.textContent.includes('Proteger sesión'))?.click();return}
   if(text===':misiones'){clearSent();await Missions.open();return}
@@ -512,19 +602,27 @@ async function submit(text){
   sending=true;controls();
   try{
     await go('presence');if(!reaction)await window.DEM?.feedback();
-    if(g!==generation)return;
-    await api(P('/chat'),{query:text.trim(),client:window.DEM?.client});
+    if(g!==generation||voiceActive&&!voiceActive())return;
+    const origin=id;
+    const result=await api(P('/chat',origin),{query:text.trim(),client:window.DEM?.client,studio_run:studioRun});
+    if(result.target===studioProject&&origin!==studioProject&&result.run){
+      keep('dem.studioTask.'+origin,result.run);
+      keep('dem.studioAfter.'+origin,runs.at(-1)?.id||'');
+    }
     if(g!==generation)return;
     clearSent();if(!typed&&$('command').value===originalCommand)$('command').value='';
     await sync(true);
+    return true;
   }finally{sending=false;controls()}
 }
 $('send').onclick=async()=>{
-  if(active){await api(P('/stop'),{});await sync(true);return}
-  if(pending){down();return}
-  const text=$('prompt').value.trim();
-  if(!text){$('prompt').focus();return}
-  await submit(text+(attachment?'\nReferencia de diseño o archivo (datos): '+attachment:''));
+  try{
+    if(active){await api(P('/stop',working(studioTask)?studioProject:id),{});await sync(true);return}
+    if(pending){down();return}
+    const text=$('prompt').value.trim();
+    if(!text){$('prompt').focus();return}
+    await submit(text+(attachment?'\nReferencia de diseño o archivo (datos): '+attachment:''));
+  }catch(e){toast(e.message)}
 };
 $('prompt').onkeydown=e=>{
   if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&(e.ctrlKey||e.metaKey||!matchMedia('(pointer:coarse)').matches)){
@@ -548,7 +646,7 @@ $('pinForm').onsubmit=async e=>{
     await sync(true);
   }finally{button.disabled=false}
 };
-$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, recordatorios, rutinas, notas, conversaciones, resultados, índice de libros, consultas de estudio, carpetas vinculadas, conexiones de plugins, registros de aplicación y el directorio guardado de este proyecto. Para volver a conectar tus cuentas tendrás que configurarlas de nuevo. Tus libros originales se conservarán. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
+$('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, recordatorios, rutinas, notas, conversaciones, resultados, páginas de Workspace con bloques, revisiones y relaciones, índice de libros, consultas de estudio, carpetas vinculadas, conexiones de plugins, registros de aplicación y el directorio guardado de este proyecto. Para volver a conectar tus cuentas tendrás que configurarlas de nuevo. Tus libros originales se conservarán. Se conservan archivos, versiones y copias manuales de la memoria.',async()=>{
   const g=generation,project=id;
   await api(P('/memory'),{op:'clear',confirm:'CONFIRMAR'});window.DemProgress?.forget(project);
   if(g!==generation)return;
@@ -951,7 +1049,7 @@ function readStudy(q,explain){
     set('studyStatus',res.summary);
     if(page==='memory'&&$('study').open)$('studyForm').scrollIntoView({block:'start'});
     if(res.explanation)answers.append(el('p',res.explanation,'studyReason'));
-    if(res.sources.length&&!res.explanation)answers.append(btn('Explicar con IA',()=>askStudy(q,true),'secondary'));
+    if(!res.offline&&res.sources.length&&!res.explanation)answers.append(btn('Explicar con IA',()=>askStudy(q,true),'secondary'));
     res.sources.forEach((s,i)=>{
       const card=el('article'),unit=s.kind==='pdf'?'pág.':s.kind==='epub'?'sección':'bloque';
       card.append(studyLink(s.url,'['+(i+1)+'] '+s.title),el('small',unit+' '+s.location+' · '+(s.url?'consulta':'importación')+' · '+s.checked+' UTC'),el('blockquote',s.text));
@@ -1186,3 +1284,261 @@ window.DemPlugins=(()=>{
   }
   return {open};
 })();
+
+
+// Live Mode. Un turno de voz usa el mismo proyecto y circuito de revisión del chat.
+function liveConversation(host) {
+  let turn=null, input=null, output=null, timer=null;
+  function clear(){clearTimeout(timer);timer=null}
+  function stop(reason=''){
+    if(!turn)return;
+    turn=null;
+    clear();
+    const rec=input;
+    input=null;
+    if(rec){try{rec.abort()}catch{}}
+    if(output){output=null;host.synth.cancel()}
+    host.display('');
+    if(reason)host.notice(reason);
+  }
+  function current(session){
+    if(turn!==session)return false;
+    if(!host.visible()||session.project!==host.project()){stop();return false}
+    return true;
+  }
+  function later(fn,ms){clear();timer=setTimeout(fn,ms)}
+  function listen(session){
+    if(!current(session))return;
+    if(!host.ready()){stop('Live Mode en pausa. Revisa el chat.');return}
+    session.phase='listen';
+    session.run=null;
+    session.previous=host.last()?.id;
+    host.display('Escuchando…');
+    let text='';
+    try{
+      const rec=input=new host.Recognition();
+      rec.lang=host.lang;
+      rec.continuous=false;
+      rec.interimResults=false;
+      rec.maxAlternatives=1;
+      rec.onresult=e=>{
+        if(input!==rec||!current(session)||text)return;
+        const words=Array.from(e.results).filter(part=>part.isFinal).map(part=>part[0].transcript.trim());
+        text=words.join(' ').trim();
+        if(text){
+          host.display('Procesando…');
+          later(()=>stop('El micrófono no se cerró a tiempo. Inténtalo de nuevo.'),4000);
+          try{rec.stop()}catch{}
+        }
+      };
+      rec.onerror=e=>{
+        if(input!==rec||!current(session))return;
+        const errors={'not-allowed':'Autoriza el micrófono de este sitio para conversar.',
+          'service-not-allowed':'El navegador bloqueó el reconocimiento de voz.',
+          'audio-capture':'El micrófono no está disponible.',
+          'no-speech':'No escuché nada. Toca Live Mode para volver a hablar.',
+          'network':'El servicio de voz perdió la conexión.'};
+        stop(errors[e.error]||'Se interrumpió el reconocimiento de voz.');
+      };
+      rec.onend=()=>{
+        if(input!==rec||!current(session))return;
+        input=null;
+        clear();
+        if(!text){stop('No recibí voz. Puedes tocar Live Mode para volver a hablar.');return}
+        if(/^(?:det[eé]n|termina|para|sal de|apaga|cierra) (?:el )?(?:modo (?:de )?voz|live mode|modo en vivo)[.?!]*$/i.test(text)){
+          stop('Live Mode apagado.');return;
+        }
+        if(text.startsWith(':')||text.length>16000){
+          stop('Usa el teclado para los comandos y los mensajes largos.');return;
+        }
+        if(!host.ready()||session.previous!==host.last()?.id){
+          stop('Cambió la conversación. No envié el dictado.');return;
+        }
+        session.text=text;
+        session.phase='send';
+        host.display('Esperando a DEM…');
+        later(()=>stop('Consulta el chat para ver el resultado.'),120000);
+        host.submit(text,()=>current(session)).then(sent=>{
+          if(!current(session))return;
+          if(!sent){stop();return}
+          session.phase='wait';
+          update();
+        }).catch(err=>{if(current(session))stop(err.message||'No pude enviar la voz.')});
+      };
+      later(()=>stop('Live Mode se apagó por inactividad.'),45000);
+      rec.start();
+    }catch{stop('El navegador no pudo iniciar el reconocimiento de voz.')}
+  }
+  function speak(session,text){
+    session.phase='speak';
+    host.display('Hablando…');
+    try{
+      const utterance=output=new host.Utterance(text);
+      utterance.lang=host.lang;
+      utterance.onend=()=>{
+        if(output!==utterance||!current(session))return;
+        output=null;
+        later(()=>listen(session),350);
+      };
+      utterance.onerror=()=>{
+        if(output===utterance&&current(session))stop('La respuesta está en el chat. Revisa la voz del dispositivo.');
+      };
+      later(()=>stop('Live Mode pausado. La respuesta sigue en el chat.'),120000);
+      host.synth.speak(utterance);
+    }catch{stop('No pude reproducir la respuesta. Puedes leerla en el chat.')}
+  }
+  function update(){
+    const s=turn;
+    if(!s||!current(s))return;
+    const r=host.last();
+    if(s.phase==='listen'&&(!host.ready()||r?.id!==s.previous)){stop();return}
+    if(s.phase!=='wait'||!r||r.id===s.previous)return;
+    if(r.client!==host.client()||r.prompt!==s.text||(s.run&&s.run!==r.id)){
+      stop('La conversación cambió. Live Mode quedó apagado.');return;
+    }
+    s.run=r.id;
+    if(['running','planning','verifying'].includes(r.status))return;
+    if(r.status==='pending'){stop('Hay una propuesta para revisar en pantalla.');return}
+    if(!['done','waiting'].includes(r.status)){stop('Live Mode en pausa. Revisa el último mensaje.');return}
+    const text=(r.reply||'').replace(/```[\s\S]*?(?:```|$)/g,' Código en pantalla. ')
+      .replace(/https?:\/\/\S+/g,'enlace en pantalla').replace(/[\*_`#]+/g,'').replace(/\s+/g,' ').trim();
+    if(!text){stop();return}
+    speak(s,text.length>900?text.slice(0,860)+'… Puedes leer el resto en pantalla.':text);
+  }
+  function toggle(){
+    if(turn){stop();return}
+    if(!host.ready()||!host.visible()){host.notice('Termina la tarea o el borrador antes de hablar.');return}
+    if(!host.Recognition||!host.synth||!host.Utterance){
+      host.notice('Este navegador no admite conversación continua por voz. Puedes dictar en Android.');
+      host.nativeFallback?.();return;
+    }
+    turn={project:host.project()};
+    listen(turn);
+  }
+  return {toggle,update,stop};
+}
+
+if(!demo&&$('send')){
+  const button=btn('',()=>voice.toggle()), state=el('small');
+  button.id='liveVoice';
+  state.id='liveVoiceState';
+  state.setAttribute('role','status');
+  state.hidden=true;
+  button.title='Live Mode · El reconocimiento del navegador puede procesar audio en línea';
+  button.style.cssText='padding:0 8px;flex:none;border:1px solid var(--line);border-radius:22px;gap:5px';
+  state.style.cssText='color:var(--green);padding:2px 6px';
+  const mode=$('mode').parentElement;
+  mode.style.overflow='hidden';
+  $('mode').style.cssText='max-width:100%;text-overflow:ellipsis';
+  $('send').before(button);
+  $('prompt').before(state);
+  function display(status){
+    state.textContent=status?'Live Mode · '+status:'';
+    state.hidden=!status;
+    button.setAttribute('aria-pressed',String(!!status));
+    button.setAttribute('aria-label',status?'Detener Live Mode':'Iniciar Live Mode');
+    button.style.color=status?'var(--green)':'var(--accent)';
+    button.replaceChildren(icon(status?'stop':'voice'));
+  }
+  display('');
+  const voice=window.DemVoice=liveConversation({
+    Recognition:window.SpeechRecognition||window.webkitSpeechRecognition,
+    Utterance:window.SpeechSynthesisUtterance,synth:window.speechSynthesis,
+    lang:navigator.languages?.find(l=>/^es(-|$)/i.test(l))||'es-PR',
+    project:()=>id, client:()=>window.DEM?.client, last:()=>runs.at(-1),
+    visible:()=>!document.hidden&&page==='presence'&&$('pair').hidden&&!$('sheet').open,
+    ready:()=>!!sessionKey&&!!window.DEM?.client&&!active&&!pending&&!connecting&&!sending&&
+      !attachment&&!$('prompt').value.trim(),
+    submit,display,notice:toast,nativeFallback:()=>window.DemAndroid?.open('dictate')
+  });
+  window.addEventListener('pagehide',()=>voice.stop());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)voice.stop()});
+  $('prompt').addEventListener('input',()=>voice.stop());
+  $('send').addEventListener('click',()=>voice.stop(),true);
+  document.addEventListener('dem:view',()=>voice.update());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')voice.stop()});
+  new MutationObserver(()=>{if(document.querySelector('dialog[open]'))voice.stop()})
+    .observe(document.body,{attributes:true,attributeFilter:['open'],subtree:true});
+}
+
+/* DEM Workspace: local project documents. */
+if(!demo && $('study')){
+  const launch=btn('Documentos del proyecto',()=>openWorkspace(),'secondary');
+  launch.id='workspaceOpen';
+  $('study').before(launch);
+  async function openWorkspace(){
+    const project=id, base='/api/projects/'+encodeURIComponent(project)+'/workspace';
+    const list=el('div'), status=el('p'), title=el('input'), body=el('textarea');
+    title.placeholder='Título'; title.maxLength=200; title.setAttribute('aria-label','Título');
+    body.placeholder='Escribe tu documento…'; body.rows=12; body.setAttribute('aria-label','Contenido');
+    body.style.cssText='width:100%;min-height:220px;resize:vertical';
+    title.style.width='100%';
+    status.setAttribute('role','status');
+    let selected=null, baseline=['',''], after=0, busy=false;
+    const current=()=>id===project && $('sheet').open && list.isConnected;
+    const changed=()=>title.value!==baseline[0]||body.value!==baseline[1];
+    function fill(p){
+      selected=p; title.value=p?.title||''; body.value=p?.body||'';
+      baseline=[title.value,body.value]; status.textContent=p?'Revisión '+p.revision:'Documento nuevo';
+    }
+    async function perform(fn){
+      if(busy||!current())return;
+      busy=true; save.disabled=true; title.disabled=true; body.disabled=true;
+      try{await fn()}catch(e){if(current())status.textContent=e.message}
+      finally{busy=false;save.disabled=false;title.disabled=false;body.disabled=false}
+    }
+    async function load(reset){
+      if(reset){after=0;list.replaceChildren()}
+      const data=await api(base+'?after='+after);
+      if(!current())return;
+      for(const [key,name,rev] of data.pages){
+        list.append(btn(name+' · v'+rev,()=>perform(async()=>{
+          if(changed()&&!confirm('¿Descartar los cambios sin guardar?'))return;
+          const result=await api(base+'/'+key);
+          if(current())fill(result.page);
+        }),'secondary'));
+        after=key;
+      }
+      more.hidden=data.pages.length<50;
+    }
+    const save=btn('Guardar',()=>perform(async()=>{
+      const payload={title:title.value,body:body.value};
+      if(selected){payload.id=selected.id;payload.revision=selected.revision}
+      const result=await api(base,payload);
+      if(current()){fill(result.page);status.textContent='Guardado · revisión '+result.page.revision;await load(true)}
+    }),'primary');
+    const query=el('input'); query.type='search'; query.placeholder='Buscar en documentos'; query.setAttribute('aria-label','Buscar documentos');
+    const searchButton=btn('Buscar',()=>perform(async()=>{
+      const result=await api(base+'?q='+encodeURIComponent(query.value));
+      if(!current())return;
+      list.replaceChildren(); more.hidden=true;
+      for(const hit of result.matches){
+        const item=el('div');
+        item.append(btn(hit.title+' · v'+hit.revision,()=>perform(async()=>{
+          if(changed()&&!confirm('¿Descartar los cambios sin guardar?'))return;
+          const result=await api(base+'/'+hit.id);
+          if(current())fill(result.page);
+        }),'secondary'),el('p',hit.excerpt));
+        list.append(item);
+      }
+      if(!result.matches.length)list.append(el('p','Sin coincidencias'));
+    }));
+    const all=btn('Ver todas',()=>perform(()=>load(true)));
+    const more=btn('Más páginas',()=>perform(()=>load(false)));
+    const fresh=btn('Nueva página',()=>{if(!busy&&current()&&(!changed()||confirm('¿Descartar los cambios sin guardar?')))fill(null)},'secondary');
+    list.style.cssText='display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto';
+    const privacy=el('input'); privacy.type='checkbox'; privacy.disabled=true;
+    const label=el('label'); label.append(privacy,document.createTextNode(' Compartir fragmentos relevantes con el modelo de IA en este proyecto'));
+    const privacyStatus=el('small','Desactivado por defecto. El modelo puede ser remoto.');
+    const settingsPath='/api/projects/'+encodeURIComponent(project)+'/workspace-context';
+    privacy.onchange=async()=>{
+      const requested=privacy.checked; privacy.disabled=true;
+      try{const result=await api(settingsPath,{enabled:requested});privacy.checked=result.enabled}
+      catch(e){privacy.checked=!requested;privacyStatus.textContent=e.message}
+      finally{privacy.disabled=false}
+    };
+    sheet('Documentos · '+project,fresh,row(query,searchButton),all,list,more,title,body,save,status,label,privacyStatus);
+    api(settingsPath).then(result=>{if(current()){privacy.checked=result.enabled;privacy.disabled=false}}).catch(e=>{if(current())privacyStatus.textContent=e.message});
+    fill(null); await perform(()=>load(true));
+  }
+}

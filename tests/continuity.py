@@ -19,7 +19,13 @@ def run(browser,engine):
                 inp=json.loads(data['prompt'])
                 hits.append(inp)
                 result='¿Qué nombre tendrá la sección?' if inp['reanudacion'] is None else 'La sección se llamará Cartografía.'
-                packet=json.dumps(dict(response=json.dumps(dict(actions=[],goal='Definir nombre',answer=result)))).encode()
+                plan = dict(actions=[], goal='Definir nombre', answer=result)
+                if 'cambia solamente el rojo por violeta' in inp.get('peticion', ''):
+                    # Deliberately propose replacing blue when it is the primary.
+                    plan = dict(goal='Colores', answer='', actions=[dict(tool='ui_apply', changes=[
+                        dict(op='palette', primary='#8B5CF6', secondary='#F04454'),
+                    ])])
+                packet=json.dumps(dict(response=json.dumps(plan))).encode()
                 self.send_response(200)
                 self.send_header('Content-Type','application/json')
                 self.send_header('Content-Length',str(len(packet)))
@@ -147,6 +153,47 @@ def run(browser,engine):
             assert hits[-1]['contexto']['continuidad']['decisiones'][0]['title']==decision['prompt']
             assert not hits[-1]['tarea']['puede_editar_studio']
             print('OK',engine,'pregunta del proveedor simulado tras reiniciar + contexto del proyecto',flush=True)
+            # A named replacement is about the current color, not slot order.
+            blue, red, violet = '#438CFF', '#F04454', '#8B5CF6'
+            prompt = 'Ahora cambia solamente el rojo por violeta, pero conserva el azul'
+            provider_calls = len(hits)
+            # Earlier in the suite the send button was deliberately overridden.
+            p.evaluate("DEM.ui.style('send', {'background-color':''})")
+            p.evaluate("DEM.ui.style('prompt', {'font-weight':'600'})")
+
+            def check_pair(pair):
+                def rgb(hex_color):
+                    return 'rgb({}, {}, {})'.format(*(int(hex_color[i:i+2], 16) for i in (1, 3, 5)))
+                for selector, prop, color in [
+                    ('#send', 'background-color', pair[0]), ('#brand svg', 'color', pair[0]),
+                    ('#plus', 'background-color', pair[1]), ('.composer', 'border-top-color', pair[1])
+                ]:
+                    expect(q(selector)).to_have_css(prop, rgb(color))
+                assert proof() == list(pair)
+                saved = state()['look']['colors']
+                assert [saved['accent'], saved['secondary']] == list(pair), saved
+
+            for start_pair, expected_pair in [((blue, red), (blue, violet)), ((red, blue), (violet, blue))]:
+                names = 'azul y rojo' if start_pair[0] == blue else 'rojo y azul'
+                ask('Cambia la paleta de la UI a ' + names)
+                check_pair(start_pair)
+                stable = state()['look']
+                change = ask(prompt)
+                assert change['evidence'] == 'Aplicado en pantalla', change
+                check_pair(expected_pair)
+                after_look = state()['look']
+                assert {k: v for k, v in after_look.items() if k != 'colors'} == {k: v for k, v in stable.items() if k != 'colors'}
+                assert state()['look']['colors'] == dict(stable['colors'], accent=expected_pair[0], secondary=expected_pair[1])
+                assert len(hits) == provider_calls, hits
+                ask('Al revés')
+                check_pair(expected_pair[::-1])
+            ask('Cambia la paleta de la UI a rojo y rojo')
+            check_pair((red, red))
+            held = state()
+            blocked = ask(prompt, 'partial')
+            assert blocked['evidence'] != 'Aplicado en pantalla'
+            assert state() == held and len(hits) == provider_calls
+            print('OK', engine, 'sustitución por color en ambos órdenes, inversión y ambigüedad', flush=True)
             assert not errors,errors
         except Exception:
             print(p.locator('body').inner_text()[-620:],hits,errors,flush=True)

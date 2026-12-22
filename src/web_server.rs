@@ -15,13 +15,36 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex, Weak,
 };
+use tokio::sync::Mutex as AsyncMutex;
+
+// Serialize only typed Agenda requests for the same project. The file lock
+// still protects writes across sessions and other kinds of work.
+#[derive(Default)]
+struct AgendaWrites {
+    projects: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
+}
+
+impl AgendaWrites {
+    fn project(&self, id: &str) -> Arc<AsyncMutex<()>> {
+        let mut projects = self.projects.lock().unwrap();
+        if let Some(queue) = projects.get(id).and_then(Weak::upgrade) {
+            return queue;
+        }
+        projects.retain(|_, queue| queue.strong_count() > 0);
+        let queue = Arc::new(AsyncMutex::new(()));
+        projects.insert(id.to_owned(), Arc::downgrade(&queue));
+        queue
+    }
+}
 
 #[derive(Clone)]
 struct Web {
+    agenda_writes: Arc<AgendaWrites>,
     app: Arc<Presence>,
     session: String,
     preview: String,
@@ -112,6 +135,13 @@ async fn gate(State(w): State<Web>, r: HttpRequest<Body>, next: Next) -> Respons
         )
             .into_response();
     }
+    if w.app.shutting_down() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"ok":false,"error":"Daemon está cerrando"})),
+        )
+            .into_response();
+    }
     let mut result = next.run(r).await;
     result
         .headers_mut()
@@ -132,6 +162,7 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
     let port = listener.local_addr()?.port();
     let token = projects::random_id(24)?;
     let state = Web {
+        agenda_writes: Arc::default(),
         authority: crate::defense::status(&app.store.root)?.generation,
         customized: Arc::new(AtomicBool::new(false)),
         app,
@@ -142,6 +173,35 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
     };
     let api = Router::new()
         .route("/info", get(info))
+        .route("/gateway/v1/status", get(gateway_status))
+        .route(
+            "/gateway/v1/projects/:id/query",
+            post(gateway_query).layer(DefaultBodyLimit::max(32768)),
+        )
+        .route("/gateway/v1/projects/:id/runs/:run", get(gateway_run))
+        .route(
+            "/gateway/v1/projects/:id/agenda/items",
+            post(gateway_agenda_add),
+        )
+        .route("/gateway/v1/projects/:id/events", get(proactive_events))
+        .route("/gateway/v1/projects/:id/vision", get(vision_report))
+        .route(
+            "/gateway/v1/projects/:id/capabilities",
+            get(capability_report),
+        )
+        .route("/gateway/v1/projects/:id/evolution", get(evolution_report))
+        .route(
+            "/gateway/v1/projects/:id/evolution/checkpoint",
+            post(evolution_checkpoint),
+        )
+        .route(
+            "/gateway/v1/projects/:id/evolution/comparison",
+            get(evolution_compare),
+        )
+        .route(
+            "/gateway/v1/projects/:id/orchestrate",
+            post(gateway_orchestrate).layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/defense/pause", post(pause))
         .route("/live", get(live_state).post(live_change))
         .route("/live/report", post(live_report))
@@ -171,9 +231,20 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
         .route("/projects/:id/meta", post(save))
         .route("/projects/:id/publish", post(publish))
         .route("/projects/:id/state", get(state_view))
+        .route("/projects/:id/wait", get(wait_for_update))
         .route("/projects/:id/chat", post(chat))
+        .route("/projects/:id/studio-task/:run", get(studio_task))
         .route("/projects/:id/decision", post(decision))
         .route("/projects/:id/stop", post(stop))
+        .route(
+            "/projects/:id/workspace",
+            get(workspace_list).post(workspace_save),
+        )
+        .route("/projects/:id/workspace/:page", get(workspace_get))
+        .route(
+            "/projects/:id/workspace-context",
+            get(workspace_context_get).post(workspace_context_set),
+        )
         .route("/projects/:id/memory", post(memory))
         .route("/projects/:id/journal", get(journal))
         .route("/projects/:id/search", get(search))
@@ -244,6 +315,156 @@ async fn info(State(w): State<Web>) -> Reply {
     info["safe_ui"] = json!(w.safe);
     ok(info)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VisionQuery {
+    #[serde(default)]
+    client: String,
+}
+
+async fn vision_report(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Query(q): Query<VisionQuery>,
+) -> Reply {
+    let _ = w.app.mem(&id)?;
+    ok(w.app.live.vision(&id, &q.client)?)
+}
+
+async fn proactive_events(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    ok(w.app.android.inbox(&w.app.mem(&id)?)?)
+}
+
+async fn capability_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let defense = crate::defense::inspect(&w.app.store.root)?;
+    let (android, events) = w.app.android.evidence(&m)?;
+    let vision = w.app.live.vision(&id, "")?;
+    let data = json!({"version":1,"project":id,"defense":defense.evidence(),
+        "android":android,"proactivity":events,"vision":vision});
+    ok(data)
+}
+
+async fn evolution_report(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::report(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+async fn evolution_checkpoint(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::checkpoint(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+async fn evolution_compare(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    let m = w.app.mem(&id)?;
+    let data = tokio::task::spawn_blocking(move || crate::evolution::compare(&m))
+        .await
+        .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+async fn gateway_status(State(w): State<Web>) -> Reply {
+    ok(json!({
+        "version":1,
+        "local":true,
+        "daemon":crate::daemon::status(&w.app.store.root)?,
+        "active_tasks":w.app.active_tasks(),
+        "approvals":"studio-or-terminal"
+    }))
+}
+
+async fn gateway_query(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<Chat>,
+) -> std::result::Result<(StatusCode, Json<Value>), Error> {
+    w.trusted_ui()?;
+    let (run, job) = w
+        .app
+        .start_tracked(&id, Request::Query(b.query), &b.client)
+        .await?;
+    drop(job);
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({"version":1,"project":id,"run":run})),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgendaAdd {
+    operation: String,
+    title: String,
+}
+
+async fn gateway_agenda_add(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(body): Json<AgendaAdd>,
+) -> std::result::Result<(StatusCode, Json<Value>), Error> {
+    let turn = w.agenda_writes.project(&id).lock_owned().await;
+    w.trusted_ui()?;
+    let operation = body.operation.clone();
+    let receipt = tokio::task::spawn_blocking(move || -> Result<_> {
+        let _turn = turn;
+        ensure!(!w.app.shutting_down(), "Daemon está cerrando");
+        crate::defense::inspect(&w.app.store.root)?.check(&w.authority)?;
+        crate::agenda::add_once(&w.app.mem(&id)?, &body.operation, &body.title)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok(match receipt {
+        Some(receipt) => (
+            StatusCode::OK,
+            Json(json!({"version":1,"operation":operation,"item":receipt.id})),
+        ),
+        None => (
+            StatusCode::CONFLICT,
+            Json(json!({"ok":false,"error":"Ese ID ya corresponde a otra tarea"})),
+        ),
+    })
+}
+
+#[derive(Deserialize)]
+struct Orchestrate {
+    root: u32,
+    #[serde(default = "crate::orchestration::default_limit")]
+    limit: u8,
+}
+
+async fn gateway_orchestrate(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<Orchestrate>,
+) -> Reply {
+    w.trusted_ui()?;
+    let report = crate::orchestration::execute(&w.app, &id, b.root, b.limit, false).await?;
+    ok(json!(report))
+}
+
+async fn gateway_run(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {
+    if !projects::valid_id(&run) {
+        return Err(Error(anyhow::anyhow!("ID de trabajo no válido")));
+    }
+    let r = w.app.mem(&id)?.get_run(&run)?;
+    ok(json!({
+        "version":1,
+        "project":id,
+        "run":r.id,
+        "status":r.status,
+        "reply":clean(&r.reply),
+        "requires_approval":r.status == "pending",
+        "elapsed_ms":r.elapsed_ms
+    }))
+}
+
 #[derive(Deserialize)]
 struct Mode {
     mode: String,
@@ -353,6 +574,11 @@ struct Params {
     path: Option<String>,
     q: Option<String>,
 }
+async fn wait_for_update(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.app.store.meta(&id)?;
+    w.app.wait_for_update(&id).await;
+    ok(json!({"refresh":true}))
+}
 async fn state_view(
     State(w): State<Web>,
     Path(id): Path<String>,
@@ -374,14 +600,42 @@ struct Chat {
     query: String,
     #[serde(default)]
     client: String,
+    #[serde(default)]
+    studio_run: Option<String>,
+}
+fn scoped_studio_run(w: &Web, origin: &str, run: &str) -> anyhow::Result<crate::memory::Run> {
+    ensure!(projects::valid_id(run), "ID de trabajo no válido");
+    w.app.store.meta(origin)?;
+    let task = w.app.mem(projects::STUDIO)?.get_run(run)?;
+    ensure!(
+        task.ui_project.as_deref() == Some(origin),
+        "La tarea pertenece a otro proyecto."
+    );
+    Ok(task)
+}
+async fn studio_task(State(w): State<Web>, Path((id, run)): Path<(String, String)>) -> Reply {
+    ok(json!(scoped_studio_run(&w, &id, &run)?))
 }
 async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
-    drop(
-        w.app
-            .start_client(&id, Request::Query(b.query), &b.client)
-            .await?,
-    );
-    ok(json!({"ok":true}))
+    let routed = if let Some(run) = &b.studio_run {
+        scoped_studio_run(&w, &id, run)?;
+        if b.query != format!(":continue {run}") {
+            return Err(Error(anyhow::anyhow!(
+                "Usa la tarea indicada para retomar."
+            )));
+        }
+        Some(b.query.clone())
+    } else {
+        crate::presence::studio_request(&w.app.store, &id, &b.query)?
+    };
+    let (target, query) = routed.map_or((id.as_str(), b.query), |query| (projects::STUDIO, query));
+    let origin = (target != id).then_some(id.as_str());
+    let (run, job) = w
+        .app
+        .start_tracked_from(target, Request::Query(query), &b.client, origin)
+        .await?;
+    drop(job);
+    ok(json!({"ok":true,"target":target,"run":run}))
 }
 #[derive(Deserialize)]
 struct Decision {
@@ -865,6 +1119,9 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
         return ok(json!({"kind":"plugin","request":req,"target":id}));
     }
     let m = w.app.mem(id)?;
+    if crate::workspace::explicit_creation(q) {
+        return ok(json!({"kind":"local","target":id}));
+    }
     if crate::reaction::decide(&m, q)?.is_some() {
         return ok(json!({"kind":"reaction","target":id}));
     }
@@ -882,13 +1139,30 @@ async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat
     if let Some((target, task)) = &routed {
         return ok(json!({"kind":"local","target":target,"task":task}));
     }
-    if crate::agenda::recognized(&b.query) {
+    if crate::agenda::recognized(&b.query) || crate::agenda::title_reply(&m, q)?.is_some() {
         return ok(json!({"kind":"local","target":id}));
     }
     if let Some(op) = crate::android::intent(&b.query) {
         return ok(json!({"kind":"android","op":op,"target":id}));
     }
+    if crate::presence::layout_reply(&w.app.store, id, q)?.is_some()
+        || crate::component::relocation(&w.app.store, q)?.is_some()
+    {
+        return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+    }
     let (direct, _) = crate::continuity::resolve(id, q, &m, None, true)?;
+    if direct.destination(id) == projects::STUDIO && w.app.router.read().unwrap().names().is_empty()
+    {
+        let dir = w.app.store.dir(projects::STUDIO)?;
+        if crate::component::offline_theme(q, &dir).is_some()
+            || (crate::intent::mutation(id, q)
+                && crate::intent::allows_studio(id, q)
+                && (crate::component::offline_cube(q, &dir).is_some()
+                    || crate::component::visual_role(q) == crate::component::VisualRole::Ask))
+        {
+            return ok(json!({"kind":"snippet","target":projects::STUDIO}));
+        }
+    }
     ok(json!({"kind":direct.kind(),"target":direct.destination(id)}))
 }
 fn ensure_size(s: &str) -> Result<()> {
@@ -1020,4 +1294,101 @@ async fn routine(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Rou
         _ => return Err(Error(anyhow::anyhow!("Acción de rutina desconocida"))),
     }
     ok(json!({"saved":true}))
+}
+
+#[derive(Deserialize)]
+struct WorkspaceQuery {
+    after: Option<i64>,
+    q: Option<String>,
+}
+#[derive(Deserialize)]
+struct WorkspaceSave {
+    id: Option<i64>,
+    revision: Option<i64>,
+    title: String,
+    body: String,
+}
+async fn workspace_list(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Query(q): Query<WorkspaceQuery>,
+) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        let db = m.db()?;
+        if let Some(query) = q.q {
+            return Ok(json!({"matches":crate::workspace::search(&db,&query)?}));
+        }
+        Ok(json!({"pages":crate::workspace::list(&db,q.after.unwrap_or(0))?}))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+async fn workspace_get(State(w): State<Web>, Path((id, page)): Path<(String, i64)>) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        Ok(json!({"page":crate::workspace::get(&m.db()?,page)?}))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+async fn workspace_save(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<WorkspaceSave>,
+) -> Reply {
+    w.trusted_ui()?;
+    let data = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let m = w.app.mem(&id)?;
+        let _guard = m.writable()?;
+        let db = m.db()?;
+        let page = match (b.id, b.revision) {
+            (None, None) => crate::workspace::create(&db, &b.title, &b.body)?,
+            (Some(id), Some(rev)) => {
+                crate::workspace::update(&db, id, rev, &b.title, &b.body)?;
+                id
+            }
+            _ => bail!("Falta ID o revisión"),
+        };
+        Ok(json!({"page":crate::workspace::get(&db,page)?}))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    ok(data)
+}
+
+#[derive(Deserialize)]
+struct WorkspaceContext {
+    enabled: bool,
+}
+async fn workspace_context_get(State(w): State<Web>, Path(id): Path<String>) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    ok(json!({"enabled":crate::workspace::context_enabled(&m.db()?)?}))
+}
+async fn workspace_context_set(
+    State(w): State<Web>,
+    Path(id): Path<String>,
+    Json(b): Json<WorkspaceContext>,
+) -> Reply {
+    w.trusted_ui()?;
+    let m = w.app.mem(&id)?;
+    let _guard = m.writable()?;
+    crate::workspace::set_context(&m.db()?, b.enabled)?;
+    ok(json!({"enabled":b.enabled}))
+}
+
+#[test]
+fn agenda_serializes_only_the_same_project() {
+    let queues = AgendaWrites::default();
+    let first = queues.project("faro").try_lock_owned().unwrap();
+    assert!(queues.project("faro").try_lock_owned().is_err());
+    assert!(queues.project("taller").try_lock_owned().is_ok());
+    drop(first);
+    assert!(queues.project("faro").try_lock_owned().is_ok());
+    assert_eq!(queues.projects.lock().unwrap().len(), 1);
 }

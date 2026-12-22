@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## En desarrollo · cambios posteriores a v2.0.0
+
+- Studio comprueba los cambios visuales en el navegador y permite deshacerlos. Los efectos decorativos 3D se aplican al fondo por defecto.
+- La agenda conserva tareas y dependencias por proyecto. El [planificador experimental](docs/COGNICION.md) registra cómo se relacionan los pasos.
+- El [cliente MCP](docs/MCP.md) descubre la herramienta de lectura de Filesystem y consulta archivos Markdown y TXT desde la terminal.
+- El [Gateway y el daemon](docs/GATEWAY.md) permiten probar la continuidad del servicio local y la recuperación tras un reinicio.
+
 ## v2.0.0 Release · 12 de diciembre de 2026
 
 ### Auditoría funcional · 13 de diciembre de 2026

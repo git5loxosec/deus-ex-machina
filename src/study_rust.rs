@@ -12,21 +12,30 @@ use std::time::Duration;
 pub const TTL: u64 = 86400;
 #[derive(Clone, Copy, Debug)]
 pub struct Chapter {
+    pub lang: &'static str,
     pub aliases: &'static str,
     pub path: &'static str,
 }
 impl Chapter {
     pub fn url(self) -> String {
+        if self.lang != "rust" {
+            return self.path.into();
+        }
         format!("https://doc.rust-lang.org/stable/book/{}.html", self.path)
     }
     pub fn title(self) -> String {
         format!(
-            "Rust · {}",
+            "{} · {}",
+            if self.lang == "rust" {
+                "Rust"
+            } else {
+                self.lang
+            },
             self.aliases.split_whitespace().next().unwrap_or("Book")
         )
     }
 }
-macro_rules! book{ ($($tags:literal => $path:literal),+,)=>{&[$(Chapter{aliases:$tags,path:$path}),+]}; }
+macro_rules! book{ ($($tags:literal => $path:literal),+,)=>{&[$(Chapter{lang:"rust",aliases:$tags,path:$path}),+]}; }
 pub const BOOK: &[Chapter] = book! {
 "ownership propiedad dueno propietario pertenencia" => "ch04-01-what-is-ownership",
 "borrowing borrow prestamo prestamos references reference referencias referencia prestadas prestado" => "ch04-02-references-and-borrowing",
@@ -67,17 +76,80 @@ pub const BOOK: &[Chapter] = book! {
 "unsafe" => "ch20-01-unsafe-rust",
 "rustc rustup instalacion instalar" => "ch01-01-installation",
 };
+pub const GUIDES: &[Chapter] = &[
+    Chapter {
+        lang: "python",
+        aliases: "asyncio coroutine coroutines tareas tasks",
+        path: "https://docs.python.org/3/library/asyncio-task.html",
+    },
+    Chapter {
+        lang: "python",
+        aliases: "exceptions excepciones errores errors exception",
+        path: "https://docs.python.org/3/tutorial/errors.html",
+    },
+    Chapter {
+        lang: "go",
+        aliases: "goroutines goroutine canales channels channel concurrencia concurrency",
+        path: "https://go.dev/doc/effective_go",
+    },
+    Chapter {
+        lang: "typescript",
+        aliases: "narrowing guards estrechamiento guard",
+        path: "https://www.typescriptlang.org/docs/handbook/2/narrowing.html",
+    },
+    Chapter {
+        lang: "javascript",
+        aliases: "promises promise promesas promesa",
+        path: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises",
+    },
+    Chapter {
+        lang: "kotlin",
+        aliases: "coroutines coroutine corrutinas corutinas",
+        path: "https://kotlinlang.org/docs/coroutines-basics.html",
+    },
+    Chapter {
+        lang: "sqlite",
+        aliases: "transactions transaction transacciones transaccion rollback commit",
+        path: "https://www.sqlite.org/lang_transaction.html",
+    },
+    Chapter {
+        lang: "react",
+        aliases: "usestate estado state",
+        path: "https://react.dev/reference/react/useState",
+    },
+    Chapter {
+        lang: "vue",
+        aliases: "reactivity reactividad reactive",
+        path: "https://vuejs.org/guide/essentials/reactivity-fundamentals.html",
+    },
+    Chapter {
+        lang: "django",
+        aliases: "queryset querysets consultas queries",
+        path: "https://docs.djangoproject.com/en/6.1/topics/db/queries/",
+    },
+    Chapter {
+        lang: "blender",
+        aliases: "mesh meshes malla mallas primitive_cube_add",
+        path: "https://docs.blender.org/api/current/bpy.ops.mesh.html",
+    },
+];
 pub fn chapters(text: &str) -> Vec<Chapter> {
     let words = crate::intent::normalize(text);
+    let mut result = Vec::new();
+    let has = |key: &str| words.split_whitespace().any(|w| w == key);
+    for guide in GUIDES {
+        if has(guide.lang) && guide.aliases.split_whitespace().any(has) {
+            result.push(*guide)
+        }
+    }
     if !words.split_whitespace().any(|w| {
         matches!(
             w,
             "rust" | "rustc" | "rustup" | "ownership" | "borrowing" | "lifetimes" | "refcell"
         )
     }) {
-        return vec![];
+        return result;
     }
-    let mut result = Vec::new();
     for word in words.split_whitespace() {
         if let Some(c) = BOOK
             .iter()
@@ -90,6 +162,7 @@ pub fn chapters(text: &str) -> Vec<Chapter> {
     }
     if result.is_empty() && matches!(words.trim(), "rust" | "estudia rust" | "investiga rust") {
         result.push(Chapter {
+            lang: "rust",
             aliases: "rust",
             path: "ch00-00-introduction",
         })
@@ -98,17 +171,34 @@ pub fn chapters(text: &str) -> Vec<Chapter> {
 }
 
 fn html(raw: &str) -> Result<String> {
-    let (_, main) = raw
-        .split_once("<main>")
-        .context("Cambió la estructura del libro oficial.")?;
-    let (mut rest, _) = main.split_once("</main>").context("Capítulo incompleto.")?;
+    let mut rest = [
+        ("<main", "</main>"),
+        ("<article role=", "</article>"),
+        ("<section id=", "</section>"),
+        (
+            "<h1 id=\"transaction_control_syntax\"",
+            "This page was last updated",
+        ),
+    ]
+    .iter()
+    .find_map(|(start, end)| {
+        raw.split_once(start)?
+            .1
+            .split_once('>')?
+            .1
+            .rsplit_once(end)
+            .map(|pair| pair.0)
+    })
+    .context("No se reconoció el contenido de la guía oficial.")?;
     let mut text = String::new();
     while let Some((before, tag)) = rest.split_once('<') {
         text.push_str(before);
         let (element, after) = tag.split_once('>').context("HTML incompleto.")?;
         rest = after;
         let token = element.split_whitespace().next().unwrap_or("");
-        if matches!(token, "script" | "style" | "svg" | "nav" | "button") {
+        if !element.trim_end().ends_with('/')
+            && matches!(token, "script" | "style" | "svg" | "nav" | "button")
+        {
             rest = after
                 .split_once(&format!("</{token}>"))
                 .context("Contenido incompleto.")?
@@ -130,7 +220,7 @@ fn html(raw: &str) -> Result<String> {
         .replace("&nbsp;", " ")
         .replace("&amp;", "&");
     ensure!(
-        text.len() > 300 && !text.contains('\u{fffd}'),
+        text.len() > 300 && !text.replace("U+FFFD '�'", "").contains('\u{fffd}'),
         "El capítulo no contiene texto válido."
     );
     Ok(text)
@@ -242,6 +332,27 @@ pub async fn update(client: &Client, m: &Memory, c: Chapter, force: bool) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guide_scope() {
+        assert!(chapters("estado de mi app").is_empty());
+        assert!(chapters("Python ownership")
+            .iter()
+            .all(|c| c.lang != "python"));
+        assert_eq!(chapters("Promesas en JavaScript")[0].lang, "javascript");
+        for c in GUIDES {
+            let q = format!(
+                "{} {}",
+                c.lang,
+                c.aliases.split_whitespace().next().unwrap()
+            );
+            assert_eq!(chapters(&q)[0].url(), c.path);
+        }
+        assert!(html(&format!(
+            "<article role='main'><nav>secret</nav>{}</article>",
+            "test ".repeat(90)
+        ))
+        .is_ok());
+    }
     #[test]
     fn only_allowed_pages() {
         let q = chapters("Rust ownership y préstamos https://falso.invalid");

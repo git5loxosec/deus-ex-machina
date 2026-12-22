@@ -148,7 +148,7 @@ def case(browser, engine, home, model):
         expect(other('#plus')).to_have_css('border-radius','17px')
         expect(other('#presence')).to_be_visible()
         main('[data-page=presence]').click()
-        expect(main('#history')).to_contain_text('Vista Memoria')
+        expect(main('#stream')).to_contain_text('Vista Memoria')
         assert 'px' in observations[-1]['resultados_recientes'][0]['output']
         assert observations[-1]['studio_en_vivo']['pantalla']['ancho']==390
         cli(':ui titulo Hola desde Termux')

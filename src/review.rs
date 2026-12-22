@@ -108,6 +108,27 @@ pub fn checklist(r: &Run) -> String {
     pending(r).into_iter().collect::<Vec<_>>().join(", ")
 }
 
+// Guard deterministic patch failures only while their exact input is unchanged.
+// Keep hashes, never source text, paths, command output or the prompt.
+pub(crate) fn failed_patch_key(m: &Memory, actions: &[Action]) -> Option<String> {
+    let [Action::PatchFile { path, find, .. }] = actions else {
+        return None;
+    };
+    let original = projects::before(&m.dir, path).ok()??;
+    if find.is_empty() || original.matches(find).count() != 1 {
+        return Some(projects::hash(
+            &json!([path, projects::hash(&original), projects::hash(find)]).to_string(),
+        ));
+    }
+    None
+}
+pub(crate) fn repeated_patch(m: &Memory, key: &str) -> anyhow::Result<bool> {
+    let db = m.db()?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS failed_patches(key TEXT PRIMARY KEY)")?;
+    let inserted = db.execute("INSERT OR IGNORE INTO failed_patches VALUES(?)", [key])?;
+    Ok(inserted == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

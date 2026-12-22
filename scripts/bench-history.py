@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory() as work:
             return res.read()
         main=json.loads(get('state'))
         assert len(main['runs'])==12
+        print(f"Historial · 4000 turnos · RSS del proceso tras primera página {main['info']['rss_kb']} KiB")
         for key,route in [('reposo','state?cursor='+main['cursor']),('recientes','state'),('antiguos','state?before='+format(14,'020x')),('pendientes','journal?section=open'),('pagina','journal?section=all&before=15')]:
             raw=get(route)
             obj=json.loads(raw)
@@ -50,5 +51,6 @@ with tempfile.TemporaryDirectory() as work:
                 times.append((time.perf_counter_ns()-start)/1e6)
             print(f'{key} {len(raw)} bytes   mediana {statistics.median(times):.3f} ms   p95 {sorted(times)[61]:.3f} ms')
     finally:
-        proc.terminate()
+        if proc.poll() is None:
+            proc.terminate()
         proc.wait(8)

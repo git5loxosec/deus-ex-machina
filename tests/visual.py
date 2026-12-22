@@ -91,6 +91,9 @@ def run(browser, engine):
             assert v["visible"] and v["wallpaper"] == "rainbow" and v["clear"] == clear, v
             assert v["effect"] == "stars" and v["motion_visible"], v
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+            layout = p.evaluate("DemVision.layout(key=>document.getElementById(key))")
+            assert layout["document_width"] <= p.evaluate("innerWidth") + 1, layout
+            assert "send" in layout["controls"], layout
             assert p.evaluate("""()=>{
               const c=wallArt,g=c.getContext('2d'),h=c.height;
               const px=t=>g.getImageData(c.width/2,h*t,1,1).data;

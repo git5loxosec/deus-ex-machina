@@ -4,20 +4,27 @@ mod android;
 mod api_manager;
 mod archive;
 mod catalog;
+mod cognition;
 mod commands;
 mod component;
 mod config;
 mod continuity;
+mod conversation;
+mod daemon;
 mod defense;
 mod dialogue;
+mod evolution;
 mod intent;
 mod journal;
 mod lab;
 mod live;
+mod mcp;
+mod meaning;
 mod memory;
 mod mission;
 mod oauth;
 mod objective;
+mod orchestration;
 mod plugin_api;
 mod plugins;
 mod portrait;
@@ -37,8 +44,9 @@ mod universe;
 mod upgrade;
 mod visual;
 mod web_server;
+mod workspace;
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use clap::Parser;
 use config::Config;
 use memory::{clean, Run};
@@ -65,6 +73,12 @@ struct Args {
     /// Sirve Studio sin abrir el intérprete.
     #[arg(long, conflicts_with = "query")]
     serve: bool,
+    /// Servidor local supervisado, sin intérprete.
+    #[arg(long,conflicts_with_all=["query","serve","open","no_web","reset_ui","daemon_status"])]
+    daemon: bool,
+    /// Consulta el estado de Daemon sin iniciarlo.
+    #[arg(long,conflicts_with_all=["query","serve","open","no_web","reset_ui","daemon"])]
+    daemon_status: bool,
     /// Abre el enlace de sesión en el navegador de Android.
     #[arg(long, conflicts_with = "query")]
     open: bool,
@@ -78,25 +92,25 @@ struct Args {
     #[arg(long,conflicts_with_all=["serve","open"])]
     no_web: bool,
 }
-const HELP:&str=":plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
+const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior · :pagina-vincular origen destino tipo · :pagina-relaciones ID\n:pagina-contexto [si/no] · :pagina-buscar tema · :paginas [después de ID] · :pagina ID · :pagina-nueva título | contenido · :pagina-editar ID revisión | título | contenido\n:plugins · :github dueño/repo · :gmail tema · :drive libro · :maps lugar · :ruta origen | destino
 :outlook tema · :onedrive archivo · :gcal · :mcal · :plugins conectar gmail
 :estudiar RUTA · :biblioteca · :biblioteca vincular CARPETA · :biblioteca sincronizar
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
 :android · :bateria · :carga tarea · :android avisos si · :android apagar
 :agenda  ·  :tareas  ·  :aviso tarea en 10 minutos  ·  :tarea título | alta | mañana  ·  :plan objetivo | paso 1 | paso 2
-:paso [n]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
+:paso [n]  ·  :orquestar ID [límite]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
 :projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
 :respaldo-memoria  ·  :restaurar-memoria ID
 :contexto  ·  :recordar tema  ·  :remember texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
 :files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
 :comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
-:run orden  ·  :objetivos  ·  :rutinas  ·  :hacer nombre
+:run orden  ·  :objetivos  ·  :evolucion [base|comparar]  ·  :vision [cliente]  ·  :rutinas  ·  :hacer nombre
 :rutina nombre | tarea  ·  :responder id texto
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
 :mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
 :modulo JSON  ·  :mover nombre before selector  ·  :html nombre código  ·  :editar archivo antes => después  ·  :quitar nombre
-:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
+:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:mcp herramientas  ·  :mcp leer RUTA\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
 fn print_run(r: &Run) {
     if r.reaction.is_some() && r.status == "done" {
         println!("{}", clean(&r.reply));
@@ -135,6 +149,12 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
     match cmd {
+        ":mcp" => {
+            defense::status(&app.store.root)?.allow()?;
+            let receipt = mcp::cli(&app.store.dir(id)?, arg).await?;
+            println!("{}", serde_json::to_string_pretty(&receipt)?);
+            return Ok(());
+        }
         ":defensa" => {
             println!("{}", defense::status(&app.store.root)?.summary());
             return Ok(());
@@ -162,6 +182,35 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         _ => {}
     }
     defense::inspect(&app.store.root)?.allow()?;
+    if cmd == ":vision" {
+        let m = app.mem(id)?;
+        let report = if let Some(name) = arg.strip_prefix("imagen ") {
+            let defense = defense::status(&app.store.root)?;
+            defense.check_model(&defense.generation)?;
+            live::image_review(&m.dir, name.trim()).await?
+        } else {
+            app.live.vision(id, arg)?
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if cmd == ":evolucion" {
+        let m = app.mem(id)?;
+        let report = match arg {
+            "" | "informe" => evolution::report(&m)?,
+            "base" => evolution::checkpoint(&m)?,
+            "comparar" => evolution::compare(&m)?,
+            _ => bail!("Usa :evolucion [base|comparar]"),
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if cmd == ":orquestar" {
+        let (root, limit) = orchestration::parse(arg)?;
+        let report = orchestration::execute(app, id, root, limit, true).await?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let routed = agenda::in_project(&app.store, line)?;
     let line = if let Some((target, task)) = &routed {
         id.clone_from(target);
@@ -208,27 +257,30 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         }
         return Ok(());
     }
-    let line = match cmd {
-        ":improve" if !arg.is_empty() => {
-            *id = source::open(&app.store)?.id;
-            arg
-        }
-        ":studio" if !arg.is_empty() => {
-            *id = projects::STUDIO.into();
-            arg
-        }
-        _ => line,
+    let mut task_project = None;
+    let routed_studio = if !reaction::possible(line) {
+        presence::studio_request(&app.store, id, line)?
+    } else {
+        None
     };
-    if !reaction::possible(line) {
+    let line = if let Some(goal) = routed_studio.as_deref() {
+        task_project = Some(projects::STUDIO);
+        if *id != projects::STUDIO {
+            println!("Destino de esta tarea · DEM Studio");
+        }
+        goal
+    } else if cmd == ":improve" && !arg.is_empty() {
+        *id = source::open(&app.store)?.id;
+        arg
+    } else {
+        line
+    };
+    if task_project.is_none() && !reaction::possible(line) {
         let route = if line.starts_with(':') || agenda::recognized(line) {
             crate::intent::classify(id, line)
         } else {
             continuity::resolve(id, line, &app.mem(id)?, None, true)?.0
         };
-        if route.destination(id) == projects::STUDIO && *id != projects::STUDIO {
-            *id = projects::STUDIO.into();
-            println!("Destino · DEM Studio");
-        }
         if route.destination(id) == "dem-core" && *id != "dem-core" {
             *id = source::open(&app.store)?.id;
             println!("Destino · DEM Core");
@@ -284,6 +336,131 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             let count = archive::restore(&m, id, arg.trim())?;
             println!("Registros de memoria recuperados · {count}");
         }
+        ":respaldo-workspace" => {
+            ensure!(arg.is_empty(), "Usa :respaldo-workspace sin argumentos");
+            let (key, file) = workspace::archive::backup(&m, id)?;
+            println!("Respaldo Workspace {key} · {}\nEl contenido no está cifrado. Conserva el archivo en privado.", file.display());
+        }
+        ":restaurar-workspace" => {
+            let count = workspace::archive::restore(&m, id, arg.trim())?;
+            println!("Páginas de Workspace recuperadas · {count}");
+        }
+        ":pagina-historial" => {
+            let mut args = arg.split_whitespace();
+            let page: i64 = args.next().context("Falta ID")?.parse()?;
+            let before: i64 = args.next().map(str::parse).transpose()?.unwrap_or(i64::MAX);
+            ensure!(args.next().is_none(), "Usa ID [antes de revisión]");
+            for (rev, title) in workspace::history(&m.db()?, page, before)? {
+                println!("v{} {}", rev, clean(&title));
+            }
+        }
+        ":pagina-restaurar" => {
+            let parts = arg
+                .split_whitespace()
+                .map(str::parse::<i64>)
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            ensure!(parts.len() == 3, "Usa ID revisión-actual revisión-anterior");
+            let _guard = m.writable()?;
+            let p = workspace::restore(&m.db()?, parts[0], parts[1], parts[2])?;
+            println!("Página #{} restaurada como v{}", p.id, p.revision);
+        }
+        ":pagina-vincular" => {
+            let parts = arg.split_whitespace().collect::<Vec<_>>();
+            ensure!(
+                parts.len() == 3,
+                "Usa origen destino related|supports|contradicts"
+            );
+            let _guard = m.writable()?;
+            workspace::link(&m.db()?, parts[0].parse()?, parts[1].parse()?, parts[2])?;
+            println!("Relación guardada");
+        }
+        ":pagina-relaciones" => {
+            for (a, b, kind) in workspace::links(&m.db()?, arg.parse()?)? {
+                println!("#{} → #{} · {}", a, b, kind);
+            }
+        }
+        ":pagina-contexto" => {
+            let db = m.db()?;
+            if !arg.is_empty() {
+                ensure!(matches!(arg, "si" | "no"), "Usa :pagina-contexto si o no");
+                let _guard = m.writable()?;
+                workspace::set_context(&db, arg == "si")?;
+            }
+            println!(
+                "Compartir fragmentos con el modelo: {}",
+                if workspace::context_enabled(&db)? {
+                    "sí"
+                } else {
+                    "no"
+                }
+            );
+        }
+        ":pagina-buscar" => {
+            for hit in workspace::search(&m.db()?, arg)? {
+                println!(
+                    "#{} v{} {}\n{}",
+                    hit.id,
+                    hit.revision,
+                    clean(&hit.title),
+                    clean(&hit.excerpt)
+                );
+            }
+        }
+        ":paginas" => {
+            let after = if arg.is_empty() {
+                0
+            } else {
+                arg.parse::<i64>()?
+            };
+            for (id, title, rev) in workspace::list(&m.db()?, after)? {
+                println!("#{} v{} {}", id, rev, clean(&title));
+            }
+        }
+        ":pagina" => {
+            let page = workspace::get(&m.db()?, arg.parse()?)?;
+            println!(
+                "#{} v{} {}\n{}",
+                page.id,
+                page.revision,
+                clean(&page.title),
+                clean(&page.body)
+            );
+        }
+        ":pagina-nueva" => {
+            let (title, body) = arg.split_once('|').unwrap_or((arg, ""));
+            let _guard = m.writable()?;
+            let db = m.db()?;
+            let id = workspace::create(&db, title, body.trim())?;
+            let page = workspace::get(&db, id)?;
+            println!("Página #{} v{} guardada", page.id, page.revision);
+        }
+        ":pagina-editar" => {
+            let mut parts = arg.splitn(3, '|');
+            let mut key = parts.next().unwrap_or_default().split_whitespace();
+            let id: i64 = key
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta ID"))?
+                .parse()?;
+            let revision: i64 = key
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta revisión"))?
+                .parse()?;
+            ensure!(key.next().is_none(), "Usa ID revisión | título | contenido");
+            let title = parts
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta título"))?;
+            let body = parts
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Falta contenido"))?;
+            let _guard = m.writable()?;
+            let db = m.db()?;
+            workspace::update(&db, id, revision, title, body.trim())?;
+            println!(
+                "Página #{} v{} guardada",
+                id,
+                workspace::get(&db, id)?.revision
+            );
+        }
         ":remember" => {
             let _guard = m.writable()?;
             m.pin(arg)?;
@@ -305,7 +482,7 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             println!("Nota eliminada.");
         }
         ":clear" => {
-            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar notas, tareas, historial, biblioteca, avisos, conexiones de plugins, registros de aplicación y directorio guardado de este proyecto.");
+            ensure!(arg=="CONFIRMAR","Usa :clear CONFIRMAR para borrar notas, tareas, historial, biblioteca, páginas del Workspace, avisos, conexiones de plugins, registros de aplicación y directorio guardado de este proyecto.");
             let _g = m.writable()?;
             app.android.disable(&m).await?;
             m.clear()?;
@@ -321,6 +498,13 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
         ":pending" => {
             let _ = m.lock();
             if let Some(r) = m.last()?.filter(|r| r.status == "pending") {
+                print_run(&r)
+            } else if let Some(r) = app
+                .mem(projects::STUDIO)?
+                .last()?
+                .filter(|r| r.status == "pending")
+            {
+                println!("Propuesta pendiente · DEM Studio");
                 print_run(&r)
             } else {
                 println!("Sin propuestas pendientes.")
@@ -347,11 +531,8 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             }
         }
         ":activate" => {
-            ensure!(
-                id == projects::STUDIO,
-                "Entra con :studio para activar una versión."
-            );
-            let _guard = m.writable()?;
+            let studio = app.mem(projects::STUDIO)?;
+            let _guard = studio.writable()?;
             let v = arg.trim_start_matches('v').parse()?;
             app.store.activate(Some(v))?;
             app.live.notify();
@@ -396,10 +577,32 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
                 },
                 _ => Request::Query(line.into()),
             };
-            let mut task = app.start(id, req).await?;
+            let studio_ticket = if *id != projects::STUDIO {
+                match &req {
+                    Request::Decision { ticket, .. } if m.pending(ticket).is_err() => {
+                        app.mem(projects::STUDIO)?.pending(ticket).is_ok()
+                    }
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            let destination = task_project
+                .or(studio_ticket.then_some(projects::STUDIO))
+                .unwrap_or(id.as_str());
+            let mut task = if destination == projects::STUDIO
+                && id != projects::STUDIO
+                && task_project.is_some()
+            {
+                app.start_tracked_from(destination, req, "", Some(id.as_str()))
+                    .await?
+                    .1
+            } else {
+                app.start(destination, req).await?
+            };
             let run = tokio::select! {
                 res=&mut task=>res??,
-                _=tokio::signal::ctrl_c()=>{let _=app.stop(id);task.await??}
+                _=tokio::signal::ctrl_c()=>{let _=app.stop(destination);task.await??}
             };
             print_run(&run);
             if !interactive && (run.task_id.is_some() || run.agenda_change.is_some()) {
@@ -420,6 +623,10 @@ async fn main() -> Result<()> {
         libc::umask(0o077);
     }
     let args = Args::parse();
+    if args.daemon_status {
+        println!("{}", daemon::status(&config::workspace().join("projects"))?);
+        return Ok(());
+    }
     let mut conf = Config::load()?;
     if let Some(profile) = args.profile {
         conf.agent.active_profile = profile;
@@ -444,6 +651,21 @@ async fn main() -> Result<()> {
         conf.agent.active_profile,
         app.store.dir(&id)?.display()
     );
+    let mut lease = if args.daemon {
+        let lease = daemon::Lease::acquire(&app.store.root)?;
+        for project in app.store.list()? {
+            let result = app
+                .store
+                .dir(&project.id)
+                .and_then(memory::Memory::reconcile_interrupted);
+            if let Err(error) = result {
+                eprintln!("No se pudo revisar el estado de {} · {error}", project.id);
+            }
+        }
+        Some(lease)
+    } else {
+        None
+    };
     android::Device::monitor(&app);
     if !args.no_web {
         let link = web_server::start(
@@ -453,8 +675,14 @@ async fn main() -> Result<()> {
             &id,
         )
         .await?;
+        if let Some(lease) = lease.as_mut() {
+            let port = reqwest::Url::parse(&link)?
+                .port()
+                .context("Puerto local no disponible")?;
+            lease.running(port)?;
+        }
         println!("Studio local · enlace privado de esta sesión\n{link}");
-        if !args.serve {
+        if !args.serve && !args.daemon {
             println!(
                 "Usa este enlace nuevo. Para verificar la versión, abre Ajustes o escribe :status."
             );
@@ -469,6 +697,18 @@ async fn main() -> Result<()> {
                 Err(e) => eprintln!("Abre el enlace manualmente. {e}"),
             }
         }
+    }
+    if let Some(mut lease) = lease {
+        daemon::shutdown_signal().await?;
+        app.shutdown();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while app.active_tasks() != 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        lease.finish()?;
+        return Ok(());
     }
     if args.serve {
         tokio::signal::ctrl_c().await?;

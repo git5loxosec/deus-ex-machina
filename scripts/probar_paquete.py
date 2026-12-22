@@ -12,6 +12,8 @@ from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
 import empaquetar as pkg
+import empaquetar_ensayo as trial
+from unittest.mock import patch
 
 
 class Publicacion(unittest.TestCase):
@@ -20,6 +22,27 @@ class Publicacion(unittest.TestCase):
         cls.files = pkg.sources()
         cls.readme = cls.files['README.md'].decode()
         cls.asset = f'{pkg.PREFIX}{pkg.ANDROID}.zip'
+
+    def test_ensayo_no_instala_globalmente_y_valida_integridad(self):
+        rev = 'a' * 40
+        fixture = {'bin/android-arm64/dem': b'fixture', 'bin/android-arm64/dem-idioma.dmv': b'vectores',
+                   'install.sh': b'instalador original', 'abrir.sh': b'arranque original'}
+        with patch.object(pkg, 'termux', return_value=fixture):
+            files = trial.contents(self.files, rev)
+        self.assertIn(rev.encode(), files['README.md'])
+        self.assertNotIn('install.sh', files)
+        self.assertNotIn('abrir.sh', files)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            for n, data in files.items():
+                dest = work / n
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+            (work/'SHA256SUMS.txt').write_text(''.join(f'{pkg.digest(v)}  ./{n}\n' for n, v in files.items()))
+            command = ['bash', str(work/'ensayo.sh'), '--comprobar']
+            subprocess.run(command, check=True, capture_output=True, timeout=5)
+            (work/'bin/android-arm64/dem').write_bytes(b'alterado')
+            self.assertNotEqual(subprocess.run(command, capture_output=True, timeout=5).returncode, 0)
 
     def test_redaccion_independiente_de_la_version(self):
         # Formato de la portada que acompañaba a v2.0.0 en GitHub.
@@ -42,6 +65,10 @@ class Publicacion(unittest.TestCase):
     def test_contador_original(self):
         with self.assertRaises(ValueError):
             pkg.check_readme(self.readme.replace(pkg.HITS, 'https://example.invalid'))
+
+    def test_contador_visible(self):
+        self.assertIn(f'<a href="{pkg.HITS}"><img src="{pkg.HITS}.svg"', self.readme)
+        self.assertIn('<br>', self.readme.split(pkg.HITS, 1)[0])
 
     def test_enlaces_locales(self):
         links = re.compile(r'(?:\]\(|(?:href|src)=")([^")]+)')
@@ -179,6 +206,34 @@ class Publicacion(unittest.TestCase):
             result = execute()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), '200')
+
+    def test_termux_incluye_fuentes_de_recompilacion(self):
+        files = pkg.termux_sources(self.files)
+        for path in pkg.embedded_paths(self.files):
+            with self.subTest(path=path):
+                self.assertEqual(files[path], self.files[path])
+        self.assertIn('qa/ANDROID.html', files)
+
+    def test_gateway_en_fuentes(self):
+        embedded = self.files['src/source.rs'].decode().split('= embedded!(', 1)[1].split(');', 1)[0]
+        for path in ('tests/gateway.py', 'tests/gateway_restart.py', 'tests/gateway_agenda.py'):
+            with self.subTest(path=path):
+                self.assertIn(path, self.files)
+                self.assertIn(f'"{path}"', embedded)
+
+    def test_termux_exige_licencia_y_avisos_correctos(self):
+        contents = pkg.termux_sources(self.files)
+        pkg.check_license(contents)
+        for inconsistent in (
+            dict(contents, LICENSE=b'MIT License\n'),
+            dict(contents, LICENSE=b''),
+            dict(contents, LICENSE=contents['LICENSE'].replace(b'Required Notice: Copyright (c) 2026 git5', b'')),
+            dict(contents, **{'THIRD_PARTY_NOTICES.txt': b''}),
+        ):
+            with self.assertRaises(ValueError):
+                pkg.check_license(inconsistent)
+        with patch.dict(pkg.PACKAGE, license='MIT'), self.assertRaises(ValueError):
+            pkg.check_license(contents)
 
     def test_sin_datos_de_ejecucion(self):
         self.assertIn('LICENSE', self.files)

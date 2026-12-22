@@ -81,12 +81,15 @@ with tempfile.TemporaryDirectory() as h:
         assert proposed['lab']['phase']=='verified' and proposed['lab']['attempt']==2
         assert BROKEN not in src.read_text() and FIXED not in src.read_text()
         assert len(observed)==2 and observed[-1][0]['state']=='failed'
+        assert len([s for s in proposed['steps'] if s['tool']=='lab_baseline' and s['state']=='done'])==1
+        assert 'pruebas originales conservadas' in next(s['output'] for s in proposed['steps'] if s['tool']=='lab_check' and s['state']=='done')
         assert [s['state'] for s in proposed['steps'] if s['tool']=='lab_check']==['failed','done']
         assert FIXED.splitlines()[-1] in proposed['steps'][-1]['output']
         print('OK · Fallo y corrección sin tocar el proyecto original.',flush=True)
         approve(proposed)
         final=state('done','write_file')
-        assert final['lab']['phase']=='saved' and FIXED in src.read_text()
+        assert final['lab']['phase']=='saved', (final['lab']['phase'],final['reply'])
+        assert FIXED in src.read_text(),(final['version'],final['reply'],[line for line in src.read_text().splitlines() if "suma_local" in line])
         assert final['version']==2
         assert before==hashlib.sha256(BIN.read_bytes()).hexdigest()
         print('OK · Una sola versión incorporada después de las pruebas.',flush=True)

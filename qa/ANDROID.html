@@ -27,7 +27,7 @@ article[data-state="Pasó"]{border-color:#458c72}article[data-state="Falló"]{bo
 <body>
 <header><small>DEM v2.0.0 &nbsp; / &nbsp; TERMUX · DOT · STUDIO</small>
 <h1>Ensayo en Android</h1>
-<p>Doce comprobaciones en el teléfono. Usa un proyecto nuevo llamado Faro y datos de prueba. Si una función no está disponible, indica qué faltó. El informe se genera en este dispositivo.</p>
+<p>Doce comprobaciones en el teléfono. Usa un proyecto nuevo llamado Faro y datos de prueba. Si una función no está disponible, indica qué faltó. Anota una observación para que cada resultado cuente. Puedes exportar un informe parcial en este dispositivo.</p>
 </header>
 <div class="lock"><progress id="progress" max="12" value="0" aria-label="Casos revisados"></progress><output id="summary" aria-live="polite"></output></div>
 <h2>Equipo y sesión</h2>
@@ -49,7 +49,7 @@ const tests=[
  ['Disponibilidad y permisos','Consulta el diagnóstico antes de instalar el cliente o revoca un permiso opcional. El chat y la agenda deben mantenerse disponibles. Instala solo los componentes que quieras probar.',':android'],
  ['Una lectura de energía','Compara los resultados con el porcentaje del sistema. Prueba sin cable, con el cargador conectado y con la batería completa. Una lectura fallida debe indicar el fallo.','¿Cuánta batería me queda?'],
  ['Desconectar antes de aprobar','En Faro, con la agenda vacía, activa los avisos y la vigilancia de carga. Guarda este paso. Pide :paso 1 sin cable, conecta y repite. Desconecta antes de aprobar. La propuesta debe seguir pendiente sin escribir el archivo.',':carga Crea el archivo prueba.txt con el texto Listo'],
- ['Avisos y privacidad','Deja Faro pendiente. En otros dos proyectos, activa los avisos en Android y archivos. Programa un recordatorio en cada uno. Comprueba que solo se muestran código, número y tipo de evento. Retirar uno no debe borrar el otro.',':aviso Revisar resultado | en 1 minuto'],
+ ['Avisos y privacidad','Deja Faro pendiente. En otros dos proyectos, activa los avisos en Android y archivos. Programa un recordatorio en cada uno. Comprueba que solo se muestran código, número y tipo de evento. Retira uno y comprueba que no figure como envío pendiente. El otro debe mantenerse.',':aviso Revisar resultado | en 1 minuto'],
  ['Reinicio y recuperación','Vuelve a Faro. Cierra DEM con exit y abre una nueva sesión. Comprueba que el paso sigue pendiente si no ha vencido. Conecta el teléfono y aprueba. Verifica una sola escritura y un único aviso de cierre.',':tareas'],
  ['Dictado editable','Escribe parte de un mensaje y usa + → Android y archivos → Dictar en el chat. Dicta, corrige y cambia de proyecto. Al volver debe quedar un borrador sin enviar. Cancela un segundo dictado.',''],
  ['Voz y vibración','Escucha el resumen, detén la lectura y comprueba que no se leen notas. En Avisos de DOT activa y prueba la vibración con el equipo en silencio y con el sonido normal.',':leer-agenda'],
@@ -69,6 +69,7 @@ const inputs=[
  ['Teléfono y Android','Modelo · versión'],['Termux','Origen y versión'],['Complemento y clientes','Origen y versiones'],['Fecha y condiciones','Pantalla · ahorro de batería'],
  ['Sin vigilancia','Minutos · inicio % · fin %'],['Con vigilancia','Minutos · inicio % · fin %'],['Avisos esperados y recibidos','Total · retrasos · duplicados'],['Tareas completadas','Total · errores · reintentos']
 ].map(([key,hint],i)=>[key,field($(i<4?'device':'cost'),key,hint)]);
+const revision=field($('device'),'Revisión de DEM','Commit del binario probado');
 const rows=tests.map(([title,desc,cmd],index)=>{
  const card=node('article');card.append(node('span',String(index+1).padStart(2,'0')+' / 12'),node('h3',title),node('p',desc));card.firstChild.className='badge';
  if(cmd)card.append(node('code',cmd));
@@ -76,18 +77,21 @@ const rows=tests.map(([title,desc,cmd],index)=>{
  for(const value of ['Pendiente','Pasó','Falló','Bloqueada'])select.add(new Option(value,value));
  label.append(select);pair.append(label);const detail=field(pair,'Evidencia observada','Hora, resultado o bloqueo');
  card.append(pair);$('cases').append(card);
- select.onchange=()=>{card.dataset.state=select.value;update()};
+ select.onchange=detail.oninput=update;
  return {title,select,detail};
 });
 function update(){
- const count=s=>rows.filter(r=>r.select.value===s).length;
- const checked=rows.length-count('Pendiente');
- $('summary').textContent=checked+' de 12 revisadas · '+count('Pasó')+' correctas · '+count('Falló')+' fallidas · '+count('Bloqueada')+' bloqueadas';
+ const documented=rows.filter(r=>r.select.value!=='Pendiente' && r.detail.value.trim());
+ const count=s=>documented.filter(r=>r.select.value===s).length;
+ const checked=documented.length;
+ const missing=rows.filter(r=>r.select.value!=='Pendiente').length-checked;
+ for(const r of rows)r.select.closest('article').dataset.state=documented.includes(r)?r.select.value:'Pendiente';
+ $('summary').textContent=checked+' de 12 con evidencia · '+count('Pasó')+' OK · fallos '+count('Falló')+' · bloqueos '+count('Bloqueada')+(missing?' · '+missing+' sin evidencia':'');
  $('progress').value=checked;
 }
 update();
 $('export').onclick=()=>{
- const data={version:'2.0.0',fecha:new Date().toISOString(),equipo:Object.fromEntries(inputs.map(([k,x])=>[k,x.value])),
+ const data={version:'2.0.0',revision:revision.value.trim(),fecha:new Date().toISOString(),equipo:Object.fromEntries(inputs.map(([k,x])=>[k,x.value])),
  casos:rows.map(r=>({prueba:r.title,estado:r.select.value,evidencia:r.detail.value})),notas:$('notes').value};
  const a=node('a');a.download='DEM-Android-'+data.fecha.replace(/[:.]/g,'-')+'.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);

@@ -53,6 +53,20 @@ def check_readme(text):
     require(versions == {VERSION}, 'La versión del README y Cargo.toml no coincide')
 
 
+def embedded_paths(files):
+    embedded = files['src/source.rs'].decode().split('= embedded!(',1)[1].split(');',1)[0]
+    paths = re.findall(r'"([^"]+)"',embedded)
+    require(paths and 'src/source.rs' in paths, 'Revisa las rutas integradas en DEM Core')
+    return paths
+
+
+def check_license(files):
+    require(PACKAGE.get('license') == 'PolyForm-Noncommercial-1.0.0'
+            and files.get('LICENSE', b'').startswith(b'# PolyForm Noncommercial License 1.0.0\n')
+            and b'Required Notice: Copyright (c) 2026 git5' in files['LICENSE'].splitlines()
+            and bool(files.get('THIRD_PARTY_NOTICES.txt')), 'Revisa la licencia y los avisos de terceros')
+
+
 def sources():
     names = content(MANIFEST).decode().splitlines()
     require(names == sorted(set(names)) and MANIFEST in names, 'Revisa la lista de distribución')
@@ -66,32 +80,39 @@ def sources():
     require(all(not row.get('api_key') for row in sample['providers'].values()), 'Vacía las claves del ejemplo')
     require(VERSION == V, 'La versión del kit de pruebas y Cargo.toml no coincide')
     check_readme(files['README.md'].decode())
-    require(PACKAGE.get('license') == 'PolyForm-Noncommercial-1.0.0'
-            and files.get('LICENSE', b'').startswith(b'# PolyForm Noncommercial License 1.0.0\n')
-            and b'Required Notice: Copyright (c) 2026 git5' in files.get('LICENSE', b'')
-            and bool(files.get('THIRD_PARTY_NOTICES.txt')), 'Revisa la licencia y los avisos de terceros')
+    check_license(files)
     require(LEMA.encode() in files['studio/index.html'], 'Revisa la identidad en Studio')
-    embedded = files['src/source.rs'].decode().split('= embedded!(',1)[1].split(');',1)[0]
-    for path in re.findall(r'"([^"]+)"',embedded):
+    for path in embedded_paths(files):
         require(path in files, f'Falta el archivo integrado {path}')
     return files
 
 
-def termux(src):
-    # El binario debe proceder de la compilación Android correspondiente al mismo código.
+def termux_sources(src):
+    # La copia de Termux debe poder recompilar todos los include_str! de DEM Core.
     out = {n:v for n,v in src.items() if n.startswith(('src/','studio/','tests/','scripts/bench'))
            or n in ('Cargo.toml','Cargo.lock','config.toml.example','install.sh',
-                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md')}
+                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md','docs/MCP.md')}
+    out.update((name, src[name]) for name in embedded_paths(src))
+    return out
+
+
+def termux(src):
+    out = termux_sources(src)
     out['README.md'] = src['docs/GUIA.md'].replace(b'../VERIFICACION.md', b'VERIFICACION.md').replace(b'(DOT.md)',b'(docs/DOT.md)').replace(b'(PLAN-ANDROID.md)',b'(docs/PLAN-ANDROID.md)').replace(b'(ESTUDIO.md)',b'(docs/ESTUDIO.md)').replace(b'(PLUGINS.md)',b'(docs/PLUGINS.md)').replace(b'(AUDITORIA.md)',b'(docs/AUDITORIA.md)')
     out['VERIFICACION.md'] = src['VERIFICACION.md'].replace(b'docs/GUIA.md',b'README.md')
-    for n in ('abrir.sh','LEEME.txt'):
+    for n in ('abrir.sh','comprobar.sh','LEEME.txt'):
         out[n] = src['packaging/'+n]
     folder = 'bin/android-arm64/'
+    if (ROOT/folder/'dem-idioma.dmv').is_file():
+        vectors = content(folder+'dem-idioma.dmv')
+        require(digest(vectors) == '4e7e1b5ce6d9d3cf967f4d36715bba5f826e616b1d5da553a060d4157d8bbb44',
+                'El vocabulario no coincide con el modelo verificado')
+        out[folder+'dem-idioma.dmv'] = vectors
+        out['docs/IDIOMA-LICENSE.txt'] = src['docs/IDIOMA-LICENSE.txt']
     app = content(folder+'dem')
     require(app.startswith(b'\x7fELF\x02\x01') and int.from_bytes(app[18:20],'little')==183
             and b'/system/bin/linker64' in app, 'Se necesita un binario Android ARM64')
-    embedded = src['src/source.rs'].decode().split('= embedded!(',1)[1].split(');',1)[0]
-    for name in re.findall(r'"([^"]+)"',embedded):
+    for name in embedded_paths(src):
         require(src[name] in app, f'Recompila Android después de modificar {name}')
     require(digest(app) == content(folder+'SHA256SUMS').decode().split()[0], 'No coincide la suma del ejecutable')
     out[folder+'dem'] = app

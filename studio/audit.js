@@ -19,7 +19,46 @@
       if(rule.placement==='before'||rule.placement==='after'){
         check(root.parentNode===anchor.parentNode&&!!(root.compareDocumentPosition(anchor)&(rule.placement==='before'?4:2)),'Posición incorrecta');
       }
+      function reachable(button) {
+        if (!button) return;
+        const r=button.getBoundingClientRect();
+        const x=r.left+r.width/2, y=r.top+r.height/2;
+        check(r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1,
+          'El botón no cabe en pantalla');
+        check(button.contains(document.elementFromPoint(x,y)),
+          'El centro del botón está tapado o fuera de pantalla');
+        check(!button.disabled && !!(button.textContent.trim() || button.getAttribute('aria-label') || button.getAttribute('aria-labelledby') || button.title),
+          'El botón debe tener un nombre accesible y estar habilitado');
+      }
+      if (rule.target === '#settings-modules') {
+        document.getElementById('settings').click();
+        try {
+          const toggle=root.querySelector('button[aria-pressed]');
+          if (toggle && (toggle.classList.contains('item') || events.some(event=>event.type==='theme'))) {
+            const peer=document.querySelector('#sheetBody .item');
+            const style=getComputedStyle(toggle);
+            const reference=getComputedStyle(peer);
+            for(const node of toggle.querySelectorAll('strong,small')){
+              const ratio=auditVision.contrast?.(node);
+              if(ratio!=null)check(ratio>=4.5,'Contraste insuficiente en el texto del interruptor');
+            }
+            check(toggle.getBoundingClientRect().height>=44 && toggle.scrollWidth<=toggle.clientWidth+1,
+              'Control recortado o demasiado pequeño');
+            check(['fontFamily','fontSize','borderRadius','minHeight','textAlign'].every(key=>style[key]===reference[key]),
+              'El control debe conservar la tipografía, alineación y dimensiones de Ajustes');
+          }
+          root.scrollIntoView({block:'nearest',behavior:'instant'});
+          reachable(root.querySelector('button'));
+          const bounds=root.getBoundingClientRect();
+          check(document.getElementById('sheet').open && bounds.width>0 && bounds.height>0,
+            'El módulo debe estar visible dentro de Ajustes');
+          check(bounds.left>=0 && bounds.right<=innerWidth+1,'El módulo de Ajustes desborda el panel');
+        } finally {
+          document.getElementById('sheet').close();
+        }
+      }
       const button=root.querySelector('button');
+      if(rule.target!=='#settings-modules' && button?.getClientRects().length)reachable(button);
       if(rule.label)check(button?.textContent.includes(rule.label),'Falta la etiqueta solicitada');
       const last=(type,value)=>events.at(-1)?.type===type&&events.at(-1)?.value===value;
       if(rule.kind==='counter'){
@@ -56,9 +95,31 @@
           case 'text':value=el?.textContent.trim();break;
           case 'value':value=el?.value;break;
           case 'checked':value=el?.checked;break;
-          case 'event':value=events.length>count?events.at(-1)?.type:undefined;break;
+          case 'event': {
+            // Wait for the requested event from this interaction. Other events
+            // such as notifications may accompany it without replacing it.
+            const matches=event=>{
+              if(event.type===step.value)return true;
+              // ui.apply is a transport for typed Studio operations. Only a
+              // matching operation in its payload proves the requested event.
+              if(event.type!=='apply')return false;
+              const operations=Array.isArray(event.value)?event.value:[event.value];
+              return operations.some(op=>op?.op===step.value&&
+                (op.op!=='theme'||['background','surface','text','accent'].some(key=>/^#[\da-f]{6}$/i.test(op[key]||''))));
+            };
+            const deadline=performance.now()+350;
+            while(!events.slice(count).some(matches)&&performance.now()<deadline){
+              await new Promise(resolve=>setTimeout(resolve,25));
+            }
+            value=(events.slice(count).some(matches)?step.value:undefined)
+              ?? (events.length>count?events.at(-1)?.type:undefined);
+            break;
+          }
         }
-        check(value!==undefined&&String(value)===step.value,'No se cumplió la parte '+step.part+' · '+step.expect);
+        const eventName=name=>name===undefined?'ninguno':
+          ['apply','theme','style','scene','palette','notify','navigate','ask','run','undo','redo'].includes(name)?name:'otro tipo';
+        const detail=step.expect==='event'?' · se esperaba '+eventName(step.value)+', se observó '+eventName(value):'';
+        check(value!==undefined&&String(value)===step.value,'No se cumplió la parte '+step.part+' · '+step.expect+detail);
       }
       proved++;
     }
@@ -110,6 +171,8 @@
         if(!b||!b.width||!b.height||getComputedStyle(n).visibility==='hidden')fault('Control oculto · '+id);
         else if(b.left< -1||b.right>size+1||b.bottom>innerHeight+1||b.top< -1)fault('Control fuera de pantalla · '+id);
       }
+      for(const key of auditVision.blocked())fault('Control tapado · '+key);
+      if(auditVision.raster()?.painted===0)fault('El fondo generado está vacío');
       for(const issue of window.Missions.health())fault(issue);
     }catch(e){fault(e.message)}
     parent.postMessage({type:'dem.lab.report',width:innerWidth,proved,errors:[...errors]},'*');

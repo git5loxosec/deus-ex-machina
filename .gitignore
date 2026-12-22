@@ -10,7 +10,6 @@ __pycache__/
 *.zip
 *.tar.gz
 /dist/
-/SHA256SUMS.txt
 /dem-lab-*/
 /config.*.local
 /.idea/

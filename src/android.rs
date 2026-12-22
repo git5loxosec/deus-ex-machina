@@ -16,7 +16,10 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tokio::{
@@ -28,6 +31,8 @@ use tokio::{
 
 const CLIENTS: &[&str] = &[
     "battery-status",
+    "camera-info",
+    "sensor",
     "notification",
     "notification-remove",
     "speech-to-text",
@@ -35,18 +40,15 @@ const CLIENTS: &[&str] = &[
     "vibrate",
     "wallpaper",
 ];
-const UNAVAILABLE: &str =
-    "Cliente ausente. En Termux comprueba el paquete termux-api y el complemento compatible.";
-const BAD_FORMAT: &str = "Respuesta del dispositivo en formato desconocido.";
-const DENIED: &str = "Permiso denegado por Android. Revisa los permisos de Termux:API.";
-const CANCELLED: &str = "Solicitud cancelada.";
-const EMPTY: &str = "Respuesta vacía del dispositivo.";
-const TIMEOUT: &str = "Tiempo de espera agotado. Comprueba el complemento de Termux:API.";
+// Discovery only: installed clients do not imply permission or execution support.
+const PLANNED_CLIENTS: &[(&str, &str)] = &[
+    ("camera-photo", "vision"),
+    ("location", "android"),
+    ("sms-list", "android"),
+    ("sms-send", "android"),
+];
 
-fn binary(name: &str) -> Option<PathBuf> {
-    if !CLIENTS.contains(&name) {
-        return None;
-    }
+fn client_path(name: &str) -> Option<PathBuf> {
     let base = if cfg!(target_os = "android") {
         PathBuf::from(
             std::env::var_os("PREFIX").unwrap_or_else(|| "/data/data/com.termux/files/usr".into()),
@@ -63,6 +65,35 @@ fn binary(name: &str) -> Option<PathBuf> {
             .metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
     .then_some(path)
+}
+
+fn planned_capabilities() -> Value {
+    let entries: BTreeMap<_, _> = PLANNED_CLIENTS
+        .iter()
+        .map(|&(name, subsystem)| {
+            (
+                name,
+                json!({"subsystem":subsystem,"installed":client_path(name).is_some(),
+                       "execution_enabled":false,"permission_verified":false}),
+            )
+        })
+        .collect();
+    json!(entries)
+}
+
+const UNAVAILABLE: &str =
+    "Cliente ausente. En Termux comprueba el paquete termux-api y el complemento compatible.";
+const BAD_FORMAT: &str = "Respuesta del dispositivo en formato desconocido.";
+const DENIED: &str = "Permiso denegado por Android. Revisa los permisos de Termux:API.";
+const CANCELLED: &str = "Solicitud cancelada.";
+const EMPTY: &str = "Respuesta vacía del dispositivo.";
+const TIMEOUT: &str = "Tiempo de espera agotado. Comprueba el complemento de Termux:API.";
+
+fn binary(name: &str) -> Option<PathBuf> {
+    if !CLIENTS.contains(&name) {
+        return None;
+    }
+    client_path(name)
 }
 
 fn interpret(raw: &str, err: &str, success: bool) -> Result<()> {
@@ -251,8 +282,22 @@ pub struct Device {
     interactive: AsyncMutex<()>,
     cancel: Mutex<Option<(String, String, Arc<Notify>)>>,
     pub wake: Notify,
+    suspended: AtomicBool,
 }
 impl Device {
+    fn allowed(&self) -> Result<()> {
+        ensure!(!self.suspended.load(Ordering::Acquire), "{CANCELLED}");
+        Ok(())
+    }
+    // The process authority is retired; require a new session before device effects.
+    pub fn stop_managed(&self) {
+        self.suspended.store(true, Ordering::Release);
+        if let Some((_, _, notify)) = &*self.cancel.lock().unwrap() {
+            notify.notify_one();
+        }
+        self.preview.lock().unwrap().take();
+        self.wake.notify_one();
+    }
     fn record<T>(&self, name: &str, r: &Result<T>) {
         let mark = match r {
             Ok(_) => "respuesta válida".to_owned(),
@@ -263,15 +308,25 @@ impl Device {
     pub async fn read(&self, fresh: bool) -> Result<Battery> {
         let request = Instant::now();
         let mut cache = self.battery.lock().await;
+        self.allowed()?;
         if let Some((at, res)) = &*cache {
             let ttl = if res.is_ok() { 30 } else { 4 };
             if *at >= request || (!fresh && at.elapsed() < Duration::from_secs(ttl)) {
                 return res.clone().map_err(anyhow::Error::msg);
             }
         }
-        let r = invoke("battery-status", &[], 6)
+        let r = invoke("battery-status", &[], 15)
             .await
-            .and_then(|s| Battery::parse(&s));
+            .and_then(|s| Battery::parse(&s))
+            .map_err(|error| {
+                if error.to_string() == TIMEOUT {
+                    error.context(
+                        "Batería sin respuesta de Termux:API. Abre el complemento y prueba `termux-battery-status` en Termux.",
+                    )
+                } else {
+                    error
+                }
+            });
         self.record("battery-status", &r);
         *cache = Some((
             Instant::now(),
@@ -321,7 +376,24 @@ impl Device {
         );
         Ok(())
     }
+    async fn sensor_info(&self) -> Result<Value> {
+        self.allowed()?;
+        let result = invoke("sensor", &["-l"], 8)
+            .await
+            .and_then(|raw| parse_sensor_info(&raw));
+        self.record("sensor", &result);
+        result
+    }
+    async fn camera_info(&self) -> Result<Value> {
+        self.allowed()?;
+        let result = invoke("camera-info", &[], 8)
+            .await
+            .and_then(|raw| parse_camera_info(&raw));
+        self.record("camera-info", &result);
+        result
+    }
     async fn action(&self, name: &str, args: &[&str]) -> Result<String> {
+        self.allowed()?;
         let r = invoke(name, args, 7).await;
         self.record(name, &r);
         r
@@ -340,8 +412,13 @@ impl Device {
             .try_lock()
             .context("Ya hay una solicitud de voz en curso.")?;
         let cancel = Arc::new(Notify::new());
-        *self.cancel.lock().unwrap() = Some((id.into(), key.into(), cancel.clone()));
+        {
+            let mut slot = self.cancel.lock().unwrap();
+            self.allowed()?;
+            *slot = Some((id.into(), key.into(), cancel.clone()));
+        }
         let res = tokio::select! {
+            biased;
             _=cancel.notified()=>Err(anyhow::anyhow!(CANCELLED)),
             r=invoke(name,args,45)=>r.and_then(|text|{
                 if name=="tts-speak"{return Ok(String::new())}
@@ -373,8 +450,10 @@ struct Event {
 }
 type Ledger = BTreeMap<u32, Event>;
 fn ledger(m: &Memory) -> Result<Ledger> {
-    let raw: String = m
-        .db()?
+    read_ledger(&m.db()?)
+}
+fn read_ledger(db: &rusqlite::Connection) -> Result<Ledger> {
+    let raw: String = db
         .query_row(
             "SELECT value FROM prefs WHERE key='android.events'",
             [],
@@ -441,6 +520,7 @@ fn settings(m: &Memory, options: Options) -> Result<()> {
 impl Device {
     // Un bloqueo corto en disco coordina el servidor y las invocaciones dem -q.
     pub async fn reconcile(&self, m: &Memory, force: bool) -> Result<()> {
+        self.allowed()?;
         if !m.dir.join(".presence/android.json").is_file() {
             return Ok(());
         }
@@ -487,15 +567,21 @@ impl Device {
             if old.state != "retirando" {
                 previous.get_mut(&id).context("Aviso ausente")?.state = "retirando".into();
                 commit(m, &previous)?;
-                if let Err(e) = self.action("notification-remove", &[&old.os_id]).await {
-                    previous.get_mut(&id).context("Aviso ausente")?.state =
-                        "retirada pendiente".into();
-                    commit(m, &previous)?;
-                    if force {
-                        return Err(e);
-                    }
-                    continue;
+            }
+            // La retirada por ID es idempotente. Un cierre entre guardar y retirar
+            // no implica que Android haya eliminado el aviso.
+            if let Err(e) = self.action("notification-remove", &[&old.os_id]).await {
+                let entry = previous.get_mut(&id).context("Aviso ausente")?;
+                entry.state = "retirada pendiente".into();
+                commit(m, &previous)?;
+                if force {
+                    return Err(e);
                 }
+                budget -= 1;
+                if budget == 0 {
+                    return Ok(());
+                }
+                continue;
             }
             previous.remove(&id);
             commit(m, &previous)?;
@@ -553,6 +639,7 @@ impl Device {
                 break;
             }
             if opts.haptics && matches!(kind, "Tarea terminada" | "Revisar propuesta") {
+                defense::status(root)?.allow()?;
                 let duration = if kind == "Tarea terminada" {
                     "55"
                 } else {
@@ -579,10 +666,16 @@ impl Device {
         let weak = Arc::downgrade(app);
         tokio::spawn(async move {
             while let Some(app) = weak.upgrade() {
+                if app.shutting_down() {
+                    break;
+                }
                 if defense::status(&app.store.root).is_ok_and(|v| v.allow().is_ok()) {
                     // Evitar leer avatares, historial o SQLite de proyectos sin avisos.
                     if let Ok(dirs) = fs::read_dir(&app.store.root) {
                         for dir in dirs.flatten() {
+                            if app.shutting_down() {
+                                break;
+                            }
                             let Ok(id) = dir.file_name().into_string() else {
                                 continue;
                             };
@@ -603,12 +696,96 @@ impl Device {
                         }
                     }
                 }
+                let seconds = if cfg!(debug_assertions)
+                    && !cfg!(target_os = "android")
+                    && std::env::var_os("DEM_TEST_SHORT").is_some()
+                {
+                    1
+                } else {
+                    60
+                };
                 tokio::select! {
-                    _=tokio::time::sleep(Duration::from_secs(60))=>(),
+                    _=tokio::time::sleep(Duration::from_secs(seconds))=>(),
                     _=app.android.wake.notified()=>(),
                 }
             }
         });
+    }
+    // Persistent agenda events are also visible without Android notification delivery.
+    pub fn inbox(&self, m: &Memory) -> Result<Value> {
+        let db = m.db()?;
+        let tx = db.unchecked_transaction()?;
+        let board = agenda::read(&tx)?;
+        let previous = read_ledger(&tx)?;
+        Ok(self.inbox_view(&board, &previous, Options::load(m)?))
+    }
+    fn inbox_view(&self, board: &agenda::Board, previous: &Ledger, opts: Options) -> Value {
+        let power = if opts.watch {
+            self.battery.try_lock().ok().and_then(|cache| {
+                cache.as_ref().and_then(|(at, sample)| {
+                    if at.elapsed() < Duration::from_secs(30) {
+                        sample.as_ref().ok().cloned()
+                    } else {
+                        None
+                    }
+                })
+            })
+        } else {
+            None
+        };
+        let wanted = board.events(power.as_ref());
+        let items: Vec<_> = wanted
+            .iter()
+            .rev()
+            .take(64)
+            .map(|(id, kind)| {
+                let state = previous
+                    .get(id)
+                    .filter(|e| e.kind == *kind)
+                    .map(|e| e.state.as_str())
+                    .unwrap_or("solo local");
+                json!({"id":id,"kind":kind,"delivery":state})
+            })
+            .collect();
+        json!({"total":wanted.len(),"items":items,"at":now(),
+            "energy_observed":power.is_some(),"notification_enabled":opts.alerts})
+    }
+    // The counters and the inbox must agree even while a notification is dismissed.
+    pub fn evidence(&self, m: &Memory) -> Result<(Value, Value)> {
+        let options = Options::load(m)?;
+        let results = self.results.lock().unwrap();
+        let clients: BTreeMap<_, _> = CLIENTS
+            .iter()
+            .map(|&name| {
+                let installed = binary(name).is_some();
+                let observation = match (installed, results.get(name)) {
+                    (false, _) => "absent",
+                    (true, Some(v)) if v == "respuesta válida" => "observed_success",
+                    (true, Some(_)) => "observed_error",
+                    (true, None) => "unverified",
+                };
+                (name, observation)
+            })
+            .collect();
+        drop(results);
+        let db = m.db()?;
+        let tx = db.unchecked_transaction()?;
+        let board = agenda::read(&tx)?;
+        let events = read_ledger(&tx)?;
+        let mut confirmed = 0;
+        let mut pending = 0;
+        for event in events.values().filter(|e| !e.os_id.is_empty()) {
+            if event.state == "aceptado por el cliente" {
+                confirmed += 1;
+            } else {
+                pending += 1;
+            }
+        }
+        let data = json!({"clients":clients,"alerts_enabled":options.alerts,
+            "energy_watch":options.watch,"haptics_enabled":options.haptics,
+            "notification_receipts":confirmed,
+            "pending_or_unconfirmed":pending,"scope":"local_termux_clients"});
+        Ok((data, self.inbox_view(&board, &events, options)))
     }
     fn report(&self, m: &Memory) -> Result<Value> {
         let results = self.results.lock().unwrap();
@@ -628,9 +805,13 @@ impl Device {
             })
             .collect();
         drop(results);
-        let db = m.db()?;
+        let conn = m.db()?;
+        let db = conn.unchecked_transaction()?;
         let b = agenda::read(&db)?;
-        let mut events = ledger(m)?
+        let previous = read_ledger(&db)?;
+        let options = Options::load(m)?;
+        let inbox = self.inbox_view(&b, &previous, options);
+        let mut events = previous
             .into_iter()
             .filter(|(_, e)| !e.os_id.is_empty())
             .map(|(id, e)| json!({"id":id,"kind":e.kind,"state":e.state,"at":e.at}))
@@ -651,7 +832,7 @@ impl Device {
             )
             .optional()?;
         Ok(
-            json!({"clients":clients,"code":code(m),"options":Options::load(m)?,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper}),
+            json!({"clients":clients,"planned_capabilities":planned_capabilities(),"code":code(m),"options":options,"events":events,"summary":b.spoken(),"waiting":b.needs_power(),"last":last.and_then(|s|serde_json::from_str::<Value>(&s).ok()),"wallpaper":wallpaper,"inbox":inbox}),
         )
     }
 }
@@ -666,6 +847,8 @@ pub fn intent(raw: &str) -> Option<&'static str> {
         return match q {
             ":android" => Some("status"),
             ":bateria" | ":batería" => Some("battery"),
+            ":camaras" | ":cámaras" => Some("camera_info"),
+            ":sensores" => Some("sensor_info"),
             ":dictar" => Some("dictate"),
             ":leer-agenda" => Some("summary"),
             ":fondo-telefono" => Some("wallpaper"),
@@ -741,12 +924,17 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
     }
     match intent(q).unwrap_or("status"){
         "battery"=>{let b=d.read(true).await?;println!("{}",b.summary());}
+        "camera_info"=>println!("{}",d.camera_info().await?),
+        "sensor_info"=>println!("{}",d.sensor_info().await?),
         "summary"=>println!("{}",agenda::read(&m.db()?)?.spoken()),
         "status"=>{
             let data=d.report(&m)?;
             println!("Android · {id} · {}",code(&m));
             for (name,v) in data["clients"].as_object().context(BAD_FORMAT)?{
                 println!("termux-{name} · {}",v["state"].as_str().unwrap_or("—"));
+            }
+            for (name, v) in data["planned_capabilities"].as_object().context(BAD_FORMAT)? {
+                println!("termux-{name} · detección: {} · ejecución no habilitada", v["installed"]);
             }
             let opts=Options::load(&m)?;
             let mark=|v:bool|if v{"sí"}else{"no"};
@@ -765,6 +953,8 @@ pub async fn cli(app: &Presence, id: &str, q: &str) -> Result<bool> {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    CameraInfo,
+    SensorInfo,
     Dismiss {
         task: u32,
     },
@@ -781,6 +971,13 @@ pub enum Request {
     Speak {
         key: String,
     },
+    ReplyText {
+        run: String,
+    },
+    SpeakReply {
+        key: String,
+        run: String,
+    },
     Stop {
         key: String,
     },
@@ -793,6 +990,74 @@ pub enum Request {
         confirmation: String,
     },
 }
+// Only speak completed, persisted replies in the selected project.
+fn reply_text(m: &Memory, id: &str) -> Result<String> {
+    ensure!(projects::valid_id(id), "Trabajo no válido");
+    let run = m.get_run(id)?;
+    ensure!(
+        matches!(run.status.as_str(), "done" | "waiting"),
+        "La respuesta aún no está disponible."
+    );
+    let clean = crate::memory::clean(&run.reply);
+    let mut words = Vec::new();
+    for (index, part) in clean.split("```").enumerate() {
+        if index % 2 == 1 {
+            words.push("Código en pantalla.");
+        } else {
+            for word in part.split_whitespace() {
+                if word.contains("http://") || word.contains("https://") {
+                    words.push("enlace en pantalla");
+                } else {
+                    words.push(word);
+                }
+            }
+        }
+    }
+    let text: String = words.join(" ").chars().take(900).collect();
+    ensure!(!text.trim().is_empty(), "No hay texto para leer.");
+    Ok(text)
+}
+
+fn parse_sensor_info(raw: &str) -> Result<Value> {
+    let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
+    let sensors = value["sensors"].as_array().context(BAD_FORMAT)?;
+    ensure!(sensors.len() <= 256, BAD_FORMAT);
+    let mut names = Vec::new();
+    for sensor in sensors {
+        let name = sensor.as_str().context(BAD_FORMAT)?;
+        ensure!(
+            !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control),
+            BAD_FORMAT
+        );
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(json!({"sensors":names,"sampling_enabled":false}))
+}
+
+fn parse_camera_info(raw: &str) -> Result<Value> {
+    let value: Value = serde_json::from_str(raw).context(BAD_FORMAT)?;
+    let cameras = value.as_array().context(BAD_FORMAT)?;
+    ensure!(cameras.len() <= 32, BAD_FORMAT);
+    let mut result = Vec::new();
+    for camera in cameras {
+        let id = camera["id"].as_str().context(BAD_FORMAT)?;
+        ensure!(
+            !id.is_empty() && id.len() <= 64 && !id.chars().any(char::is_control),
+            BAD_FORMAT
+        );
+        let facing = match camera["facing"].as_str() {
+            Some("front") => "front",
+            Some("back") => "back",
+            Some("external") => "external",
+            _ => "unknown",
+        };
+        result.push(json!({"id":id,"facing":facing}));
+    }
+    Ok(json!({"cameras":result,"capture_enabled":false}))
+}
+
 fn decode(jpeg: &str) -> Result<Vec<u8>> {
     let data = jpeg
         .strip_prefix("data:image/jpeg;base64,")
@@ -822,8 +1087,11 @@ fn wallpaper_record(m: &Memory, state: &str) -> Result<()> {
 impl Device {
     pub async fn handle(&self, m: Memory, id: &str, req: Request) -> Result<Value> {
         use Request::*;
+        self.allowed()?;
         match req {
             Status => self.report(&m),
+            CameraInfo => self.camera_info().await,
+            SensorInfo => self.sensor_info().await,
             Dismiss { task } => {
                 let _guard = event_lock(&m)?;
                 let mut events = ledger(&m)?;
@@ -857,6 +1125,13 @@ impl Device {
                     .await?;
                 Ok(json!({"ok":true}))
             }
+            ReplyText { run } => Ok(json!({"text":reply_text(&m, &run)?})),
+            SpeakReply { key, run } => {
+                let text = reply_text(&m, &run)?;
+                self.voice(id, &key, "tts-speak", &["-l", "es", &text])
+                    .await?;
+                Ok(json!({"ok":true}))
+            }
             Stop { key } => {
                 self.stop(id, &key);
                 Ok(json!({"ok":true}))
@@ -873,11 +1148,9 @@ impl Device {
                 ensure!(binary("wallpaper").is_some(), UNAVAILABLE);
                 let size = decode(&jpeg)?.len();
                 let key = projects::random_id(16)?;
-                self.preview.lock().unwrap().replace((
-                    format!("{id}/{key}"),
-                    projects::hash(&jpeg),
-                    Instant::now(),
-                ));
+                let mut slot = self.preview.lock().unwrap();
+                self.allowed()?;
+                slot.replace((format!("{id}/{key}"), projects::hash(&jpeg), Instant::now()));
                 Ok(json!({"confirmation":key,"bytes":size}))
             }
             Wallpaper { jpeg, confirmation } => {
@@ -934,6 +1207,21 @@ mod tests {
         assert!(Battery::parse(r#"{"plugged":"UNPLUGGED","status":"CHARGING"}"#).is_err());
     }
     #[tokio::test]
+    async fn retired_authority_cancels_device_effects() {
+        let device = Device::default();
+        let cancel = Arc::new(Notify::new());
+        *device.cancel.lock().unwrap() = Some(("project".into(), "voice".into(), cancel.clone()));
+        *device.preview.lock().unwrap() =
+            Some(("project/photo".into(), "digest".into(), Instant::now()));
+        device.stop_managed();
+        assert!(timeout(Duration::from_secs(1), cancel.notified())
+            .await
+            .is_ok());
+        assert!(device.preview.lock().unwrap().is_none());
+        assert!(device.allowed().is_err());
+        assert!(device.action("vibrate", &[]).await.is_err());
+    }
+    #[tokio::test]
     async fn stale_reading_is_not_reused() {
         let device = Device::default();
         let old = Battery::parse(r#"{"percentage":12,"plugged":"UNPLUGGED"}"#).unwrap();
@@ -945,6 +1233,23 @@ mod tests {
     }
     #[test]
     fn inputs() {
+        assert_eq!(intent(":sensores"), Some("sensor_info"));
+        assert!(parse_sensor_info("{}").is_err());
+        assert!(parse_sensor_info(r#"{"sensors":[42]}"#).is_err());
+        let sensors =
+            parse_sensor_info(r#"{"sensors":["Accelerometer","Accelerometer"]}"#).unwrap();
+        assert_eq!(sensors["sensors"], json!(["Accelerometer"]));
+        assert_eq!(sensors["sampling_enabled"], false);
+        assert_eq!(intent(":camaras"), Some("camera_info"));
+        assert!(parse_camera_info("{}").is_err());
+        assert!(parse_camera_info(r#"[{}]"#).is_err());
+        let info = parse_camera_info(r#"[{"id":"0","facing":"back","extra":"ignored"}]"#).unwrap();
+        assert_eq!(info["cameras"][0], json!({"id":"0","facing":"back"}));
+        assert_eq!(info["capture_enabled"], false);
+        for &(name, _) in PLANNED_CLIENTS {
+            assert!(binary(name).is_none());
+            assert_eq!(planned_capabilities()[name]["execution_enabled"], false);
+        }
         assert_eq!(intent("¿Cuánta batería me queda?"), Some("battery"));
         assert_eq!(
             intent("Pon esa foto como fondo del móvil"),

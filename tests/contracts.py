@@ -19,6 +19,7 @@ def getlook(root):
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import threading
 asked=[]
+palette_prompt="En tu interfaz cambia el acento que ya ves en rojo: déjalo violeta y respeta lo demás."
 class Scripted(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
  def do_POST(self):
@@ -29,6 +30,12 @@ class Scripted(BaseHTTPRequestHandler):
     answer="Listo, quedó implementado."
     if "mi página" in text and 'dorado' in text:act=[dict(tool='ui_apply',changes=[dict(op='style',target='send',css={'background-color':'#FFC35C'})])]
     if "interfaz" in text and "calma" in text:act=[dict(tool='ui_apply',changes=[dict(op='scene',wallpaper='ocean')])]
+    if text.startswith(palette_prompt):
+        colors=inp['studio_en_vivo']['apariencia']['colors']
+        assert colors['accent']=='#438CFF' and colors['secondary']=='#F04454'
+        act=[dict(tool='ui_apply',changes=[{
+            'op':'replace_palette_color','from':'#F04454','to':'#8B5CF6','preserve':'#438CFF',
+        }])]
     if "otra variante" in text:answer="¿Qué otra variante prefieres?"
     if 'leyenda' in text:
         if inp.get('reanudacion'):
@@ -88,8 +95,35 @@ for withstatus in [False,True]:
         assert cur['status']=='pending' and cur['resume_id']==r['id'],cur
         assert page.read_text()=='<p>Lectura actual 2957</p>'
         print('OK reanudación con lectura actualizada y aprobación pendiente',withstatus)
+with tempfile.TemporaryDirectory() as h:
+    env,root=init(h)
+    mock(h)
+    assert call(env,'Cambia los colores de la interfaz a azul y rojo')[0]==0
+    before=getlook(root)
+    asked.clear()
+    rc,out,err=call(env,palette_prompt)
+    r=result(root,'dem-studio')
+    assert rc==0 and asked and r['status']=='done',(out,err,r)
+    assert any(step['tool']=='ui_apply' and step['state']=='done' for step in r['steps']),r
+    before['colors']['secondary']='#8B5CF6'
+    assert getlook(root)==before
+    assert r['ui_focus']=='palette',r
+    print('OK sustitución relativa conserva el otro color, las demás superficies y el foco de paleta')
 http.shutdown()
 http.server_close()
+with tempfile.TemporaryDirectory() as h:
+    env,root=init(h)
+    assert call(env,'Cambia los colores de la interfaz a rojo y azul')[0]==0
+    before=getlook(root)
+    replacement={'op':'replace_palette_color','from':'#F04454','to':'#8B5CF6','preserve':'#438CFF'}
+    rc,out,err=call(env,':ui '+json.dumps(replacement))
+    assert rc==0,(out,err)
+    before['colors']['accent']='#8B5CF6'
+    assert getlook(root)==before
+    state=(root/'.studio-state.json').read_bytes()
+    assert call(env,':ui '+json.dumps(replacement))[0]!=0
+    assert (root/'.studio-state.json').read_bytes()==state
+    print('OK sustitución de acento desde terminal y rechazo atómico de un origen obsoleto')
 with tempfile.TemporaryDirectory() as h:
     env,root=init(h)
     call(env,':status')
