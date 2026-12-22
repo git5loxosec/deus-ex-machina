@@ -17,6 +17,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "tests/flow.py",
     "src/oauth.rs",
     "src/plugins.rs",
+    "src/mcp.rs",
     "src/plugin_api.rs",
     "src/pre_plugins.sha256",
     "tests/plugins.py",

@@ -13,10 +13,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Instalar servidor MCP de referencia
+        run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/dem-mcp" @modelcontextprotocol/server-filesystem@2.0.1
       - run: |
           cargo fmt --all --check
           cargo test --locked
           cargo build --locked
+          DEM_MCP_NODE="$(command -v node)" DEM_MCP_FILESYSTEM="$RUNNER_TEMP/dem-mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js" python3 tests/mcp_filesystem.py
           python3 tests/cognition.py
           python3 tests/frontier.py
           python3 tests/lab_core.py
@@ -28,6 +31,12 @@ jobs:
           python3 tests/lecturas.py --dem target/debug/deus-ex-machina
           python3 tests/contracts.py
           python3 tests/evolution.py
+          python3 tests/gateway_restart.py
+          python3 tests/gateway_agenda.py
+          python3 tests/defense_recovery.py
+          python3 tests/android.py --cli
+          DEM_SOAK_SHORT=1 python3 tests/soak_android.py
+          python3 tests/aceptacion.py --dem target/debug/deus-ex-machina
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium firefox webkit
           python3 tests/latency.py
@@ -38,6 +47,7 @@ jobs:
           done
           DEM_PREVIOUS_ASSETS=/tmp/previous-studio python3 tests/first_contact.py
           python3 tests/components.py
+          python3 tests/plugins.py chromium
           DEM_TEST_CROP=/tmp/studio.png python3 tests/vision_local.py
           python3 tests/vision_model.py /tmp/studio.png
   aprendizaje:

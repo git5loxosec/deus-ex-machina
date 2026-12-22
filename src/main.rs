@@ -18,6 +18,7 @@ mod intent;
 mod journal;
 mod lab;
 mod live;
+mod mcp;
 mod meaning;
 mod memory;
 mod mission;
@@ -109,7 +110,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
 :mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
 :modulo JSON  ·  :mover nombre before selector  ·  :html nombre código  ·  :editar archivo antes => después  ·  :quitar nombre
-:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
+:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:mcp herramientas  ·  :mcp leer RUTA\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
 fn print_run(r: &Run) {
     if r.reaction.is_some() && r.status == "done" {
         println!("{}", clean(&r.reply));
@@ -148,6 +149,12 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
     match cmd {
+        ":mcp" => {
+            defense::status(&app.store.root)?.allow()?;
+            let receipt = mcp::cli(&app.store.dir(id)?, arg).await?;
+            println!("{}", serde_json::to_string_pretty(&receipt)?);
+            return Ok(());
+        }
         ":defensa" => {
             println!("{}", defense::status(&app.store.root)?.summary());
             return Ok(());
