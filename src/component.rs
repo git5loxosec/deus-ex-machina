@@ -381,9 +381,20 @@ pub fn expand(plan: &mut Plan, id: &str) -> Result<()> {
     }
     Ok(())
 }
+// The objective probe and the local compiler must see the same resolved
+// anchor, including when the caller only supplied profile data.
+pub(crate) fn local_spec(body: &str) -> Result<Spec> {
+    let mut spec: Spec = serde_json::from_str(body).context("Usa :modulo con un objeto JSON")?;
+    if spec.surface.is_some() {
+        build_surface(&mut spec, 1)?;
+        backdrop(&mut spec);
+    }
+    Ok(spec)
+}
+
 pub fn local(dir: &Path, cmd: &str) -> Result<Plan> {
     let (action, title) = if let Some(body) = cmd.strip_prefix(":modulo ") {
-        let spec: Spec = serde_json::from_str(body).context("Usa :modulo con un objeto JSON")?;
+        let spec = local_spec(body)?;
         let title = format!(
             "Módulo {} · {} · {}",
             spec.name, spec.placement, spec.target
@@ -1060,6 +1071,10 @@ mod offline_tests {
             ..Default::default()
         };
         assert!(compile(&spec).is_ok());
+        let resolved = local_spec(&serde_json::to_string(&spec).unwrap()).unwrap();
+        assert_eq!(resolved.target, "#universe");
+        assert_eq!(resolved.placement, "after");
+        assert_eq!(resolved.checks.len(), 1);
         profile.path.push_str("</script>");
         spec.surface = Some(profile);
         assert!(compile(&spec).is_err());

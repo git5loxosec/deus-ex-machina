@@ -338,7 +338,7 @@ pub fn outline(project: &str, q: &str, intent: &Intent) -> Objective {
         ];
         if let Intent::Snippet(cmd) = intent {
             if let Some(raw) = cmd.strip_prefix(":modulo ") {
-                if let Ok(spec) = serde_json::from_str::<Spec>(raw) {
+                if let Ok(spec) = component::local_spec(raw) {
                     let n = language(plain);
                     let mut probe = Probe::from_spec(&spec);
                     if !is_cmd {
