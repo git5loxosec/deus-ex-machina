@@ -4,7 +4,7 @@ bdb94ea0e8d8d6e435d6adcf2e34e68cca528600038f9d5235c6adad5ee4f0a6  ./.editorconfi
 8a41ca0458cb0b6e98eebe57613e916af2419daa65451c8abd4c3d275f945b86  ./.github/ISSUE_TEMPLATE/mejora.yml
 9137a0ed2fb48614766d249966052458341d0ff94c1dd699bcc680c6f0c8a9f8  ./.github/pull_request_template.md
 3b705ae6d1a5c9b0f3e8c46cb71c503599278eb89323268020e725d92281803a  ./.github/workflows/ci.yml
-6216d9ccec2057271cccfe81f498419b69aa72f01093098953fdb2bbcc2eb3d0  ./.github/workflows/hce.yml
+9f413abf65c9c0b193057d2f15645417d572b0f33e845a2958c6ba7bee80e786  ./.github/workflows/hce.yml
 f90bbcac4727f428d2df2ea451fe7b63e674c64367b11649c0b6730951cb1055  ./.github/workflows/verificar.yml
 a5875f46ba077dd8bfa8d3c71a879d2396f521b2bd728415c2c69d3d2513c747  ./.gitignore
 a460787bcb6a10fbd61f2f407ab889332d0955884156367c53aa5f2180f79549  ./CHANGELOG.md
