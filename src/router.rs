@@ -58,6 +58,7 @@ fn plan_schema() -> Value {
                     "path":{"type":"string"},"text":{"type":"string"},"content":{"type":"string"},
                     "find":{"type":"string"},"replace":{"type":"string"},"contains":{"type":"string"},
                     "start":{"type":"integer"},"lines":{"type":"integer"},"target":{"type":"string"},
+                    "role":{"type":"string","enum":["decoration","control","content"]},
                     "name":{"type":"string"},"placement":{"type":"string"},"command":{"type":"string"},
                     "code":{"type":"string"},"css":{"type":"string"},"test":{"type":"string"},"mode":{"type":"string"},
                     "changes":{"type":"array","items":{"type":"object","additionalProperties":true}},

@@ -1,6 +1,6 @@
 """Upgrade a populated workspace, then review and activate generated decorations."""
 from pathlib import Path
-import json, math, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading
+import json, math, os, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BIN=Path(os.getenv('DEM_TEST_BIN','target/debug/deus-ex-machina')).resolve()
@@ -53,11 +53,21 @@ with tempfile.TemporaryDirectory() as home:
         for index,shape in enumerate(['un triángulo',f'un polígono regular de {sides} lados','una esfera','un rectángulo','un círculo']):
             # Proposals remain pending until a separate, credential-free step.
             # An unresolved review intentionally blocks other edits in its project.
+            # Keep the live suite out of the preceding learning test's quota window.
+            time.sleep(25 if index else 63)
             workspace=Path(os.environ.get('DEM_TRIAL_DIR',home))/f'case-{index}'
             workspace.mkdir(mode=0o700)
             env['DEM_WORKSPACE']=str(workspace)
             folder=workspace/'projects/dem-studio'
-            ask(f'¿Podrías hacer {shape} 3D flotando aquí en el chat? Usa el color {color} literal en CSS y déjalo para revisión.')
+            query=f'¿Podrías hacer {shape} 3D flotando aquí en el chat? Usa el color {color} literal en CSS y déjalo para revisión.'
+            try:
+                ask(query)
+            except AssertionError as exc:
+                if not any(tag in exc.args[0] for tag in ('HTTP 429','HTTP 503')):
+                    raise
+                print('Pausa del proveedor, un reintento en 65 segundos',flush=True)
+                time.sleep(65)
+                ask(query)
             with sqlite3.connect(folder/'.presence/memory.db') as db:
                 raw,todo=db.execute('SELECT data,todo FROM runs ORDER BY seq DESC LIMIT 1').fetchone()
             rec=json.loads(raw)

@@ -1055,7 +1055,7 @@ impl Presence {
         r.reasoning_graph = crate::cognition::graph(r, changing);
         crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
         let concise = crate::cognition::concise(r, &effective, changing);
-        let system = if concise {
+        let mut system = if concise {
             crate::cognition::SHORT.to_owned()
         } else {
             if let Some(history) = crate::cognition::experience(m, &effective) {
@@ -1076,6 +1076,13 @@ impl Presence {
             && crate::component::visual_role(layout_scope)
                 == crate::component::VisualRole::Background
         {
+            let n = crate::intent::language(layout_scope);
+            if !crate::intent::has(
+                &n,
+                "modifica|reemplaza|cambia|edita|existente|archivo|manteniendo|conserva|sustituye",
+            ) {
+                system = crate::component::SCENE_GUIDE.to_owned();
+            }
             context["composicion"]=json!("Genera la geometría y los materiales específicos que se solicitan mediante código. Usa CSS, SVG, canvas o WebGL según convenga. Respeta forma, profundidad, colores y movimiento, sin sustituir el objeto por un ejemplo. La escena va de fondo. Usa un solo studio_module con target #universe y placement after. El motor lo coloca detrás del contenido. Estilos con :host, sin controles ni listeners de entrada. No uses module-float ni el compositor. Incluye prueba de geometría. Preserva la navegación y la lectura.");
         }
         let dir = m.dir.clone();
