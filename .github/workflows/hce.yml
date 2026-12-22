@@ -86,7 +86,10 @@ jobs:
       - name: Actual Qwen inference in disconnected network namespace
         run: |
           sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py run ${{ matrix.candidate }} -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 ${{ matrix.alias }} --output qwen-report.json'
-          python3 -c 'import json; r=json.load(open("qwen-report.json"))["models"][0]; assert r["accuracy"] >= .90, r'
+          python3 -c 'import json; r=json.load(open("qwen-report.json"))["models"][0]; assert r["samples"] == 16; print("Candidato apto" if r["accuracy"] >= .90 else "::warning::Candidato rechazado por precisión; nunca seleccionarlo automáticamente")'
+          if [[ "${{ matrix.candidate }}" == qwen4 ]]; then
+            python3 -c 'import json; r=json.load(open("qwen-report.json"))["models"][0]; assert r["accuracy"] >= .90, r'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

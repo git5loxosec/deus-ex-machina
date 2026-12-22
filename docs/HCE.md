@@ -73,7 +73,7 @@ From the extracted trial directory:
 
 The first command downloads the pinned llama.cpp b13597 release archive and
 the official Qwen2.5-Coder 1.5B Q4_K_M GGUF; both are SHA256-verified. Allow
-about 2 GB free disk and preferably 2.2 GiB available RAM. Setup and runtime
+about 2 GB free disk and at least 2500 MiB available RAM. Setup and runtime
 are separate. The managed command selects a fixed loopback provider without
 changing the existing TOML, turns off cloud providers for inference, and
 terminates the child model process on exit. Existing project/Studio data
@@ -128,8 +128,20 @@ benchmark-selected models are still not proof of full agent capability.
 
 A third, larger candidate is the official Qwen3-4B Q4_K_M (`setup qwen4`,
 `run qwen4`, alias `qwen3-4b`). It takes around 2.5 GB of storage for
-weights and requires at least 3800 MiB available RAM, normal temperature
+weights and requires at least 5500 MiB available RAM, normal temperature
 and battery profile. Auto selection checks current RAM and calibration.
 The controller also reports sampled child-process RSS (not total system
 memory or battery energy). The benchmark report includes only synthetic
 answers so failures are diagnosable without logging real project prompts.
+
+Resource budgets were increased following real Linux CPU measurements:
+2500 MiB available RAM for Qwen2.5, 3200 MiB for Qwen3-1.7B and 5500 MiB
+for Qwen3-4B. These conservative starting budgets are not a guarantee on
+Android. Calibration generates the local report directly:
+
+    python3 scripts/hce-local.py setup qwen4
+    python3 scripts/hce-local.py calibrate qwen4
+    python3 scripts/hce-local.py run auto -- bash ensayo.sh
+
+The calibration leaves no model process running afterward. The small
+candidates are diagnostic; failures do not lower the 90% selection floor.

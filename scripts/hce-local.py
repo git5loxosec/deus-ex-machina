@@ -27,7 +27,7 @@ QWEN4 = ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af
          "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", 2700000000)
 CATALOG = {"qwen": (MODEL, QWEN), "qwen3": ("qwen3-1.7b", QWEN3),
            "qwen4": ("qwen3-4b", QWEN4)}
-MIN_RAM = {"qwen": 1600, "qwen3": 1800, "qwen4": 3800}
+MIN_RAM = {"qwen": 2500, "qwen3": 3200, "qwen4": 5500}
 LLAMA_TAG = "b13597"
 LLAMA = {
     "android-arm64": ("de763d9ccad0fbfda661e98d8975ec1ef771061861c487d8da25ae2cedca7aed", 88838325),
@@ -331,6 +331,8 @@ def main():
     runp = sub.add_parser("run")
     runp.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "both", "auto"])
     runp.add_argument("command", nargs=argparse.REMAINDER)
+    calibration = sub.add_parser("calibrate")
+    calibration.add_argument("model", choices=list(CATALOG))
     sub.add_parser("status")
     args = parser.parse_args()
     os.umask(0o077)
@@ -347,6 +349,19 @@ def main():
                 setup_qwen("qwen" if args.model == "both" else args.model)
             if args.model in ("kev", "both"):
                 setup_kev()
+            return 0
+        if args.action == "calibrate":
+            alias = CATALOG[args.model][0]
+            report = ROOT/(alias+".json")
+            result = run(args.model, [sys.executable, str(Path(__file__).with_name("bench-hce.py").resolve()),
+                                      "--candidate", f"http://127.0.0.1:{QPORT}/v1", alias,
+                                      "--output", str(report)])
+            if result:
+                return result
+            score = json.loads(report.read_text())["models"][0]["accuracy"]
+            if score < .90:
+                print("Modelo rechazado para selección automática: precisión inferior al 90%", file=sys.stderr)
+                return 1
             return 0
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
         return run(args.model, command)

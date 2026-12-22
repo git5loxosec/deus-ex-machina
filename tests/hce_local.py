@@ -19,6 +19,8 @@ class Profiles(unittest.TestCase):
     def test_offline_flags(self):
         for flag in ("HF_HUB_OFFLINE","TRANSFORMERS_OFFLINE","HF_DATASETS_OFFLINE","UV_OFFLINE"):
             self.assertEqual(h.kev_env(True)[flag],"1")
+    def test_ram_budgets(self):
+        self.assertEqual(h.MIN_RAM, {"qwen":2500,"qwen3":3200,"qwen4":5500})
     def test_asset_checksums(self):
         for digest, size in h.LLAMA.values():
             self.assertEqual(len(digest),64)
