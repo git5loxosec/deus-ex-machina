@@ -125,3 +125,11 @@ report reaching 90% exact-answer accuracy, ranking accuracy before P95:
 For the original Qwen use the same procedure and report filename
 qwen2.5-coder-1.5b.json. Use explicitly chosen models for development only;
 benchmark-selected models are still not proof of full agent capability.
+
+A third, larger candidate is the official Qwen3-4B Q4_K_M (`setup qwen4`,
+`run qwen4`, alias `qwen3-4b`). It takes around 2.5 GB of storage for
+weights and requires at least 3800 MiB available RAM, normal temperature
+and battery profile. Auto selection checks current RAM and calibration.
+The controller also reports sampled child-process RSS (not total system
+memory or battery energy). The benchmark report includes only synthetic
+answers so failures are diagnosable without logging real project prompts.

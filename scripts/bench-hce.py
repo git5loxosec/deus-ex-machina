@@ -47,6 +47,7 @@ def benchmark(url, model):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     latencies = []
     correct = 0
+    cases = []
     for prompt, expected in CASES:
         body = {
             "model": model, "temperature": 0, "max_tokens": 96,
@@ -68,16 +69,18 @@ def benchmark(url, model):
             with opener.open(req, timeout=60) as response:
                 value = json.loads(response.read(65537))
             plan = json.loads(value["choices"][0]["message"]["content"])
-            correct += int(plan["answer"].strip().casefold() == expected.casefold()
-                           and plan["actions"] == [])
+            ok = plan["answer"].strip().casefold() == expected.casefold() and plan["actions"] == []
+            correct += int(ok)
+            cases.append({"expected": expected, "answer": plan["answer"][:150], "correct": ok})
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
             print(f"Respuesta inválida: {type(exc).__name__}")
+            cases.append({"expected":expected,"error":type(exc).__name__,"correct":False})
         latencies.append(round((time.monotonic() - start) * 1000))
     latencies.sort()
     return {"model": f"llama.cpp · {model}", "samples": len(CASES),
             "accuracy": correct / len(CASES),
             "p50_ms": round(statistics.median(latencies)),
-            "p95_ms": latencies[math.ceil(len(latencies) * .95) - 1]}
+            "p95_ms": latencies[math.ceil(len(latencies) * .95) - 1], "cases": cases}
 
 
 def main():

@@ -148,6 +148,7 @@ impl Config {
                 api_key: String::new(),
                 model: match std::env::var("DEM_HCE_MANAGED_MODEL").as_deref() {
                     Ok("qwen3-1.7b") => "qwen3-1.7b",
+                    Ok("qwen3-4b") => "qwen3-4b",
                     _ => "qwen2.5-coder-1.5b",
                 }
                 .into(),

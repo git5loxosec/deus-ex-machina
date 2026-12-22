@@ -75,6 +75,8 @@ jobs:
             alias: qwen2.5-coder-1.5b
           - candidate: qwen3
             alias: qwen3-1.7b
+          - candidate: qwen4
+            alias: qwen3-4b
     steps:
       - uses: actions/checkout@v6
         with:

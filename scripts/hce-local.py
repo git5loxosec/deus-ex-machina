@@ -23,7 +23,11 @@ QWEN = ("https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/ma
         "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", 1220000000)
 QWEN3 = ("https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
          "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5", 1400000000)
-CATALOG = {"qwen": (MODEL, QWEN), "qwen3": ("qwen3-1.7b", QWEN3)}
+QWEN4 = ("https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+         "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", 2700000000)
+CATALOG = {"qwen": (MODEL, QWEN), "qwen3": ("qwen3-1.7b", QWEN3),
+           "qwen4": ("qwen3-4b", QWEN4)}
+MIN_RAM = {"qwen": 1600, "qwen3": 1800, "qwen4": 3800}
 LLAMA_TAG = "b13597"
 LLAMA = {
     "android-arm64": ("de763d9ccad0fbfda661e98d8975ec1ef771061861c487d8da25ae2cedca7aed", 88838325),
@@ -223,7 +227,9 @@ def wait_ready(p, port, path, timeout):
 def start_qwen(r, which="qwen"):
     model, _ = CATALOG[which]
     mode, threads, context = profile(r)
-    if mode == "paused" or r["ram_mib"] is not None and r["ram_mib"] < 1600:
+    if which == "qwen4" and (r["ram_mib"] is None or mode != "normal"):
+        raise RuntimeError("Qwen 4B requiere perfil normal y RAM medida")
+    if mode == "paused" or r["ram_mib"] is not None and r["ram_mib"] < MIN_RAM[which]:
         raise RuntimeError("RAM, temperatura o batería insuficiente para cargar Qwen")
     binary = llama_bin()
     weights = ROOT/(model+".gguf")
@@ -246,6 +252,7 @@ def start_qwen(r, which="qwen"):
 def run(which, command):
     r = read_resources()
     q = k = child = None
+    peak = {"qwen": 0, "kev": 0}
     env = os.environ.copy()
     env.update(DEM_HCE="1", DEM_LOCAL_ONLY="1")
     env.pop("DEM_KEV_ENDPOINT", None)
@@ -258,7 +265,10 @@ def run(which, command):
             try:
                 report = json.loads((ROOT/(alias+".json")).read_text())
                 row = next(x for x in report["models"] if x["model"] == "llama.cpp · "+alias)
-                if row["samples"] >= 12 and .90 <= row["accuracy"] <= 1 and (ROOT/(alias+".gguf")).is_file():
+                if (row["samples"] >= 12 and .90 <= row["accuracy"] <= 1
+                        and (ROOT/(alias+".gguf")).is_file()
+                        and r["ram_mib"] is not None and r["ram_mib"] >= MIN_RAM[key]
+                        and (key != "qwen4" or profile(r)[0] == "normal")):
                     ranked.append((-row["accuracy"], row["p95_ms"], key))
             except (OSError, ValueError, KeyError, TypeError, StopIteration):
                 pass
@@ -266,7 +276,7 @@ def run(which, command):
             raise RuntimeError("No hay candidato calibrado >=90%; ejecuta benchmark explícitamente")
         which = min(ranked)[2]
     try:
-        if which in ("qwen", "qwen3", "both"):
+        if which in ("qwen", "qwen3", "qwen4", "both"):
             selected = "qwen" if which == "both" else which
             q = start_qwen(r, selected)
             alias = CATALOG[selected][0]
@@ -288,6 +298,14 @@ def run(which, command):
             child = sp.Popen(command, env=env, start_new_session=True)
         while child is None or child.poll() is None:
             current = read_resources()
+            for label, process in (("qwen", q), ("kev", k)):
+                if process is not None:
+                    try:
+                        status = Path(f"/proc/{process.pid}/status").read_text()
+                        rss = next(int(x.split()[1]) for x in status.splitlines() if x.startswith("VmRSS:"))
+                        peak[label] = max(peak[label], rss//1024)
+                    except (OSError, ValueError, StopIteration):
+                        pass
             mode = profile(current)[0]
             if mode == "paused":
                 print("HCE: presión crítica; descargando modelos", file=sys.stderr)
@@ -302,15 +320,16 @@ def run(which, command):
         return child.returncode
     finally:
         stop(child); stop(k); stop(q)
+        print(json.dumps({"sampled_peak_rss_mib": peak, "scope":"child process only"}), file=sys.stderr)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     setup = sub.add_parser("setup")
-    setup.add_argument("model", choices=["qwen", "qwen3", "kev", "both"])
+    setup.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "both"])
     runp = sub.add_parser("run")
-    runp.add_argument("model", choices=["qwen", "qwen3", "kev", "both", "auto"])
+    runp.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "both", "auto"])
     runp.add_argument("command", nargs=argparse.REMAINDER)
     sub.add_parser("status")
     args = parser.parse_args()
@@ -318,13 +337,13 @@ def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     if args.action == "status":
         r = read_resources()
-        print(json.dumps({**r, "profile": profile(r), "qwen": (ROOT/(MODEL+".gguf")).is_file(), "qwen3": (ROOT/"qwen3-1.7b.gguf").is_file(),
+        print(json.dumps({**r, "profile": profile(r), "qwen": (ROOT/(MODEL+".gguf")).is_file(), "qwen3": (ROOT/"qwen3-1.7b.gguf").is_file(), "qwen4": (ROOT/"qwen3-4b.gguf").is_file(),
                           "kev": (ROOT/"kev/.venv/bin/python").is_file()}, indent=2))
         return 0
     with (ROOT/".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.action == "setup":
-            if args.model in ("qwen", "qwen3", "both"):
+            if args.model in ("qwen", "qwen3", "qwen4", "both"):
                 setup_qwen("qwen" if args.model == "both" else args.model)
             if args.model in ("kev", "both"):
                 setup_kev()
