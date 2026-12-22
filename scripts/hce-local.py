@@ -36,7 +36,7 @@ LLAMA = {
 }
 KEV_REV = "6b719c3c3f367295f6ef336f4f751cf5ff970abc"
 KEV_RUN = "jaredpalmer/kev-0.8b@v1.0"
-QPORT, KPORT = 8081, 8091
+QPORT, KPORT, VPORT = 8081, 8091, 8092
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -183,7 +183,7 @@ def verdict_cmd():
     if not binary.is_file() or any(not (model/name).is_file() for name in LAYA_FILES):
         raise RuntimeError("Verdict no instalado: ejecuta setup verdict")
     return [str(binary), "serve", str(model), "--engine", "ort", "--device", "cpu",
-            "--host", "127.0.0.1", "--port", str(KPORT), "--max-batch-size", "1",
+            "--host", "127.0.0.1", "--port", str(VPORT), "--max-batch-size", "1",
             "--served-model-name", "laya-multilingual"]
 
 
@@ -292,7 +292,7 @@ def start_decision(engine):
             cmd = ["taskset","-c",",".join(map(str,cpus))]+cmd
     p = launch(cmd, engine, cwd=ROOT/"kev" if engine=="kev" else ROOT, env=env)
     try:
-        wait_ready(p,KPORT,"/v1/models",240)
+        wait_ready(p,KPORT if engine=="kev" else VPORT,"/v1/models",240)
     except BaseException:
         stop(p)
         raise
@@ -343,8 +343,9 @@ def profile(r):
 
 
 def launch(cmd, label, **kwargs):
-    port = KPORT if label in ("kev","verdict") else QPORT
+    port = {"kev": KPORT, "verdict": VPORT}.get(label,QPORT)
     with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(("127.0.0.1", port))
     with (ROOT/(label+".log")).open("wb") as log:
         return sp.Popen(cmd, stdout=log, stderr=sp.STDOUT, start_new_session=True, **kwargs)
@@ -451,7 +452,7 @@ def run(which, command, decision="auto", decision_report=None):
         if decision_engine:
             try:
                 k = start_decision(decision_engine)
-                env.update(DEM_S1_ENDPOINT=f"http://127.0.0.1:{KPORT}/v1/systemone",
+                env.update(DEM_S1_ENDPOINT=f"http://127.0.0.1:{KPORT if decision_engine=='kev' else VPORT}/v1/systemone",
                            DEM_S1_MODEL="kev-latest" if decision_engine=="kev" else "laya-multilingual",
                            DEM_HCE_S1_TIMEOUT_MS="2000")
             except (RuntimeError,OSError):

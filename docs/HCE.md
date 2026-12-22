@@ -186,3 +186,6 @@ Explicit `run kev` or `run verdict` is diagnostic; managed Qwen launches only
 a locally calibrated S1. All S1 decisions remain advisory, and existing
 Rust action validation and S3 checks remain authoritative. No native Android
 Verdict/ONNX claim is made; compatible Linux/proot is a separate experiment.
+
+Local managed services use separate loopback ports: Qwen 8081, Kev 8091,
+Verdict 8092. This avoids TIME_WAIT collisions during sequential calibration.

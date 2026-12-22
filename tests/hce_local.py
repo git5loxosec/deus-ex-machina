@@ -22,6 +22,8 @@ class Profiles(unittest.TestCase):
             self.assertEqual(h.kev_env(True)[flag],"1")
     def test_ram_budgets(self):
         self.assertEqual(h.MIN_RAM, {"qwen":2500,"qwen3":3200,"qwen4":5500})
+    def test_distinct_decision_ports(self):
+        self.assertEqual(len({h.QPORT,h.KPORT,h.VPORT}),3)
     def test_decision_selection_and_safety(self):
         def report(engine, accuracy=1., routine=4, wrong=0, latency=50, rss=1800):
             return {"version":2,"engine":engine,"threshold":.95,"peak_rss_mib":rss,
