@@ -313,7 +313,9 @@ fn refreshed_studio_asset(path: &str, source: &str) -> Option<&'static str> {
         }
         "lab.js"
             if projects::hash(source)
-                == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c" =>
+                == "6b8bcbfa37387e8c358755e56e69630343226dda82e4cfaef55eabb2c5b3ac4c"
+                || projects::hash(source)
+                    == "653c79abb2b88b586762cfb27ca3949e9a97918e7df95ab8e68bc786b8bb903a" =>
         {
             Some(include_str!("../studio/lab.js"))
         }

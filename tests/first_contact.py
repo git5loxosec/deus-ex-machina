@@ -7,7 +7,7 @@ BIN=Path(os.getenv('DEM_TEST_BIN','target/debug/deus-ex-machina')).resolve()
 real='--gemini' in sys.argv
 sides=secrets.choice([5,7,9,11,13])
 color='#'+secrets.token_hex(3)
-ident='orbit-'+secrets.token_hex(4)
+ident='orbit_'+secrets.token_hex(4)
 calls=[]
 
 class Provider(BaseHTTPRequestHandler):

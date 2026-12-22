@@ -19,14 +19,16 @@ def trial(browser, workspace):
     with tempfile.TemporaryDirectory() as home:
         env = dict(HOME=home, PATH=os.environ['PATH'], XDG_CONFIG_HOME=home+'/cfg',
                    DEM_WORKSPACE=str(workspace))
-        app = subprocess.Popen([binary,'--serve','-w','0'], env=env, stdout=subprocess.PIPE, text=True)
+        app = subprocess.Popen([binary,'--project','dem-studio','--serve','-w','0'], env=env, stdout=subprocess.PIPE, text=True)
         page = browser.new_page(viewport={'width':360,'height':800}, service_workers='block')
         try:
             for _ in range(3):
                 url = app.stdout.readline().strip()
             origin = urlsplit(url)._replace(path="", query="", fragment="").geturl()
             page.route('**/*',lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
-            page.goto(url + ('&' if '#' in url else '#') + 'project=dem-studio')
+            assert url.endswith('&project=dem-studio')
+            page.goto(url)
+            page.wait_for_function("sessionStorage.getItem('dem.project')==='dem-studio'",timeout=12000)
             page.locator('#labRun').click(timeout=16000)
             deadline = time.monotonic() + 45
             with sqlite3.connect(studio/'.presence/memory.db') as db:
@@ -52,7 +54,11 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch()
     results = []
     for case in cases:
-        outcome = trial(browser,case)
+        try:
+            outcome = trial(browser,case)
+        except Exception as err:
+            print('Error de ensayo',case.name,type(err).__name__,flush=True)
+            outcome = False
         results.append(outcome)
         print('Ensayo 320/360/768/1366',case.name,outcome,flush=True)
     browser.close()
