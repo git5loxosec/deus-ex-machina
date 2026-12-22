@@ -77,9 +77,15 @@ pub(crate) async fn classify(input: &str) -> Option<Route> {
     if task.len() > 2048 || task.is_empty() || crate::memory::sensitive(task) {
         return None;
     }
-    let endpoint = loopback_endpoint(&std::env::var("DEM_KEV_ENDPOINT").ok()?)?;
-    let model = std::env::var("DEM_KEV_MODEL").ok()?;
-    let deadline = std::env::var("DEM_HCE_KEV_TIMEOUT_MS")
+    // New interchangeable SystemOne provider. Legacy manual Kev remains compatible.
+    let (endpoint_raw, model, key_env, timeout_env) = if let Ok(endpoint) = std::env::var("DEM_S1_ENDPOINT") {
+        (endpoint, std::env::var("DEM_S1_MODEL").ok()?, "DEM_S1_API_KEY", "DEM_HCE_S1_TIMEOUT_MS")
+    } else {
+        (std::env::var("DEM_KEV_ENDPOINT").ok()?, std::env::var("DEM_KEV_MODEL").ok()?,
+         "DEM_KEV_API_KEY", "DEM_HCE_KEV_TIMEOUT_MS")
+    };
+    let endpoint = loopback_endpoint(&endpoint_raw)?;
+    let deadline = std::env::var(timeout_env)
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(250)
@@ -97,7 +103,7 @@ pub(crate) async fn classify(input: &str) -> Option<Route> {
                         "deep":"Programming, changes, tools, multiple steps, security, ambiguity or reasoning."}}}
     });
     let mut request = client.post(endpoint).json(&body);
-    if let Ok(key) = std::env::var("DEM_KEV_API_KEY") {
+    if let Ok(key) = std::env::var(key_env) {
         request = request.bearer_auth(key);
     }
     let mut response = request.send().await.ok()?.error_for_status().ok()?;

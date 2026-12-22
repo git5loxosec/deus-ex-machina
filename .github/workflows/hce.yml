@@ -97,23 +97,37 @@ jobs:
           path: qwen-report.json
           if-no-files-found: warn
           retention-days: 7
-  kev-real:
+  decision-real:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
+      - name: Install pinned Verdict and Laya Multilingual
+        run: python3 scripts/hce-local.py setup verdict
       - name: Install official Kev CPU runtime and warm cache
         run: python3 scripts/hce-local.py setup kev
-      - name: Actual Kev inference in disconnected network namespace
+      - name: Compare actual S1 models offline on the same CPU host
         run: |
-          sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py run kev -- python3 scripts/bench-kev.py --output kev-report.json'
+          sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py calibrate-decision verdict'
+          sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py calibrate-decision kev'
+          python3 scripts/hce-local.py select-decision > decision-selection.json
+          cat decision-selection.json
+          python3 -c 'import json; r=json.load(open("decision-selection.json")); assert all(r["reports"][e]["all"]["samples"]==32 and r["reports"][e]["peak_rss_mib"]>0 for e in ("kev","verdict")); print("S1 selected:",r["selected"] or "none (conservative fallback)")'
+      - name: Collect decision reports
+        if: always()
+        run: |
+          mkdir -p decision-reports
+          for p in "$HOME/.local/share/dem-hce"/decision-*.json; do
+            if [ -f "$p" ]; then cp "$p" decision-reports/; fi
+          done
+          if [ -f decision-selection.json ]; then cp decision-selection.json decision-reports/; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: HCE-Kev-real
-          path: kev-report.json
+          name: HCE-S1-real-comparison
+          path: decision-reports/*.json
           if-no-files-found: warn
           retention-days: 7

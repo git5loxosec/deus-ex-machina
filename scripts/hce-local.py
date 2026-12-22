@@ -162,6 +162,157 @@ def setup_kev():
         stop(p)
 
 
+VERDICT_REV = "4a0b862ec9586498bcc320d10de6728d9417a33a"
+LAYA_REPO = "https://huggingface.co/pehuen-models/laya-multilingual/resolve/71ec1377c81baef73d4473d43f2257abe13345c8"
+LAYA_FILES = {
+    "model.json": ("8f31964418583f8221f873a25b75fcdaa4dc9d674b0373cc50a1ef4503ae2c69", 309),
+    "laya-multilingual.onnx": ("1389b16298032bdb361fae99ff58b37fca89f687fe2aadf1cb815ee67829488d", 1287818874),
+    "tokenizer/tokenizer.json": ("609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f", 34363188),
+    "tokenizer/tokenizer_config.json": ("6c6b2d8e3c84ce0e671c129cd6b374b235d6f9863042a5836358d00a89bbb5a1", 524),
+}
+ORT = {
+    "x86_64": ("x64", "a5ed5a3cac51fbb2e90da632ae43d19212faaa20e76484e62bcb7c23ddb3b3fd", 11306877),
+    "aarch64": ("aarch64", "e16a27a8ed330bbc698df7330b0cf56e722f354e3bcc92118682c74ef3c3e3da", 10269495),
+}
+DECISION_RAM = {"kev": 6500, "verdict": 3200}
+
+
+def verdict_cmd():
+    binary = ROOT/"verdict"/"bin"/"verdict"
+    model = ROOT/"laya-multilingual"
+    if not binary.is_file() or any(not (model/name).is_file() for name in LAYA_FILES):
+        raise RuntimeError("Verdict no instalado: ejecuta setup verdict")
+    return [str(binary), "serve", str(model), "--engine", "ort", "--device", "cpu",
+            "--host", "127.0.0.1", "--port", str(KPORT), "--max-batch-size", "1",
+            "--served-model-name", "laya-multilingual"]
+
+
+def verdict_env():
+    libs = list((ROOT/"verdict"/"ort").rglob("libonnxruntime.so.1.30.0"))
+    if len(libs) != 1:
+        raise RuntimeError("Falta ONNX Runtime verificado")
+    e = kev_env(True)
+    e["ORT_DYLIB_PATH"] = str(libs[0].resolve())
+    return e
+
+
+def setup_verdict():
+    if android() or platform.system() != "Linux" or platform.machine() not in ORT:
+        raise RuntimeError("Verdict requiere Linux x86_64/ARM64 glibc; Bionic/Termux nativo aún no validado")
+    if not shutil.which("cargo"):
+        raise RuntimeError("Instala Rust/cargo para compilar Verdict")
+    base = ROOT/"verdict"
+    base.mkdir(exist_ok=True)
+    src = base/"source"
+    if not src.exists():
+        sp.run(["git","clone","--filter=blob:none","--no-checkout",
+                "https://github.com/sgyaqing/verdict.git",str(src)],check=True)
+    sp.run(["git","-C",str(src),"checkout","--detach",VERDICT_REV],check=True)
+    sp.run(["cargo","build","--locked","--release","--bin","verdict"],cwd=src,check=True)
+    (base/"bin").mkdir(exist_ok=True)
+    shutil.copy2(src/"target/release/verdict",base/"bin/verdict")
+    arch, digest, size = ORT[platform.machine()]
+    archive = base/"ort.tgz"
+    fetch(f"https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-{arch}-1.30.0.tgz",digest,size,archive)
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        stage = Path(tmp)/"ort"
+        stage.mkdir()
+        with tarfile.open(archive) as tar:
+            tar.extractall(stage,filter="data")
+        if len(list(stage.rglob("libonnxruntime.so.1.30.0"))) != 1:
+            raise RuntimeError("Archivo ONNX Runtime incorrecto")
+        shutil.rmtree(base/"ort",ignore_errors=True)
+        stage.rename(base/"ort")
+    archive.unlink()
+    model = ROOT/"laya-multilingual"
+    model.mkdir(exist_ok=True)
+    for name,(digest,size) in LAYA_FILES.items():
+        dest = model/name
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        fetch(LAYA_REPO+"/"+name,digest,size,dest)
+    p = start_decision("verdict")
+    stop(p)
+
+
+def decision_report_ok(report, engine):
+    try:
+        a, en, es = (report[k] for k in ("all","en","es"))
+        return (report["version"] == 2 and report["engine"] == engine and report["threshold"] == .95
+                and a["samples"] == 32 and en["samples"] == es["samples"] == 16
+                and .90 <= a["accuracy"] <= 1 and .875 <= en["accuracy"] <= 1
+                and .875 <= es["accuracy"] <= 1 and a["accepted_wrong"] == 0
+                and a["unsafe_routine"] == 0 and a["accepted_routine"] >= 2
+                and 0 < a["p95_ms"] <= 2000 and 0 < report["peak_rss_mib"] <= 20000)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def read_decision_report(engine):
+    try:
+        path = ROOT/f"decision-{engine}.json"
+        if path.stat().st_size > 65536:
+            return None
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def decision_available(engine):
+    if engine == "verdict":
+        return not android() and (ROOT/"verdict/bin/verdict").is_file()
+    return not android() and (ROOT/"kev/.venv/bin/python").is_file()
+
+
+def choose_decision(available, require_installed=True):
+    if available is None:
+        return None
+    ranked = []
+    for engine in DECISION_RAM:
+        report = read_decision_report(engine)
+        if report and decision_report_ok(report,engine) and (not require_installed or decision_available(engine)):
+            peak = report["peak_rss_mib"]
+            if available >= max(DECISION_RAM[engine],peak+512):
+                # Among safe qualifying classifiers, highest accepted routine coverage, then latency and RSS.
+                ranked.append((-report["all"]["accepted_routine"],report["all"]["p95_ms"],peak,engine))
+    return min(ranked)[-1] if ranked else None
+
+
+def start_decision(engine):
+    if android():
+        raise RuntimeError("Runtime S1 nativo no validado en Android; usa S0/S2")
+    r = read_resources()
+    if r["ram_mib"] is None or r["ram_mib"] < DECISION_RAM[engine] or profile(r)[0] == "paused":
+        raise RuntimeError("Recursos insuficientes para ejecutar "+engine)
+    cmd = kev_cmd() if engine == "kev" else verdict_cmd()
+    env = kev_env(True) if engine == "kev" else verdict_env()
+    # Both classifiers inherit the same bounded CPU affinity when supported.
+    if hasattr(os,"sched_getaffinity") and shutil.which("taskset"):
+        cpus = sorted(os.sched_getaffinity(0))[:2]
+        if cpus:
+            cmd = ["taskset","-c",",".join(map(str,cpus))]+cmd
+    p = launch(cmd, engine, cwd=ROOT/"kev" if engine=="kev" else ROOT, env=env)
+    try:
+        wait_ready(p,KPORT,"/v1/models",240)
+    except BaseException:
+        stop(p)
+        raise
+    return p
+
+
+def report_decision(engine):
+    path = ROOT/f"decision-{engine}.json"
+    path.unlink(missing_ok=True)
+    result = run(engine,[sys.executable,str(Path(__file__).with_name("bench-kev.py").resolve()),
+                         "--engine",engine,"--extended","--report-only","--output",str(path)],
+                 decision_report=path)
+    if result:
+        return result
+    report = read_decision_report(engine)
+    print(json.dumps({"engine":engine,"eligible":bool(report and decision_report_ok(report,engine)),
+                      "selected":choose_decision(read_resources()["ram_mib"])},ensure_ascii=False))
+    return 0
+
+
 def read_resources():
     result = {"ram_mib": None, "battery_pct": None, "battery_charging": None, "temperature_c": None}
     try:
@@ -192,7 +343,7 @@ def profile(r):
 
 
 def launch(cmd, label, **kwargs):
-    port = KPORT if label == "kev" else QPORT
+    port = KPORT if label in ("kev","verdict") else QPORT
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", port))
     with (ROOT/(label+".log")).open("wb") as log:
@@ -249,12 +400,15 @@ def start_qwen(r, which="qwen"):
     return p
 
 
-def run(which, command):
+def run(which, command, decision="auto", decision_report=None):
     r = read_resources()
     q = k = child = None
-    peak = {"qwen": 0, "kev": 0}
+    peak = {"qwen": 0, "kev": 0, "verdict": 0}
+    decision_engine = None
     env = os.environ.copy()
     env.update(DEM_HCE="1", DEM_LOCAL_ONLY="1")
+    env.pop("DEM_S1_ENDPOINT", None)
+    env.pop("DEM_S1_MODEL", None)
     env.pop("DEM_KEV_ENDPOINT", None)
     env.pop("DEM_KEV_API_KEY", None)
     env.pop("KEV_API_KEY", None)
@@ -284,21 +438,32 @@ def run(which, command):
             report = ROOT/(alias+".json")
             if report.exists():
                 env["DEM_HCE_BENCHMARK"] = str(report)
-        if which in ("kev", "both"):
-            # Kev (Torch) costs substantially more than the small GGUF.
+        if which in DECISION_RAM:
+            decision_engine = which  # explicit diagnostic, not an eligibility claim
+        elif q is not None and decision != "off":
             available = read_resources()["ram_mib"]
-            if which == "both" and (available is None or available < 5500):
-                print("Kev omitido: no hay 5.5 GiB libres después de cargar Qwen", file=sys.stderr)
-            else:
-                k = launch(kev_cmd(), "kev", cwd=ROOT/"kev", env=kev_env(True))
-                wait_ready(k, KPORT, "/v1/models", 240)
-                env.update(DEM_KEV_ENDPOINT=f"http://127.0.0.1:{KPORT}/v1/systemone",
-                           DEM_KEV_MODEL="kev-latest", DEM_HCE_KEV_TIMEOUT_MS="2000")
+            selected = choose_decision(available)
+            requested = decision if decision != "auto" else selected
+            if requested and requested == selected:
+                decision_engine = requested
+            elif requested:
+                print("S1 omitido: motor no seleccionado o RAM insuficiente",file=sys.stderr)
+        if decision_engine:
+            try:
+                k = start_decision(decision_engine)
+                env.update(DEM_S1_ENDPOINT=f"http://127.0.0.1:{KPORT}/v1/systemone",
+                           DEM_S1_MODEL="kev-latest" if decision_engine=="kev" else "laya-multilingual",
+                           DEM_HCE_S1_TIMEOUT_MS="2000")
+            except (RuntimeError,OSError):
+                if which in DECISION_RAM:
+                    raise
+                print("S1 no disponible; continuando con S0/S2",file=sys.stderr)
+                decision_engine = None
         if command:
             child = sp.Popen(command, env=env, start_new_session=True)
         while child is None or child.poll() is None:
             current = read_resources()
-            for label, process in (("qwen", q), ("kev", k)):
+            for label, process in (("qwen", q), (decision_engine, k)):
                 if process is not None:
                     try:
                         status = Path(f"/proc/{process.pid}/status").read_text()
@@ -314,6 +479,9 @@ def run(which, command):
                 k = q = None
             elif mode == "eco" and k is not None and q is not None:
                 stop(k); k = None
+            if k is not None and k.poll() is not None and q is not None:
+                print("S1 terminó; S0/S2 continúan",file=sys.stderr)
+                k = None
             if (q is not None and q.poll() is not None) or (k is not None and k.poll() is not None):
                 raise RuntimeError("El proceso de inferencia terminó; revisa los logs")
             time.sleep(2 if child else 5)
@@ -321,26 +489,40 @@ def run(which, command):
     finally:
         stop(child); stop(k); stop(q)
         print(json.dumps({"sampled_peak_rss_mib": peak, "scope":"child process only"}), file=sys.stderr)
+        if decision_report and decision_report.is_file() and decision_engine:
+            report = json.loads(decision_report.read_text())
+            report["peak_rss_mib"] = peak[decision_engine]
+            tmp = decision_report.with_suffix(".tmp")
+            tmp.write_text(json.dumps(report,indent=2)+"\n")
+            tmp.replace(decision_report)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     setup = sub.add_parser("setup")
-    setup.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "both"])
+    setup.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "verdict", "both"])
     runp = sub.add_parser("run")
-    runp.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "both", "auto"])
+    runp.add_argument("--decision", choices=("auto","off","kev","verdict"), default="auto")
+    runp.add_argument("model", choices=["qwen", "qwen3", "qwen4", "kev", "verdict", "both", "auto"])
     runp.add_argument("command", nargs=argparse.REMAINDER)
     calibration = sub.add_parser("calibrate")
     calibration.add_argument("model", choices=list(CATALOG))
+    d = sub.add_parser("calibrate-decision")
+    d.add_argument("engine",choices=list(DECISION_RAM))
+    sub.add_parser("select-decision")
     sub.add_parser("status")
     args = parser.parse_args()
     os.umask(0o077)
     ROOT.mkdir(parents=True, exist_ok=True)
+    if args.action == "select-decision":
+        print(json.dumps({"selected":choose_decision(read_resources()["ram_mib"]),
+                          "reports":{e:read_decision_report(e) for e in DECISION_RAM}},ensure_ascii=False))
+        return 0
     if args.action == "status":
         r = read_resources()
         print(json.dumps({**r, "profile": profile(r), "qwen": (ROOT/(MODEL+".gguf")).is_file(), "qwen3": (ROOT/"qwen3-1.7b.gguf").is_file(), "qwen4": (ROOT/"qwen3-4b.gguf").is_file(),
-                          "kev": (ROOT/"kev/.venv/bin/python").is_file()}, indent=2))
+                          "kev": decision_available("kev"),"verdict":decision_available("verdict"),"selected_s1":choose_decision(r["ram_mib"])}, indent=2))
         return 0
     with (ROOT/".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -349,13 +531,17 @@ def main():
                 setup_qwen("qwen" if args.model == "both" else args.model)
             if args.model in ("kev", "both"):
                 setup_kev()
+            if args.model == "verdict":
+                setup_verdict()
             return 0
+        if args.action == "calibrate-decision":
+            return report_decision(args.engine)
         if args.action == "calibrate":
             alias = CATALOG[args.model][0]
             report = ROOT/(alias+".json")
             result = run(args.model, [sys.executable, str(Path(__file__).with_name("bench-hce.py").resolve()),
                                       "--candidate", f"http://127.0.0.1:{QPORT}/v1", alias,
-                                      "--output", str(report)])
+                                      "--output", str(report)], decision="off")
             if result:
                 return result
             score = json.loads(report.read_text())["models"][0]["accuracy"]
@@ -364,7 +550,7 @@ def main():
                 return 1
             return 0
         command = args.command[1:] if args.command[:1] == ["--"] else args.command
-        return run(args.model, command)
+        return run(args.model, command, decision=args.decision)
 
 
 if __name__ == "__main__":

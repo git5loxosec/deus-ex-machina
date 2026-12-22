@@ -145,3 +145,44 @@ Android. Calibration generates the local report directly:
 
 The calibration leaves no model process running afterward. The small
 candidates are diagnostic; failures do not lower the 90% selection floor.
+
+## Interchangeable S1: Verdict and Laya Multilingual
+
+The managed supervisor supports Verdict v0.4.0 (source revision
+`4a0b862ec9586498bcc320d10de6728d9417a33a`) with ONNX Runtime 1.30.0 and
+Laya Multilingual (export revision `71ec1377c81baef73d4473d43f2257abe13345c8`).
+Weights, tokenizer, manifest and ONNX Runtime release archive have pinned
+SHA256 hashes. Linux x86_64 and ARM64 glibc setup builds Verdict from source;
+native Bionic/Termux is deliberately not enabled until a physical test.
+No Docker or Python ML runtime is needed for Verdict serving.
+
+On compatible Linux with Rust/cargo, curl and git:
+
+    python3 scripts/hce-local.py setup verdict
+    python3 scripts/hce-local.py calibrate-decision verdict
+    python3 scripts/hce-local.py setup kev
+    python3 scripts/hce-local.py calibrate-decision kev
+    python3 scripts/hce-local.py select-decision
+    python3 scripts/hce-local.py run auto -- bash ensayo.sh
+
+The final launcher example is for the trial package on its intended device;
+on Linux use your existing DEM command. `run auto` chooses the calibrated
+local Qwen and then an eligible S1 if RAM permits. `run --decision off auto`
+disables S1. The managed adapter uses `DEM_S1_ENDPOINT`, `DEM_S1_MODEL`,
+`DEM_HCE_S1_TIMEOUT_MS`, and optionally `DEM_S1_API_KEY`; legacy manual
+Kev environment variables still work.
+
+Both classifiers are evaluated with the same 32 bilingual requests (the prior
+16 plus a separate 16-case holdout), matched two-core CPU affinity, strict 95%
+per-decision probability, measured P95 and sampled process RSS. Eligibility:
+at least 90% total accuracy, 87.5% per language, no wrong high-confidence
+decisions, at least two correct high-confidence routine decisions, P95 at
+most 2 seconds, and measured memory headroom. Eligible candidates are ranked
+by correct routine coverage, then P95 and RSS. If neither qualifies, S0/S2
+remain active; no confidence threshold is lowered. This small synthetic
+suite does not certify security or autonomous operation.
+
+Explicit `run kev` or `run verdict` is diagnostic; managed Qwen launches only
+a locally calibrated S1. All S1 decisions remain advisory, and existing
+Rust action validation and S3 checks remain authoritative. No native Android
+Verdict/ONNX claim is made; compatible Linux/proot is a separate experiment.
