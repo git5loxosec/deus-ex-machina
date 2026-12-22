@@ -23,6 +23,7 @@ docs/EVOLUTION.md
 docs/GATEWAY.md
 docs/GUIA.md
 docs/IDIOMA-LICENSE.txt
+docs/MCP.md
 docs/ORQUESTACION.md
 docs/PLAN-ANDROID.md
 docs/PLUGINS.md
@@ -63,6 +64,7 @@ src/api_manager.rs
 src/archive.rs
 src/before_agenda.sha256
 src/catalog.rs
+src/cognition.rs
 src/commands.rs
 src/component.rs
 src/conceptos.txt
@@ -90,6 +92,7 @@ src/legacy44.sha256
 src/legacy441.sha256
 src/live.rs
 src/main.rs
+src/mcp.rs
 src/meaning.rs
 src/memory.rs
 src/mission.rs
@@ -147,6 +150,7 @@ studio/release.js
 studio/runtime.js
 studio/studio.css
 studio/studio.js
+studio/surface.js
 studio/universe.js
 studio/vision.js
 tests/aceptacion.py
@@ -161,6 +165,7 @@ tests/conversation.py
 tests/defense.py
 tests/dialogue.py
 tests/evolution.py
+tests/first_contact.py
 tests/flow.py
 tests/gateway.py
 tests/gateway_agenda.py
@@ -172,11 +177,13 @@ tests/lab_core.py
 tests/lab_ui.py
 tests/lecturas.py
 tests/live.py
+tests/mcp_filesystem.py
 tests/missions.py
 tests/objective.py
 tests/orchestration.py
 tests/plugins.py
 tests/portrait.py
+tests/preview_generated.py
 tests/reactions.py
 tests/reasoning.py
 tests/release.py

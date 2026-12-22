@@ -90,7 +90,7 @@ def termux_sources(src):
     # La copia de Termux debe poder recompilar todos los include_str! de DEM Core.
     out = {n:v for n,v in src.items() if n.startswith(('src/','studio/','tests/','scripts/bench'))
            or n in ('Cargo.toml','Cargo.lock','config.toml.example','install.sh',
-                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md')}
+                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md','docs/MCP.md')}
     out.update((name, src[name]) for name in embedded_paths(src))
     return out
 

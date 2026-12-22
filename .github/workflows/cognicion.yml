@@ -37,6 +37,7 @@ jobs:
           python3 tests/android.py --cli
           DEM_SOAK_SHORT=1 python3 tests/soak_android.py
           python3 tests/aceptacion.py --dem target/debug/deus-ex-machina
+          python3 scripts/probar_paquete.py
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium firefox webkit
           python3 tests/latency.py
