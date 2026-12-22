@@ -43,7 +43,7 @@ def trial(browser, workspace):
             if not passed:
                 diagnostic = str(checks)
                 print('Fallo de laboratorio',workspace.name,rec['status'],[tag for tag in
-                      ('SyntaxError','is not','undefined','selector','prueba','comprobación','interacción','Error','tapado','vacío','Sin informe','contraste','pantalla') if tag in diagnostic])
+                      ('No se cumplió','Geometría','Malla','contorno','Falta','visib','render','canvas','perfil','selector','Sin apariencia','SyntaxError','is not','undefined','selector','prueba','comprobación','interacción','Error','tapado','vacío','Sin informe','contraste','pantalla') if tag in diagnostic])
             return passed
         finally:
             page.close()

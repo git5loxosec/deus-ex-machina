@@ -63,6 +63,16 @@ fn plan_schema() -> Value {
                     "code":{"type":"string"},"css":{"type":"string"},"test":{"type":"string"},"mode":{"type":"string"},
                     "changes":{"type":"array","items":{"type":"object","additionalProperties":true}},
                     "checks":checks,
+                    "surface":{"type":"object","additionalProperties":false,
+                        "required":["path","sweep","depth","color","motion"],
+                        "properties":{
+                            "path":{"type":"string"},
+                            "sweep":{"type":"string","enum":["extrude","revolve"]},
+                            "depth":{"type":"number"},
+                            "color":{"type":"string"},
+                            "motion":{"type":"string","enum":["float","spin","still"]}
+                        }
+                    },
                     "theme_toggle":{"type":"object","additionalProperties":false,"required":["label","light","dark"],"properties":{
                         "label":{"type":"string"},
                         "light":theme_colors.clone(), "dark":theme_colors

@@ -1083,7 +1083,7 @@ impl Presence {
             ) {
                 system = crate::component::SCENE_GUIDE.to_owned();
             }
-            context["composicion"]=json!("Genera la geometría y los materiales específicos que se solicitan mediante código. Usa CSS, SVG, canvas o WebGL según convenga. Respeta forma, profundidad, colores y movimiento, sin sustituir el objeto por un ejemplo. La escena va de fondo. Usa un solo studio_module con target #universe y placement after. El motor lo coloca detrás del contenido. Estilos con :host, sin controles ni listeners de entrada. No uses module-float ni el compositor. Incluye prueba de geometría. Preserva la navegación y la lectura.");
+            context["composicion"]=json!("Genera la geometría y los materiales específicos que se solicitan mediante código. Usa surface para sólidos definidos por un perfil, o código CSS, SVG, canvas o WebGL para otras escenas. Respeta forma, profundidad, colores y movimiento, sin sustituir el objeto por un ejemplo. La escena va de fondo. Usa un solo studio_module con target #universe y placement after. El motor lo coloca detrás del contenido. Estilos con :host, sin controles ni listeners de entrada. No uses module-float ni el compositor. Incluye prueba de geometría. Preserva la navegación y la lectura.");
         }
         let dir = m.dir.clone();
         let query = effective.clone();
@@ -1261,7 +1261,7 @@ impl Presence {
             }
             let original_objective = can_offer_cube.then(|| r.objective.clone());
             let layout = if id == projects::STUDIO {
-                crate::component::apply_layout(&mut plan, layout_scope)
+                crate::component::apply_layout(&mut plan, layout_scope, r.objective.parts.len())
             } else {
                 Ok(())
             };

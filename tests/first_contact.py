@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as home:
             proposals.add(source)
             syntax=subprocess.run(['node','--input-type=module','--check'],input=source,text=True,capture_output=True,env={'PATH':env['PATH']})
             assert syntax.returncode==0,'Sintaxis inválida'
-            print('OK Gemini · propuesta sin ejecutar',shape,'· rondas',rec['rounds'],flush=True)
+            print('OK Gemini · propuesta sin ejecutar',shape,'· rondas',rec['rounds'],'· malla', 'mountSurface(' in source,flush=True)
         sys.exit()
     from playwright.sync_api import sync_playwright,expect
     previous=os.getenv('DEM_PREVIOUS_ASSETS')
@@ -131,6 +131,16 @@ with tempfile.TemporaryDirectory() as home:
             assert shape.evaluate('el=>getComputedStyle(el).backgroundColor')=='rgb(%d, %d, %d)'%tuple(bytes.fromhex(color[1:]))
             assert (folder/'vision.js').read_text()==custom
             print('OK laboratorio con API antigua personalizada, polígono de',sides,'lados y color aleatorio',flush=True)
+            for index,(path,sweep) in enumerate([('M0 0 C60 4 10 45 40 56 Q90 70 0 100','revolve'),
+                                                  ('M5 18 Q8 68 86 20 L50 75 Z','extrude')]):
+                item=dict(name=f'perfil-{index}',surface=dict(path=path,sweep=sweep,depth=22,color=color,motion='float'))
+                send(':modulo '+json.dumps(item))
+                expect(q('#labActivate')).to_be_visible(timeout=15000)
+                q('#labActivate').click()
+                expect(q('.run').last).to_contain_text('activado tras superar',timeout=36000)
+                art=q(f'[data-dem-module="perfil-{index}"] canvas')
+                assert art.evaluate("e=>e.getBoundingClientRect().width>0 && +e.dataset.faces>5")
+            print('OK perfiles libres de revolución y extrusión activados',flush=True)
             bad=dict(name='fallo-local',target='#brand',placement='after',code="root.textContent='Test';",test="throw new TypeError('demo is not a function')")
             for message in ['Falló el ensayo','Se evitó repetirlo']:
                 send(':modulo '+json.dumps(bad))

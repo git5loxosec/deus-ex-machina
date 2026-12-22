@@ -142,6 +142,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "studio/live.js",
     "studio/lab.js",
     "studio/audit.js",
+    "studio/surface.js",
     "studio/extension.js",
     "tests/live.py",
     "tests/workflow.py",
