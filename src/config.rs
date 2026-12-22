@@ -146,7 +146,11 @@ impl Config {
             return Some(ProviderConfig {
                 enabled: true,
                 api_key: String::new(),
-                model: "qwen2.5-coder-1.5b".into(),
+                model: match std::env::var("DEM_HCE_MANAGED_MODEL").as_deref() {
+                    Ok("qwen3-1.7b") => "qwen3-1.7b",
+                    _ => "qwen2.5-coder-1.5b",
+                }
+                .into(),
                 endpoint: "http://127.0.0.1:8081/v1".into(),
             });
         }

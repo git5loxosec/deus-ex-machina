@@ -112,3 +112,16 @@ Benchmarks use actual endpoint replies; a test report must identify host and
 model. English and Spanish Kev samples are separated. A calibration failure
 is not evidence of a working Spanish decision system. No physical latency,
 battery consumption, native Kev availability, or release readiness is claimed.
+
+A second candidate, Qwen3-1.7B Q4_K_M, can be evaluated using the same suite.
+The managed runner's auto mode only selects an installed model with a local
+report reaching 90% exact-answer accuracy, ranking accuracy before P95:
+
+    python3 scripts/hce-local.py setup qwen3
+    mkdir -p ~/.local/share/dem-hce
+    python3 scripts/hce-local.py run qwen3 -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 qwen3-1.7b --output ~/.local/share/dem-hce/qwen3-1.7b.json
+    python3 scripts/hce-local.py run auto -- bash ensayo.sh
+
+For the original Qwen use the same procedure and report filename
+qwen2.5-coder-1.5b.json. Use explicitly chosen models for development only;
+benchmark-selected models are still not proof of full agent capability.

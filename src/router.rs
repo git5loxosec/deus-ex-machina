@@ -119,7 +119,10 @@ impl Model {
             "Ollama"=>client.post(format!("{url}/api/generate"))
               .json(&json!({"model":c.model,"system":system,"prompt":input,"format":"json","stream":false})),
             "llama.cpp"=>client.post(format!("{url}/chat/completions"))
-                .json(&json!({"model":c.model,"stream":false,"response_format":{"type":"json_object"},
+                .json(&json!({"model":c.model,"stream":false,"response_format":if plan && std::env::var("DEM_HCE_MANAGED_LOCAL").as_deref()==Ok("1") {
+                    json!({"type":"json_schema","json_schema":{"name":"plan","strict":true,"schema":plan_schema()}})
+                } else {json!({"type":"json_object"})},
+                "chat_template_kwargs":{"enable_thinking":false},
                 "messages":[{"role":"system","content":system},{"role":"user","content":input}]})),
             name=>{
                 let mut request=client.post(format!("{url}/chat/completions")).bearer_auth(&c.api_key);

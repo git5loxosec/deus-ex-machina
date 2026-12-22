@@ -50,9 +50,14 @@ def benchmark(url, model):
     for prompt, expected in CASES:
         body = {
             "model": model, "temperature": 0, "max_tokens": 96,
-            "response_format": {"type": "json_object"},
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "answer", "strict": True, "schema": {
+                    "type":"object","properties":{"answer":{"type":"string"},
+                    "actions":{"type":"array","items":{"type":"string"},"maxItems":0}},
+                    "required":["answer","actions"],"additionalProperties":False}}},
+            "chat_template_kwargs": {"enable_thinking": False},
             "messages": [
-                {"role": "system", "content": 'Responde solo JSON {"answer":"valor exacto","actions":[]}. Sin explicación.'},
+                {"role": "system", "content": 'Contesta en español cuando corresponda, con únicamente el valor solicitado. Usa el campo answer de tipo string (también para números) y actions vacío. No des explicaciones ni oraciones completas.'},
                 {"role": "user", "content": prompt},
             ],
         }

@@ -67,20 +67,28 @@ jobs:
   qwen-real:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: qwen
+            alias: qwen2.5-coder-1.5b
+          - candidate: qwen3
+            alias: qwen3-1.7b
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Download checksum-verified GGUF and CPU runtime
-        run: python3 scripts/hce-local.py setup qwen
+        run: python3 scripts/hce-local.py setup ${{ matrix.candidate }}
       - name: Actual Qwen inference in disconnected network namespace
         run: |
-          sudo --preserve-env=HOME unshare --net bash -c 'ip link set lo up; python3 scripts/hce-local.py run qwen -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 qwen2.5-coder-1.5b --output qwen-report.json'
+          sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py run ${{ matrix.candidate }} -- python3 scripts/bench-hce.py --candidate http://127.0.0.1:8081/v1 ${{ matrix.alias }} --output qwen-report.json'
           python3 -c 'import json; r=json.load(open("qwen-report.json"))["models"][0]; assert r["accuracy"] >= .90, r'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: HCE-Qwen-real
+          name: HCE-Qwen-real-${{ matrix.candidate }}
           path: qwen-report.json
           if-no-files-found: warn
           retention-days: 7
@@ -96,7 +104,7 @@ jobs:
         run: python3 scripts/hce-local.py setup kev
       - name: Actual Kev inference in disconnected network namespace
         run: |
-          sudo --preserve-env=HOME unshare --net bash -c 'ip link set lo up; python3 scripts/hce-local.py run kev -- python3 scripts/bench-kev.py --output kev-report.json'
+          sudo --preserve-env=HOME unshare --net bash -c 'set -e; ip link set lo up; exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups python3 scripts/hce-local.py run kev -- python3 scripts/bench-kev.py --output kev-report.json'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

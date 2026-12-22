@@ -21,6 +21,9 @@ ROOT = Path(os.environ.get("DEM_HCE_HOME", Path.home()/".local/share/dem-hce"))
 MODEL = "qwen2.5-coder-1.5b"
 QWEN = ("https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
         "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", 1220000000)
+QWEN3 = ("https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+         "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5", 1400000000)
+CATALOG = {"qwen": (MODEL, QWEN), "qwen3": ("qwen3-1.7b", QWEN3)}
 LLAMA_TAG = "b13597"
 LLAMA = {
     "android-arm64": ("de763d9ccad0fbfda661e98d8975ec1ef771061861c487d8da25ae2cedca7aed", 88838325),
@@ -79,8 +82,13 @@ def llama_bin():
     return paths[0]
 
 
-def setup_qwen():
+def setup_qwen(which="qwen"):
     key = asset()
+    model, remote = CATALOG[which]
+    if (ROOT/"llama.version").is_file() and (ROOT/"llama.version").read_text() == LLAMA_TAG+key:
+        llama_bin()
+        fetch(*remote, ROOT/(model+".gguf"))
+        return
     blob = ROOT/"llama.tar.gz"
     digest, size = LLAMA[key]
     fetch(f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-{key}.tar.gz",
@@ -100,7 +108,8 @@ def setup_qwen():
         dest.rename(ROOT/"llama")
         shutil.rmtree(old, ignore_errors=True)
     blob.unlink()
-    fetch(*QWEN, ROOT/"qwen.gguf")
+    (ROOT/"llama.version").write_text(LLAMA_TAG+key)
+    fetch(*remote, ROOT/(model+".gguf"))
 
 
 def kev_env(offline):
@@ -211,18 +220,19 @@ def wait_ready(p, port, path, timeout):
     raise RuntimeError(f"Servidor {port} no listo")
 
 
-def start_qwen(r):
+def start_qwen(r, which="qwen"):
+    model, _ = CATALOG[which]
     mode, threads, context = profile(r)
     if mode == "paused" or r["ram_mib"] is not None and r["ram_mib"] < 1600:
         raise RuntimeError("RAM, temperatura o batería insuficiente para cargar Qwen")
     binary = llama_bin()
-    weights = ROOT/"qwen.gguf"
+    weights = ROOT/(model+".gguf")
     if not weights.is_file():
         raise RuntimeError("Ejecuta setup qwen")
     env = os.environ.copy()
     libs = [str(binary.parent)] + [str(p) for p in (ROOT/"llama").rglob("lib") if p.is_dir()]
     env["LD_LIBRARY_PATH"] = ":".join(libs + [env.get("LD_LIBRARY_PATH", "")]).rstrip(":")
-    p = launch([str(binary), "-m", str(weights), "--alias", MODEL, "--host", "127.0.0.1",
+    p = launch([str(binary), "-m", str(weights), "--alias", model, "--host", "127.0.0.1",
                 "--port", str(QPORT), "-t", str(threads), "-c", str(context),
                 "-np", "1", "-ngl", "0"], "qwen", env=env)
     try:
@@ -241,10 +251,29 @@ def run(which, command):
     env.pop("DEM_KEV_ENDPOINT", None)
     env.pop("DEM_KEV_API_KEY", None)
     env.pop("KEV_API_KEY", None)
+    if which == "auto":
+        # Only select a locally benchmarked model reaching the accuracy floor.
+        ranked = []
+        for key, (alias, _) in CATALOG.items():
+            try:
+                report = json.loads((ROOT/(alias+".json")).read_text())
+                row = next(x for x in report["models"] if x["model"] == "llama.cpp · "+alias)
+                if row["samples"] >= 12 and .90 <= row["accuracy"] <= 1 and (ROOT/(alias+".gguf")).is_file():
+                    ranked.append((-row["accuracy"], row["p95_ms"], key))
+            except (OSError, ValueError, KeyError, TypeError, StopIteration):
+                pass
+        if not ranked:
+            raise RuntimeError("No hay candidato calibrado >=90%; ejecuta benchmark explícitamente")
+        which = min(ranked)[2]
     try:
-        if which in ("qwen", "both"):
-            q = start_qwen(r)
-            env.update(DEM_HCE_MANAGED_LOCAL="1", DEM_HCE_LOCAL_RESERVE_MIB="512")
+        if which in ("qwen", "qwen3", "both"):
+            selected = "qwen" if which == "both" else which
+            q = start_qwen(r, selected)
+            alias = CATALOG[selected][0]
+            env.update(DEM_HCE_MANAGED_LOCAL="1", DEM_HCE_MANAGED_MODEL=alias, DEM_HCE_LOCAL_RESERVE_MIB="512")
+            report = ROOT/(alias+".json")
+            if report.exists():
+                env["DEM_HCE_BENCHMARK"] = str(report)
         if which in ("kev", "both"):
             # Kev (Torch) costs substantially more than the small GGUF.
             available = read_resources()["ram_mib"]
@@ -279,9 +308,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     setup = sub.add_parser("setup")
-    setup.add_argument("model", choices=["qwen", "kev", "both"])
+    setup.add_argument("model", choices=["qwen", "qwen3", "kev", "both"])
     runp = sub.add_parser("run")
-    runp.add_argument("model", choices=["qwen", "kev", "both"])
+    runp.add_argument("model", choices=["qwen", "qwen3", "kev", "both", "auto"])
     runp.add_argument("command", nargs=argparse.REMAINDER)
     sub.add_parser("status")
     args = parser.parse_args()
@@ -289,14 +318,14 @@ def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     if args.action == "status":
         r = read_resources()
-        print(json.dumps({**r, "profile": profile(r), "qwen": (ROOT/"qwen.gguf").is_file(),
+        print(json.dumps({**r, "profile": profile(r), "qwen": (ROOT/(MODEL+".gguf")).is_file(), "qwen3": (ROOT/"qwen3-1.7b.gguf").is_file(),
                           "kev": (ROOT/"kev/.venv/bin/python").is_file()}, indent=2))
         return 0
     with (ROOT/".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.action == "setup":
-            if args.model in ("qwen", "both"):
-                setup_qwen()
+            if args.model in ("qwen", "qwen3", "both"):
+                setup_qwen("qwen" if args.model == "both" else args.model)
             if args.model in ("kev", "both"):
                 setup_kev()
             return 0
