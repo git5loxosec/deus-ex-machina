@@ -6,6 +6,8 @@
   <a href="https://hits.dwyl.com/git5loxosec/deus-ex-machina"><img src="https://hits.dwyl.com/git5loxosec/deus-ex-machina.svg" alt="Visitas al repositorio"></a>
 </p>
 
+**[DEM V42 · Beta pública 1](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v42-beta.1)** · [Descargar Android ARM64 · 455 MB](https://github.com/git5loxosec/deus-ex-machina/releases/download/v42-beta.1/DEM42-Beta-Privada-1.zip) · [Estable v2.0.0](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0)
+
 **Español** · [English](README.en.md)
 
 # Presencia Cognitiva Autónoma
@@ -30,18 +32,18 @@ Un proyecto puede durar cientos de conversaciones. Si hoy falla una compilación
 
 Inspecciona archivos, organiza tareas y ejecuta comandos con los permisos del proceso. Modifica componentes de Studio y recupera una revisión anterior. Indexa libros en la [biblioteca de estudio](docs/ESTUDIO.md). Prueba el [cliente MCP experimental](docs/MCP.md) con un servidor local de archivos configurado. Los [plugins externos](docs/PLUGINS.md) requieren configuración y pueden usar la red. La actividad continua en segundo plano y la mejora autónoma general siguen siendo metas de investigación.
 
-## Beta privada 1 · V42
+## Instalar V42 en Termux
 
-Esta copia de las fuentes excluye el paquete de ejecución privado. La [versión pública](https://github.com/git5loxosec/deus-ex-machina/releases/tag/v2.0.0) es una compilación independiente. Para la beta usa Android ARM64, Termux y Termux:API del mismo origen, Python 3.11 o posterior, unzip, el paquete termux-api y unos 850 MB libres además del ZIP. Guarda el paquete verificado en Descargas. Usa un proyecto de prueba y mantén privada la URL de sesión de Studio.
+Usa Android ARM64 sin root, Termux y Termux:API del mismo origen y unos 1,4 GB libres. El comando descarga la beta pública, comprueba su SHA-256 y abre Studio. Conserva el nombre original del ZIP para que el instalador lo encuentre. Usa un proyecto de prueba y mantén privada la URL de sesión.
 
 ```bash
-cd /sdcard/Download && unzip -p DEM42-Beta-Privada-1.zip iniciar.sh | bash
+cd "$HOME" && pkg install -y curl unzip python termux-api && curl -fL --retry 3 -o DEM42-Beta-Privada-1.zip https://github.com/git5loxosec/deus-ex-machina/releases/download/v42-beta.1/DEM42-Beta-Privada-1.zip && echo "45f65a08ef7188b5e37e33da87f72834cc1a1f15301f5a1ebbd82485e074efbd  DEM42-Beta-Privada-1.zip" | sha256sum -c - && unzip -p DEM42-Beta-Privada-1.zip iniciar.sh | bash
 ```
 
 Para reabrir usa `bash ~/DEM42/abrir.sh`. Los proyectos anteriores no se importan automáticamente.
 
 En un teléfono, 51 de 60 respuestas tardaron menos de 500 ms. Mejoró la mediana y empeoró el percentil 95. [Condiciones y límites del ensayo](docs/V42.md).
 
-[Instalación pública, compilación en Linux y videos](GUIA-v2.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Seguridad](SECURITY.md) · [Contribuir](CONTRIBUTING.md)
+[Instalación de v2.0.0, compilación en Linux y videos](GUIA-v2.md) · [Arquitectura](docs/ARQUITECTURA.md) · [Seguridad](SECURITY.md) · [Contribuir](CONTRIBUTING.md)
 
 [PolyForm Noncommercial 1.0.0](LICENSE) · [Third-party notices / Avisos de terceros](THIRD_PARTY_NOTICES.txt)
