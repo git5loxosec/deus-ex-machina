@@ -1,0 +1,23 @@
+[package]
+name = "dem-nx-native"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+[dependencies]
+tokenizers = { version = "=0.22.2", default-features = false, features = ["fancy-regex"] }
+serde_json = "1"
+sha2 = "0.10"
+regex = "1"
+unicode-normalization = "0.1"
+tiny_http = "0.12"
+[build-dependencies]
+cc = "1"
+[profile.release]
+strip = true
+opt-level = 2
+lto = "thin"
+codegen-units = 4
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }

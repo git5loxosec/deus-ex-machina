@@ -485,3 +485,51 @@ mod tests {
         assert!(lookup(&data, "otra").is_none());
     }
 }
+
+// Time window applies before truncation. Only live FTS entries joined to
+// their source record are eligible; stale pins are never reconstructed.
+pub fn timeline41(db:&Connection,topic:&str,now:u64,days:u32)->rusqlite::Result<serde_json::Value>{
+ use serde_json::json;
+ let since=now.saturating_sub(u64::from(days)*86400);
+ let tokens=terms(topic);
+ if tokens.is_empty(){return Ok(json!({"events":[],"abstain":true}))}
+ let mut q=build(&tokens,false);
+ let _=expand(db,&mut q,&[]);
+ let clause=q.iter().map(|t|format!("({})",t.expression())).collect::<Vec<_>>().join(" OR ");
+ let mut stmt=db.prepare("SELECT recall.rowid, snippet(recall,0,'','',' … ',48),json_extract(r.data,'$.created'),json_extract(r.data,'$.status')
+ FROM recall JOIN runs r ON r.seq=recall.rowid WHERE recall MATCH ?1 AND json_extract(r.data,'$.created') BETWEEN ?2 AND ?3 ORDER BY bm25(recall),recall.rowid DESC LIMIT 96")?;
+ let mut rows=stmt.query(rusqlite::params![clause,since,now])?;
+ let mut items=Vec::new();
+ while let Some(row)=rows.next()? {
+   let (id,s,t,status):(i64,String,u64,String)=(row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?);
+   let quality=rank(&q,&s);
+   if quality>0 && !crate::memory::sensitive(&s){items.push((id,s,t,status,quality,items.len()));}
+ }
+ // Reciprocal-rank fusion over lexical, semantic and temporal ranks.
+ items.sort_by_key(|r|std::cmp::Reverse((r.4,r.2,r.0)));
+ let mut fused=items.iter().enumerate().map(|(i,r)|{
+    let age=items.iter().filter(|v|(v.2,v.0)>(r.2,r.0)).count();
+    let score=1./(60.+r.5 as f64)+1./(60.+i as f64)+1./(60.+age as f64);
+    (score,r)
+ }).collect::<Vec<_>>();
+ fused.sort_by(|a,b|b.0.total_cmp(&a.0));fused.truncate(8);
+ fused.sort_by_key(|(_,r)|(r.2,r.0));
+ let events=fused.iter().map(|(_,r)|json!({"seq":r.0,"created":r.2,"status":r.3,"summary":r.1})).collect::<Vec<_>>();
+ Ok(json!({"from":since,"through":now,"abstain":events.is_empty(),"events":events}))
+}
+#[cfg(test)]
+mod temporal_tests{
+ use super::*;
+ #[test] fn filters_before_ranking(){
+ let c=Connection::open_in_memory().unwrap();
+ c.execute_batch("CREATE TABLE runs(seq INTEGER PRIMARY KEY,data TEXT);CREATE VIRTUAL TABLE recall USING fts5(summary);").unwrap();
+ for (i,t) in [1,120000,150000,300000].iter().enumerate(){
+ c.execute("INSERT INTO runs VALUES (?,?)",rusqlite::params![i+1,serde_json::json!({"created":t,"status":"done"}).to_string()]).unwrap();
+ c.execute("INSERT INTO recall(rowid,summary) VALUES (?,'proyecto violeta')",[i+1]).unwrap();
+ }
+ let v=timeline41(&c,"violeta",200000,1).unwrap();
+ assert_eq!(v["events"].as_array().unwrap().len(),2);
+ assert_eq!(v["events"][0]["seq"],2);assert_eq!(v["events"][1]["seq"],3);
+ assert_eq!(timeline41(&c,"inexistente",200000,1).unwrap()["abstain"],true);
+ }
+}

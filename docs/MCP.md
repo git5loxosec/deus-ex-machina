@@ -19,7 +19,7 @@ mkdir -p "$HOME/dem-workspace/projects/principal/mcp-docs"
 dem --no-web
 ```
 
-Dentro de DEM, ejecuta `:mcp herramientas` para validar la conexión y `:mcp leer Manual.md` para leer un archivo de esa carpeta. También puedes usar `dem --project principal -q ':mcp leer Manual.md'`. La salida JSON incluye el texto, la ruta y la herramienta que lo devolvió.
+Dentro de DEM, ejecuta `:mcp herramientas` para validar la conexión y `:mcp leer Manual.md` para leer un archivo de esa carpeta. También puedes usar `dem --project principal -q ':mcp leer Manual.md'`. La salida JSON incluye el texto, la ruta y la herramienta que lo devolvió. Usa `:mcp diagnostico` para comprobar la revisión negociada y el inventario paginado; declara `os_sandbox: false` y la confianza explícita del proceso, muestra solo las herramientas permitidas y el número de las demás, sin ejecutar ni importar sus descripciones. Si hay esquemas ambiguos, duplicados o un cursor repetido, se detiene.
 
 ## Alcance
 
@@ -29,3 +29,5 @@ Dentro de DEM, ejecuta `:mcp herramientas` para validar la conexión y `:mcp lee
 - Se usa el protocolo stdio con inicialización compatible con la revisión 2025-11-25. Este alcance cubre Filesystem y su herramienta de texto. Autenticación remota, Streamable HTTP y selección automática por el modelo quedan pendientes.
 
 La prueba `tests/mcp_filesystem.py` usa un documento sintético y un servidor real de referencia. El paquete de DEM no distribuye Node.js ni el servidor.
+
+DEM verifies the exact bytes of the scoped document before and after the MCP read and rejects substituted text or a concurrent change. The external server remains a trusted, explicitly configured local stdio process; this verification is not an operating-system sandbox for arbitrary servers.

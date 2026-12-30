@@ -34,3 +34,14 @@ opt-level = "s"
 lto = "thin"
 codegen-units = 4
 panic = "abort"
+
+[features]
+nx-bilingual = ["dep:dem-nx-native"]
+
+[dependencies.dem-nx-native]
+path = "tools/nx-native"
+optional = true
+
+[[example]]
+name = "parity35"
+required-features = ["nx-bilingual"]

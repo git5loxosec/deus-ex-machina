@@ -185,7 +185,9 @@ def controlled(test):
             turn=call(':approve '+first['ticket'])
             assert seen[3]['tarea']['pruebas_pendientes']==['pie.txt','titulo.txt']
             if test=='ajeno':
-                assert turn['status']=='partial' and 'pie.txt' in turn['reply'],turn
+                assert turn['status']=='failed' and 'pie.txt' in turn['reply'],turn
+                assert turn['recovery']['paused'] and len(turn['recovery']['failures'])==2,turn
+                assert len(seen)==6 and not turn['ticket'],turn
                 assert seen[-1]['tarea']['pruebas_pendientes']==['pie.txt']
             elif test=='carrera':
                 assert turn['status']=='partial' and 'titulo.txt' in turn['reply'],turn

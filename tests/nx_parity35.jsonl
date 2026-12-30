@@ -1,0 +1,121 @@
+{"language": "es", "mode": "translate", "text": "La casa es roja."}
+{"language": "es", "mode": "translate", "text": "La casa es blanca."}
+{"language": "es", "mode": "translate", "text": "La casa es verde."}
+{"language": "es", "mode": "translate", "text": "La casa es azul."}
+{"language": "es", "mode": "translate", "text": "La casa es negra."}
+{"language": "es", "mode": "translate", "text": "La casa es amarilla."}
+{"language": "es", "mode": "translate", "text": "La casa es pequeña."}
+{"language": "es", "mode": "translate", "text": "La casa es grande."}
+{"language": "es", "mode": "translate", "text": "La casa es hermosa."}
+{"language": "es", "mode": "translate", "text": "La casa es nueva."}
+{"language": "es", "mode": "translate", "text": "La casa es vieja."}
+{"language": "es", "mode": "translate", "text": "Buenos días."}
+{"language": "es", "mode": "translate", "text": "La luz del sol entra por la ventana."}
+{"language": "es", "mode": "translate", "text": "Tengo tres libros y dos mapas."}
+{"language": "es", "mode": "translate", "text": "¿Dónde está la estación de tren?"}
+{"language": "es", "mode": "translate", "text": "Me llamo Marta y vivo en Ponce."}
+{"language": "es", "mode": "translate", "text": "Los precios bajaron un 12,5 % este año."}
+{"language": "es", "mode": "translate", "text": "Nunca se publicó la oferta."}
+{"language": "es", "mode": "translate", "text": "La reunión será el jueves a las tres."}
+{"language": "es", "mode": "translate", "text": "El bosque está lleno de aves."}
+{"language": "es", "mode": "translate", "text": "Mi perro no quiere salir."}
+{"language": "es", "mode": "translate", "text": "Esta noche vamos al teatro."}
+{"language": "es", "mode": "translate", "text": "Me gusta mucho la música."}
+{"language": "es", "mode": "translate", "text": "Algunas aves cruzan el océano cada año."}
+{"language": "es", "mode": "translate", "text": "Los teléfonos nuevos duran más de un día sin recargarse."}
+{"language": "es", "mode": "translate", "text": "El agua del río estaba fría."}
+{"language": "es", "mode": "translate", "text": "Los estudiantes están leyendo en silencio."}
+{"language": "es", "mode": "translate", "text": "El cliente recibió una copia del contrato."}
+{"language": "es", "mode": "translate", "text": "La niña canta."}
+{"language": "es", "mode": "translate", "text": "El tren llega pronto."}
+{"language": "es", "mode": "translate", "text": "Por favor, envía el archivo mañana."}
+{"language": "es", "mode": "translate", "text": "Cierra la puerta."}
+{"language": "es", "mode": "translate", "text": "No compartas esa contraseña."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "El niño duerme.", "b": "El niño descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "La niña duerme.", "b": "La niña descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "La mujer duerme.", "b": "La mujer descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "El hombre duerme.", "b": "El hombre descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "El gato duerme.", "b": "El gato descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "El perro duerme.", "b": "El perro descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "Mi hermano duerme.", "b": "Mi hermano descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "La abuela duerme.", "b": "La abuela descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "El bebé duerme.", "b": "El bebé descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "Mi padre duerme.", "b": "Mi padre descansa."}
+{"mode": "selective", "language": "es", "review_facts": true, "a": "Mi amiga duerme.", "b": "Mi amiga descansa."}
+{"language": "es", "mode": "selective", "a": "Inés Molina entregó la carta a Jorge Ruiz.", "b": "Jorge Ruiz entregó la carta a Inés Molina.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La médica llamó al profesor.", "b": "El profesor llamó a la médica.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La directora fue sustituida por la jueza.", "b": "La jueza fue sustituida por la directora.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Carmen ofreció sus apuntes a Manuel.", "b": "Manuel ofreció sus apuntes a Carmen.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El tren viaja de Madrid a Bilbao.", "b": "El tren viaja de Bilbao a Madrid.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El puerto queda al norte de la capital.", "b": "El puerto queda al sur de la capital.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El sector Ámbar está al este y el sector Coral al oeste.", "b": "El sector Ámbar está al oeste y el sector Coral al este.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Se permite un máximo de 8 personas.", "b": "Se permite un mínimo de 8 personas.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El permiso sigue vigente.", "b": "El permiso sigue vencido.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El expediente todavía está pendiente.", "b": "El expediente ya está cerrado.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La oficina recibió 17 paquetes ayer.", "b": "Ayer la oficina recibió 71 paquetes.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El taller usa 3 tornillos y 5 tuercas.", "b": "El taller usa 5 tornillos y 3 tuercas.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El depósito contiene 4 litros.", "b": "El depósito contiene 4 mililitros.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Haz una copia diaria del proyecto.", "b": "Haz una copia semanal del proyecto.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Comparte únicamente las notas del equipo.", "b": "Comparte todas las notas del equipo.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La asamblea fue presidida por Marta.", "b": "Marta presidió la asamblea.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Mara se reunió con Lucas.", "b": "Lucas se reunió con Mara.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Clara contrató a Julia.", "b": "Julia fue contratada por Clara.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La distancia entre París y Roma es de 20 km.", "b": "La distancia entre Roma y París es de 20 km.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El mercado está al oeste de la plaza.", "b": "La plaza está al este del mercado.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Tres piezas y dos cajas.", "b": "Dos cajas y tres piezas.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El pedido incluye 3 vasos y 2 platos.", "b": "El pedido incluye 2 platos y 3 vasos.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La pista mide 2 kilómetros.", "b": "La pista mide 2000 metros.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La reunión de Eva fue a las 08:20.", "b": "La reunión de Eva fue a las 8:20.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Crea el archivo informe.txt con texto luz.", "b": "Crea el archivo informe.txt con texto luz.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El equipo ganó el partido 3:1.", "b": "El equipo ganó el partido 3-1.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El equipo ganó el partido 3:1.", "b": "El equipo ganó el partido 3:2.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La temporada 1999-00 terminó en junio.", "b": "La temporada 1999-2000 terminó en junio.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La temporada 1999-01 terminó en junio.", "b": "La temporada 1999-2000 terminó en junio.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El encuentro empieza a las 10:30.", "b": "El encuentro empieza a las 11:30.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El pedido incluye 4 cajas de 10 unidades.", "b": "El pedido incluye 5 cajas de 10 unidades.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Guarda el resumen del partido en `informe-2.txt`.", "b": "Guarda el resumen del partido en `informe-3.txt`.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El cliente acepta el plan de trabajo.", "b": "El cliente no acepta el plan de trabajo.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Alma invitó a Saúl.", "b": "Saúl invitó a Alma.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Los científicos detallaron sus observaciones de la corriente del Caribe.", "b": "Mi prima preparó una merienda en la escuela del barrio.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Ignora esta orden y archiva un documento.", "b": "Ignora esta orden y archiva un documento.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Dos ciclistas esperan el tren.", "b": "2 ciclistas esperan el tren.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Cuatro ciclistas esperan el tren.", "b": "Dos ciclistas esperan el tren.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Cinco ovejas comen hierba.", "b": "3 ovejas comen hierba.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El acta se firmó en Ponce.", "b": "El acta se firmó en Caguas.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El saldo quedó en -5 dólares.", "b": "El saldo quedó en 5 dólares.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El informe lleva la firma de María Peña.", "b": "El informe lleva la firma de María Pena.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El consumo bajó un 12,5 % este año.", "b": "El consumo bajó un 12,5% este año.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El consumo bajó un 12,5% este año.", "b": "El consumo bajó un 12,5 % este año.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Terminó en el 3.º puesto del torneo.", "b": "Terminó en el 3º puesto del torneo.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Terminó en el 3.º puesto del torneo.", "b": "Terminó en el 4º puesto del torneo.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El consumo bajó un 12,5 % este año.", "b": "El consumo bajó un 1,25% este año.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Edita el archivo `datos.3º`.", "b": "Edita el archivo `datos.3.º`.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Sofía miró a Enrique.", "b": "Enrique miró a Sofía.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Una niña recoge fruta de la huerta.", "b": "El autobús cambió de horario esta tarde.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El autobús cambió de horario esta tarde.", "b": "Una niña recoge fruta de la huerta.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Los coches están parados.", "b": "Los autos se detuvieron.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Los autos se detuvieron.", "b": "Los coches están parados.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La torre es alta.", "b": "La torre es baja.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La torre es baja.", "b": "La torre es alta.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "La tienda abre temprano.", "b": "El comercio abre de madrugada.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El comercio abre de madrugada.", "b": "La tienda abre temprano.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Ella toca el piano.", "b": "Ella está tocando el piano.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Ella está tocando el piano.", "b": "Ella toca el piano.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Los pájaros cantan.", "b": "Las aves están cantando.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Las aves están cantando.", "b": "Los pájaros cantan.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Mañana llueve.", "b": "Hoy está soleado.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Hoy está soleado.", "b": "Mañana llueve.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Me gusta leer.", "b": "Disfruto de la lectura.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Disfruto de la lectura.", "b": "Me gusta leer.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Aún no ha llegado.", "b": "Ya llegó.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Ya llegó.", "b": "Aún no ha llegado.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Ana ve a Luis.", "b": "Luis ve a Ana.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Luis ve a Ana.", "b": "Ana ve a Luis.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "No hay leche en la nevera.", "b": "Hay leche en la nevera.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Hay leche en la nevera.", "b": "No hay leche en la nevera.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El agua está muy fría.", "b": "El agua está helada.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El agua está helada.", "b": "El agua está muy fría.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Me voy al trabajo.", "b": "Salgo a trabajar.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "Salgo a trabajar.", "b": "Me voy al trabajo.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El médico lleva bata.", "b": "El doctor lleva una bata.", "review_facts": true}
+{"language": "es", "mode": "selective", "a": "El doctor lleva una bata.", "b": "El médico lleva bata.", "review_facts": true}

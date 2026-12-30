@@ -6,7 +6,14 @@ macro_rules! embedded {
     ($($name:literal),* $(,)?)=>{&[$(($name,include_str!(concat!("../",$name)))),*]};
 }
 pub const SOURCE: &[(&str, &str)] = embedded!(
+    "src/nx_studio.rs",
     "src/cognition.rs",
+    "src/hce.rs",
+    "src/gateway.rs",
+    "src/gateway_candidates.rs",
+    "src/gateway_policy.rs",
+    "src/policy_bench.rs",
+    "tests/gateway_candidates_fixture.json",
     "src/pre_concepts.sha256",
     "src/conceptos.txt",
     "src/pre_meaning.sha256",
@@ -18,6 +25,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/oauth.rs",
     "src/plugins.rs",
     "src/mcp.rs",
+    "tests/mcp_discovery.py",
     "src/plugin_api.rs",
     "src/pre_plugins.sha256",
     "tests/plugins.py",
@@ -92,6 +100,7 @@ pub const SOURCE: &[(&str, &str)] = embedded!(
     "src/evolution.rs",
     "docs/EVOLUTION.md",
     "tests/evolution.py",
+    "tests/recovery_guard.py",
     "studio/vision.js",
     "tests/dialogue.py",
     "src/defense.rs",

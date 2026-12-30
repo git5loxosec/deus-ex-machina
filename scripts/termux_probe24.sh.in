@@ -1,0 +1,57 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# DEM V24 · Diagnóstico local. No modifica la instalación existente.
+set -euo pipefail
+umask 077
+source_file=$(realpath -- "$0")
+check_payload() {
+    printf '%s\n' 'Verificando el paquete local…' >&2
+    actual=$(tail -c +@OFFSET@ "$source_file" | sha256sum)
+    if [[ ${actual%% *} != @SHA@ ]]; then
+        echo 'El paquete está incompleto o ha cambiado.' >&2
+        exit 2
+    fi
+}
+if [[ ${1-} == --check ]]; then
+    check_payload
+    echo 'Integridad del paquete verificada. No se ha ejecutado DEM.'
+    exit 0
+fi
+if [[ $(uname -m) != aarch64 || $(id -u) == 0 || ${PREFIX-} != */com.termux/files/usr || ! -x /system/bin/getprop ]]; then
+    echo 'Se requiere Termux en Android ARM64 sin root.' >&2
+    exit 3
+fi
+if [[ $(/system/bin/getprop ro.product.cpu.abi) != arm64-v8a || $(/system/bin/getprop ro.kernel.qemu) == 1 || $(/system/bin/getprop ro.boot.qemu) == 1 ]]; then
+    echo 'Se requiere un dispositivo ARM64 sin emulación.' >&2
+    exit 3
+fi
+for dep in tar gzip tail sha256sum mktemp; do
+    command -v "$dep" >/dev/null || { echo "Falta $dep en Termux." >&2; exit 4; }
+done
+check_payload
+scratch=$(mktemp -d "$HOME/.dem-test-24.XXXXXXXX")
+cleanup(){ cd "$HOME"; rm -rf -- "$scratch"; }
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
+cd "$scratch"
+echo 'Extrayendo los modelos en el almacenamiento privado de Termux…' >&2
+tail -c +@OFFSET@ "$source_file" | gzip -dc | tar -xf -
+sha256sum -c SHA256SUMS > /dev/null
+chmod 700 ./dem ./check
+export LD_LIBRARY_PATH="$scratch"
+echo 'Iniciando Studio en modo local y un proyecto temporal…' >&2
+report=$(mktemp "$HOME/DEM-V24-XXXXXXXX.json")
+if ./check --physical "$scratch/dem" "$scratch/models" > "$report"; then
+    echo 'Controles locales completados.'
+    cat "$report"
+    echo "Informe guardado en $report"
+else
+    if [[ -s "$report" ]]; then
+        cat "$report"
+        echo "Diagnóstico guardado en $report" >&2
+    else
+        rm -f -- "$report"
+        echo 'No se completaron los controles. Conserva el mensaje mostrado.' >&2
+    fi
+    exit 5
+fi
+exit 0

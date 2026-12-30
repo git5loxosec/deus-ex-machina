@@ -1,0 +1,2050 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,8 +30,7 @@
+ metrics = "0.23.1"
+ metrics-exporter-prometheus = "0.15.1"
+ ndarray = "0.17"
+-# load-dynamic: the dylib loads at runtime via ORT_DYLIB_PATH; default-features off drops download-binaries (wrong onnxruntime version)
+-ort = { version = "2.0.0-rc.13", default-features = false, features = ["std", "ndarray", "load-dynamic", "cuda"] }
++tract-onnx = "=0.23.12"
+ serde = { version = "1.0.229", features = ["derive"] }
+ # SHA256SUMS for converted packages
+ sha2 = "0.10"
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -32,6 +32,18 @@
+ ]
+ 
+ [[package]]
++name = "anyhow"
++version = "1.0.105"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
++
++[[package]]
++name = "anymap3"
++version = "1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
++
++[[package]]
+ name = "atomic-waker"
+ version = "1.1.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -131,6 +143,25 @@
+ checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+ 
+ [[package]]
++name = "bit-set"
++version = "0.11.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
++dependencies = [
++ "bit-vec",
++]
++
++[[package]]
++name = "bit-vec"
++version = "0.10.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
++dependencies = [
++ "borsh",
++ "serde",
++]
++
++[[package]]
+ name = "bitflags"
+ version = "2.13.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -146,12 +177,42 @@
+ ]
+ 
+ [[package]]
++name = "borsh"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
++dependencies = [
++ "borsh-derive",
++ "bytes",
++ "cfg_aliases",
++]
++
++[[package]]
++name = "borsh-derive"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b1a69e8200f49ed7aa75b19107fae0a78aaf87356cb2383f959e4933a22f44c5"
++dependencies = [
++ "once_cell",
++ "proc-macro-crate",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.6",
++]
++
++[[package]]
+ name = "bumpalo"
+ version = "3.20.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+ 
+ [[package]]
++name = "byteorder"
++version = "1.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
++
++[[package]]
+ name = "bytes"
+ version = "1.12.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -185,6 +246,23 @@
+ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+ 
+ [[package]]
++name = "cfg_aliases"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
++
++[[package]]
++name = "chacha20"
++version = "0.10.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
++dependencies = [
++ "cfg-if",
++ "cpufeatures 0.3.2",
++ "rand_core 0.10.1",
++]
++
++[[package]]
+ name = "cmake"
+ version = "0.1.58"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -259,6 +337,15 @@
+ ]
+ 
+ [[package]]
++name = "cpufeatures"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
++dependencies = [
++ "libc",
++]
++
++[[package]]
+ name = "crc32fast"
+ version = "1.5.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -293,6 +380,12 @@
+ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+ 
+ [[package]]
++name = "crunchy"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
++
++[[package]]
+ name = "crypto-common"
+ version = "0.1.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -353,6 +446,17 @@
+ ]
+ 
+ [[package]]
++name = "derive-new"
++version = "0.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2cdc8d50f426189eef89dac62fabfa0abb27d5cc008f25bf4156a0203325becc"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
+ name = "derive_builder"
+ version = "0.20.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -405,12 +509,30 @@
+ ]
+ 
+ [[package]]
++name = "downcast-rs"
++version = "2.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
++
++[[package]]
+ name = "dunce"
+ version = "1.0.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+ 
+ [[package]]
++name = "dyn-clone"
++version = "1.0.20"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
++
++[[package]]
++name = "dyn-hash"
++version = "1.0.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5fdab65db9274e0168143841eb8f864a0a21f8b1b8d2ba6812bbe6024346e99e"
++
++[[package]]
+ name = "either"
+ version = "1.19.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -429,6 +551,17 @@
+ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
+ 
+ [[package]]
++name = "erased-serde"
++version = "0.4.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8c54bb9649de9c5a40d6b8cca14d0f3d5e785b4351af73ba52de5e3b98809075"
++dependencies = [
++ "serde",
++ "serde_core",
++ "typeid",
++]
++
++[[package]]
+ name = "errno"
+ version = "0.3.14"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -448,6 +581,16 @@
+ ]
+ 
+ [[package]]
++name = "filetime"
++version = "0.2.30"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
++dependencies = [
++ "cfg-if",
++ "libc",
++]
++
++[[package]]
+ name = "find-msvc-tools"
+ version = "0.1.14"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -465,12 +608,24 @@
+ ]
+ 
+ [[package]]
++name = "float-ord"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
++
++[[package]]
+ name = "fnv"
+ version = "1.0.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+ 
+ [[package]]
++name = "foldhash"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
++
++[[package]]
+ name = "form_urlencoded"
+ version = "1.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -615,6 +770,7 @@
+  "cfg-if",
+  "libc",
+  "r-efi 6.0.0",
++ "rand_core 0.10.1",
+ ]
+ 
+ [[package]]
+@@ -637,6 +793,18 @@
+ ]
+ 
+ [[package]]
++name = "half"
++version = "2.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
++dependencies = [
++ "cfg-if",
++ "crunchy",
++ "num-traits",
++ "zerocopy",
++]
++
++[[package]]
+ name = "hashbrown"
+ version = "0.14.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -647,6 +815,15 @@
+ 
+ [[package]]
+ name = "hashbrown"
++version = "0.16.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
++dependencies = [
++ "foldhash",
++]
++
++[[package]]
++name = "hashbrown"
+ version = "0.17.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+@@ -909,6 +1086,15 @@
+ ]
+ 
+ [[package]]
++name = "inventory"
++version = "0.3.29"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "788ca6fc4011e5807409aa60950a718845b4e834e6d6aa65163a23a576bc6a41"
++dependencies = [
++ "rustversion",
++]
++
++[[package]]
+ name = "ipnet"
+ version = "2.12.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -924,6 +1110,15 @@
+ ]
+ 
+ [[package]]
++name = "itertools"
++version = "0.15.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
++dependencies = [
++ "either",
++]
++
++[[package]]
+ name = "itoa"
+ version = "1.0.18"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -963,14 +1158,16 @@
+ checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
+ 
+ [[package]]
+-name = "libloading"
+-version = "0.9.0"
++name = "libm"
++version = "0.2.16"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "754ca22de805bb5744484a5b151a9e1a8e837d5dc232c2d7d8c2e3492edc8b60"
+-dependencies = [
+- "cfg-if",
+- "windows-link",
+-]
++checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
++
++[[package]]
++name = "linux-raw-sys"
++version = "0.12.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+ 
+ [[package]]
+ name = "litemap"
+@@ -1010,6 +1207,12 @@
+ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+ 
+ [[package]]
++name = "maplit"
++version = "1.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3e2e65a1a2e43cfcb47a895c4c8b10d1f4a61097f9f254f183aee60cad9c651d"
++
++[[package]]
+ name = "matchers"
+ version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1041,6 +1244,15 @@
+ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+ 
+ [[package]]
++name = "memmap2"
++version = "0.9.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
++dependencies = [
++ "libc",
++]
++
++[[package]]
+ name = "metrics"
+ version = "0.23.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1051,6 +1263,16 @@
+ ]
+ 
+ [[package]]
++name = "metrics"
++version = "0.24.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "89550ee9f79e88fef3119de263694973a8adb26c21d75322164fb8c493039fe2"
++dependencies = [
++ "portable-atomic",
++ "rapidhash",
++]
++
++[[package]]
+ name = "metrics-exporter-prometheus"
+ version = "0.15.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1063,7 +1285,7 @@
+  "hyper-util",
+  "indexmap",
+  "ipnet",
+- "metrics",
++ "metrics 0.23.1",
+  "metrics-util",
+  "quanta",
+  "thiserror 1.0.69",
+@@ -1080,7 +1302,7 @@
+  "crossbeam-epoch",
+  "crossbeam-utils",
+  "hashbrown 0.14.5",
+- "metrics",
++ "metrics 0.23.1",
+  "num_cpus",
+  "quanta",
+  "sketches-ddsketch",
+@@ -1093,6 +1315,15 @@
+ checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
+ 
+ [[package]]
++name = "minijinja"
++version = "3.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
++dependencies = [
++ "serde",
++]
++
++[[package]]
+ name = "minimal-lexical"
+ version = "0.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1167,6 +1398,24 @@
+ ]
+ 
+ [[package]]
++name = "nom"
++version = "8.0.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
++name = "nom-language"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2de2bc5b451bfedaef92c90b8939a8fff5770bdcc1fafd6239d086aab8fa6b29"
++dependencies = [
++ "nom 8.0.0",
++]
++
++[[package]]
+ name = "nu-ansi-term"
+ version = "0.50.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1176,6 +1425,16 @@
+ ]
+ 
+ [[package]]
++name = "num-bigint"
++version = "0.4.8"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
++dependencies = [
++ "num-integer",
++ "num-traits",
++]
++
++[[package]]
+ name = "num-complex"
+ version = "0.4.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1194,12 +1453,24 @@
+ ]
+ 
+ [[package]]
++name = "num-rational"
++version = "0.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
++dependencies = [
++ "num-bigint",
++ "num-integer",
++ "num-traits",
++]
++
++[[package]]
+ name = "num-traits"
+ version = "0.2.19"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+ dependencies = [
+  "autocfg",
++ "libm",
+ ]
+ 
+ [[package]]
+@@ -1253,25 +1524,6 @@
+ checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
+ 
+ [[package]]
+-name = "ort"
+-version = "2.0.0-rc.13"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4336a1e2b38848325241c72889086886004e589b7c74f335e60a8e8db5138a0b"
+-dependencies = [
+- "libloading",
+- "ndarray",
+- "ort-sys",
+- "smallvec",
+- "tracing",
+-]
+-
+-[[package]]
+-name = "ort-sys"
+-version = "2.0.0-rc.13"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cf211e3776eea6aec988552fa118dd746d70e1b1e5e244058d1c98015f3e5872"
+-
+-[[package]]
+ name = "parking_lot"
+ version = "0.12.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1358,6 +1610,24 @@
+ ]
+ 
+ [[package]]
++name = "primal-check"
++version = "0.3.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08"
++dependencies = [
++ "num-integer",
++]
++
++[[package]]
++name = "proc-macro-crate"
++version = "3.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
++dependencies = [
++ "toml_edit",
++]
++
++[[package]]
+ name = "proc-macro2"
+ version = "1.0.107"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1367,6 +1637,29 @@
+ ]
+ 
+ [[package]]
++name = "prost"
++version = "0.14.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
++dependencies = [
++ "bytes",
++ "prost-derive",
++]
++
++[[package]]
++name = "prost-derive"
++version = "0.14.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
++dependencies = [
++ "anyhow",
++ "itertools 0.14.0",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
++[[package]]
+ name = "quanta"
+ version = "0.12.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1409,7 +1702,18 @@
+ checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
+ dependencies = [
+  "rand_chacha",
+- "rand_core",
++ "rand_core 0.9.5",
++]
++
++[[package]]
++name = "rand"
++version = "0.10.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
++dependencies = [
++ "chacha20",
++ "getrandom 0.4.3",
++ "rand_core 0.10.1",
+ ]
+ 
+ [[package]]
+@@ -1419,7 +1723,7 @@
+ checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
+ dependencies = [
+  "ppv-lite86",
+- "rand_core",
++ "rand_core 0.9.5",
+ ]
+ 
+ [[package]]
+@@ -1432,6 +1736,31 @@
+ ]
+ 
+ [[package]]
++name = "rand_core"
++version = "0.10.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
++
++[[package]]
++name = "rand_distr"
++version = "0.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4d431c2703ccf129de4d45253c03f49ebb22b97d6ad79ee3ecfc7e3f4862c1d8"
++dependencies = [
++ "num-traits",
++ "rand 0.10.5",
++]
++
++[[package]]
++name = "rapidhash"
++version = "4.5.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5da7e78a036ce858e8d55b7e7dc8ba3a88b78350fd2155d3591bbd966b58589e"
++dependencies = [
++ "rustversion",
++]
++
++[[package]]
+ name = "raw-cpuid"
+ version = "11.6.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1463,7 +1792,7 @@
+ checksum = "2964d0cf57a3e7a06e8183d14a8b527195c706b7983549cd5462d5aa3747438f"
+ dependencies = [
+  "either",
+- "itertools",
++ "itertools 0.14.0",
+  "rayon",
+ ]
+ 
+@@ -1530,6 +1859,33 @@
+ ]
+ 
+ [[package]]
++name = "rustfft"
++version = "6.4.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "21db5f9893e91f41798c88680037dba611ca6674703c1a18601b01a72c8adb89"
++dependencies = [
++ "num-complex",
++ "num-integer",
++ "num-traits",
++ "primal-check",
++ "strength_reduce",
++ "transpose",
++]
++
++[[package]]
++name = "rustix"
++version = "1.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
++dependencies = [
++ "bitflags",
++ "errno",
++ "libc",
++ "linux-raw-sys",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
+ name = "rustls"
+ version = "0.23.45"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1591,6 +1947,15 @@
+ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+ 
+ [[package]]
++name = "same-file"
++version = "1.0.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
++dependencies = [
++ "winapi-util",
++]
++
++[[package]]
+ name = "schannel"
+ version = "0.1.29"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1702,7 +2067,7 @@
+ checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+ dependencies = [
+  "cfg-if",
+- "cpufeatures",
++ "cpufeatures 0.2.17",
+  "digest",
+ ]
+ 
+@@ -1772,7 +2137,7 @@
+ checksum = "5851699c4033c63636f7ea4cf7b7c1f1bf06d0cc03cfb42e711de5a5c46cf326"
+ dependencies = [
+  "base64 0.13.1",
+- "nom",
++ "nom 7.1.3",
+  "serde",
+  "unicode-segmentation",
+ ]
+@@ -1790,6 +2155,22 @@
+ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+ 
+ [[package]]
++name = "strength_reduce"
++version = "0.2.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
++
++[[package]]
++name = "string-interner"
++version = "0.20.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ad3df9b59e2eded8d825c7c4363ad339a20fb6bc0b9a4778560f518f59910b15"
++dependencies = [
++ "hashbrown 0.16.1",
++ "serde",
++]
++
++[[package]]
+ name = "strsim"
+ version = "0.11.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1841,6 +2222,17 @@
+ ]
+ 
+ [[package]]
++name = "tar"
++version = "0.4.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
++dependencies = [
++ "filetime",
++ "libc",
++ "xattr",
++]
++
++[[package]]
+ name = "thiserror"
+ version = "1.0.69"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1913,13 +2305,13 @@
+  "esaxx-rs",
+  "getrandom 0.3.4",
+  "indicatif 0.18.6",
+- "itertools",
++ "itertools 0.14.0",
+  "log",
+  "macro_rules_attribute",
+  "monostate",
+  "onig",
+  "paste",
+- "rand",
++ "rand 0.9.5",
+  "rayon",
+  "rayon-cond",
+  "regex",
+@@ -1986,6 +2378,36 @@
+ ]
+ 
+ [[package]]
++name = "toml_datetime"
++version = "1.1.3+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "toml_edit"
++version = "0.25.22+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
++dependencies = [
++ "indexmap",
++ "toml_datetime",
++ "toml_parser",
++ "winnow",
++]
++
++[[package]]
++name = "toml_parser"
++version = "1.1.7+spec-1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
++dependencies = [
++ "winnow",
++]
++
++[[package]]
+ name = "tower"
+ version = "0.5.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2076,12 +2498,197 @@
+ ]
+ 
+ [[package]]
++name = "tract-core"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e0057beec153e39c0e08ea044e450359b6226c78a0b8c9a1d77e232d10d75849"
++dependencies = [
++ "anyhow",
++ "anymap3",
++ "bit-set",
++ "derive-new",
++ "downcast-rs",
++ "dyn-clone",
++ "erased-serde",
++ "inventory",
++ "lazy_static",
++ "log",
++ "maplit",
++ "metrics 0.24.6",
++ "ndarray",
++ "num-complex",
++ "num-integer",
++ "num-traits",
++ "pastey",
++ "rustfft",
++ "serde",
++ "smallvec",
++ "tract-data",
++ "tract-linalg",
++]
++
++[[package]]
++name = "tract-data"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b3c53b07a688ed7eafa8e63129d1f6336d87e2303710356e7e60bc5e33fe5122"
++dependencies = [
++ "anyhow",
++ "downcast-rs",
++ "dyn-clone",
++ "dyn-hash",
++ "half",
++ "inventory",
++ "itertools 0.15.0",
++ "lazy_static",
++ "libm",
++ "maplit",
++ "ndarray",
++ "nom 8.0.0",
++ "nom-language",
++ "num-integer",
++ "num-traits",
++ "parking_lot",
++ "smallvec",
++ "string-interner",
++]
++
++[[package]]
++name = "tract-extra"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "71be3ee2daa4564e4f1100042ed32899de48dcdf8913a3ceb7a643aa7327a6f8"
++dependencies = [
++ "tract-nnef",
++]
++
++[[package]]
++name = "tract-hir"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bcf0775386628d6020926fcc12cf31bd0f7f99f37aa1128cc043016afecae7a"
++dependencies = [
++ "derive-new",
++ "log",
++ "tract-core",
++]
++
++[[package]]
++name = "tract-linalg"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4a005c6646c170ecee8dd1669f8e4ebddffd0d4f13dc9f0a7109a8a89b331bc8"
++dependencies = [
++ "byteorder",
++ "cc",
++ "derive-new",
++ "downcast-rs",
++ "dyn-clone",
++ "dyn-hash",
++ "half",
++ "inventory",
++ "lazy_static",
++ "libc",
++ "log",
++ "minijinja",
++ "num-traits",
++ "pastey",
++ "tract-data",
++ "walkdir",
++]
++
++[[package]]
++name = "tract-nnef"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b4c06936791e65228be10943cb98eee255229d8275a4509554a921345b11730"
++dependencies = [
++ "byteorder",
++ "erased-serde",
++ "log",
++ "nom 8.0.0",
++ "nom-language",
++ "serde",
++ "serde_json",
++ "simd-adler32",
++ "tar",
++ "tract-core",
++ "walkdir",
++]
++
++[[package]]
++name = "tract-onnx"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e357860311907c1d5b735816d64e50be138799f9e1f3f4aa6e767225cd52e994"
++dependencies = [
++ "bytes",
++ "derive-new",
++ "log",
++ "memmap2",
++ "nom 8.0.0",
++ "nom-language",
++ "num-integer",
++ "num-rational",
++ "num-traits",
++ "prost",
++ "smallvec",
++ "tract-extra",
++ "tract-hir",
++ "tract-nnef",
++ "tract-onnx-opl",
++ "tract-transformers",
++]
++
++[[package]]
++name = "tract-onnx-opl"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "457f483ff41126382f9b03b70c812363a45775f454574ef945ddd3e711a58715"
++dependencies = [
++ "getrandom 0.4.3",
++ "log",
++ "rand 0.10.5",
++ "rand_distr",
++ "rustfft",
++ "tract-extra",
++ "tract-nnef",
++]
++
++[[package]]
++name = "tract-transformers"
++version = "0.23.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b71d68a3fec49c7ef915275c32cef7c686383dd29a353f4e6eb0579b64710d5d"
++dependencies = [
++ "float-ord",
++ "rayon",
++ "tract-nnef",
++]
++
++[[package]]
++name = "transpose"
++version = "0.2.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
++dependencies = [
++ "num-integer",
++ "strength_reduce",
++]
++
++[[package]]
+ name = "try-lock"
+ version = "0.2.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+ 
+ [[package]]
++name = "typeid"
++version = "1.0.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
++
++[[package]]
+ name = "typenum"
+ version = "1.20.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2182,10 +2789,9 @@
+  "futures-util",
+  "http-body-util",
+  "indicatif 0.17.11",
+- "metrics",
++ "metrics 0.23.1",
+  "metrics-exporter-prometheus",
+  "ndarray",
+- "ort",
+  "serde",
+  "serde_json",
+  "sha2",
+@@ -2195,6 +2801,7 @@
+  "tower",
+  "tracing",
+  "tracing-subscriber",
++ "tract-onnx",
+  "ureq",
+ ]
+ 
+@@ -2205,6 +2812,18 @@
+ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+ 
+ [[package]]
++name = "walkdir"
++version = "3.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
++dependencies = [
++ "cc",
++ "libc",
++ "same-file",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
+ name = "want"
+ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2328,6 +2947,15 @@
+ checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+ 
+ [[package]]
++name = "winapi-util"
++version = "0.1.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
++dependencies = [
++ "windows-sys 0.61.2",
++]
++
++[[package]]
+ name = "winapi-x86_64-pc-windows-gnu"
+ version = "0.4.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2431,6 +3059,15 @@
+ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+ 
+ [[package]]
++name = "winnow"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
+ name = "wit-bindgen"
+ version = "0.57.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2443,6 +3080,16 @@
+ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+ 
+ [[package]]
++name = "xattr"
++version = "1.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
++dependencies = [
++ "libc",
++ "rustix",
++]
++
++[[package]]
+ name = "yoke"
+ version = "0.8.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -23,7 +23,7 @@
+ }
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum EngineChoice {
+-    Ort,
++    Tract,
+     Stub,
+ }
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -85,7 +85,7 @@
+             data_parallel: 1,
+             host: "127.0.0.1".to_string(),
+             port: 8080,
+-            engine: EngineChoice::Ort,
++            engine: EngineChoice::Tract,
+             device: Device::Auto,
+             max_batch_size: 16,
+             graph_max_len: 1024,
+@@ -125,7 +125,7 @@
+ Flags:
+   --host ADDR               listen address (default 127.0.0.1)
+   --port PORT               listen port (default 8080)
+-  --engine ort|stub         inference engine (default ort; stub = pseudo-scores)
++  --engine tract|stub         inference engine (default tract; stub = pseudo-scores)
+   --force-download          re-fetch the model package instead of using the
+                             cached copy (default: the cache is trusted)
+   --device auto|cpu|cuda    execution device (default auto: probe CUDA, else CPU)
+@@ -188,7 +188,7 @@
+     false
+ }
+ const USAGE: &str = "usage: verdict serve (<repo>[:variant] | <model_dir>) [--host ADDR] [--port PORT] \
+-[--engine ort|stub] [--device auto|cpu|cuda] [--max-batch-size N] [--graph-max-len N] [--gpu-memory-utilization F] \
++[--engine tract|stub] [--device auto|cpu|cuda] [--max-batch-size N] [--graph-max-len N] [--gpu-memory-utilization F] \
+ [--fork-graph-max-prefix N] [--fork-graph-max-width N] [--batch-window-ms MS] \
+ [--max-input-tokens N] [--max-body-mb N] [--queue-cap N] [--token-budget N] \
+ [--served-model-name NAME] [--policy shape|fcfs|priority] [--data-parallel N] [--force-download]";
+@@ -349,10 +349,10 @@
+             }
+             "--engine" => {
+                 cfg.engine = match take_value("--engine")?.as_str() {
+-                    "ort" => EngineChoice::Ort,
++                    "tract" => EngineChoice::Tract,
+                     "stub" => EngineChoice::Stub,
+                     other => {
+-                        return Err(format!("--engine expects ort|stub, got {other:?}\n{USAGE}"));
++                        return Err(format!("--engine expects tract|stub, got {other:?}\n{USAGE}"));
+                     }
+                 };
+             }
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -1,9 +1,9 @@
+ use crate::replay::ReplayEngine;
+ use crate::scheduler::{BatchRunner, CollatedBatch};
+-use ndarray::{Array1, Array2, Array4};
+-use ort::session::Session;
++use tract_onnx::prelude::*;
++use std::collections::HashMap;
+ use std::hash::{DefaultHasher, Hasher};
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ use std::sync::{Arc, Mutex};
+ use std::time::Duration;
+ 
+@@ -82,511 +82,101 @@
+     }
+ }
+ 
+-pub fn resolve_dylib(model_dir: &Path) -> Option<PathBuf> {
+-    if std::env::var_os("ORT_DYLIB_PATH").is_some() {
+-        return None;
+-    }
+-    find_dylib(&model_dir.join("lib")).or_else(|| {
+-        std::env::current_exe()
+-            .ok()
+-            .and_then(|exe| exe.parent().map(find_dylib))
+-            .flatten()
+-    })
+-}
+-fn find_dylib(dir: &Path) -> Option<PathBuf> {
+-    let mut candidates: Vec<PathBuf> = std::fs::read_dir(dir)
+-        .ok()?
+-        .flatten()
+-        .map(|entry| entry.path())
+-        .filter(|path| {
+-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+-                return false;
+-            };
+-            let prefix = if cfg!(target_os = "windows") {
+-                "onnxruntime"
+-            } else {
+-                "libonnxruntime"
+-            };
+-            let ext = path
+-                .extension()
+-                .and_then(|e| e.to_str())
+-                .unwrap_or_default();
+-            name.starts_with(prefix)
+-                && (ext == "dylib" || ext == "so" || (cfg!(target_os = "windows") && ext == "dll"))
+-        })
+-        .collect();
+-    candidates.sort_by_key(|p| p.file_name().map(|n| n.len()).unwrap_or(usize::MAX));
+-    candidates.into_iter().next()
+-}
+-
+-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-pub enum DeviceKind {
+-    Cpu,
+-    Cuda,
+-}
+-impl DeviceKind {
+-    pub fn name(self) -> &'static str {
+-        match self {
+-            DeviceKind::Cpu => "cpu",
+-            DeviceKind::Cuda => "cuda",
+-        }
+-    }
++/// CPU-only Tract backend for Laya's marker-head graph. The original typed
++/// symbolic graph is retained; one specialized plan is cached to bound RAM.
++type Plan = Arc<TypedRunnableModel>;
++type Cached = Option<((usize, usize, usize), Plan)>;
++pub struct TractEngine {
++    symbolic: TypedModel,
++    input_names: Vec<String>,
++    logits_index: usize,
++    cached: Mutex<Cached>,
+ }
+-
+-pub struct OrtEngine {
+-    sessions: Vec<(usize, Mutex<Session>)>,
+-    #[allow(dead_code)]
+-    model_path: PathBuf,
+-
+-    dialect: crate::family::Family,
+-
+-    sliding_window: usize,
+-}
+-impl OrtEngine {
++fn tract_error(e: impl std::fmt::Display) -> EngineError { EngineError(e.to_string()) }
++impl TractEngine {
+     pub fn new(model_dir: &Path) -> Result<Self, EngineError> {
+-        Self::with_device(model_dir, DeviceKind::Cpu)
+-    }
+-    pub fn with_device(model_dir: &Path, device: DeviceKind) -> Result<Self, EngineError> {
+-        Self::with_device_and_threads(model_dir, device, 0)
+-    }
+-
+-    pub fn with_device_and_threads(
+-        model_dir: &Path,
+-        device: DeviceKind,
+-        intra_threads: usize,
+-    ) -> Result<Self, EngineError> {
+-        let manifest = crate::manifest::read_manifest(model_dir)
+-            .map_err(|err| EngineError(err.to_string()))?;
+-        let mut fixed: Vec<(usize, String)> = match manifest.get("fixed_shapes") {
+-            Some(v) => {
+-                let obj = v.as_object().ok_or_else(|| {
+-                    EngineError(
+-                        "model.json 'fixed_shapes' must map padded lengths to ONNX file names"
+-                            .into(),
+-                    )
+-                })?;
+-                let out: Vec<(usize, String)> = obj
+-                    .iter()
+-                    .map(|(len, file)| {
+-                        let len: usize = len.parse().map_err(|_| {
+-                            EngineError(format!(
+-                                "fixed_shapes key {len:?} is not an integer length"
+-                            ))
+-                        })?;
+-                        let file = file.as_str().ok_or_else(|| {
+-                            EngineError(format!("fixed_shapes[{len}] must be an ONNX file name"))
+-                        })?;
+-                        Ok((len, file.to_owned()))
+-                    })
+-                    .collect::<Result<_, EngineError>>()?;
+-                out
+-            }
+-            None => Vec::new(),
+-        };
+-        fixed.sort();
+-        let graph = manifest
+-            .get("graph")
+-            .and_then(|g| g.as_str())
+-            .map(str::to_owned);
+-        if fixed.is_empty() && graph.is_none() {
+-            return Err(EngineError(
+-                "model.json has neither 'graph' nor 'fixed_shapes' (an ONNX file name is required)"
+-                    .into(),
+-            ));
+-        }
+-        let family = crate::family::Family::from_manifest(&manifest).map_err(EngineError)?;
+-        let sliding_window = manifest.get("sliding_window").and_then(|v| v.as_u64());
+-        let sliding_window = match (family, sliding_window) {
+-            (crate::family::Family::IndependentOptions, Some(v)) => v as usize,
+-            (crate::family::Family::IndependentOptions, None) => {
+-                return Err(EngineError(
+-                    "model.json is missing the 'sliding_window' field (the \
+-                     independent-options family needs it to build attention masks)"
+-                        .into(),
+-                ));
+-            }
+-            (_, Some(v)) => v as usize,
+-            (_, None) => 0,
+-        };
+-        let build_session = |file: &str| -> Result<Session, EngineError> {
+-            let builder = Session::builder().map_err(|err| EngineError(err.to_string()))?;
+-            let builder = if intra_threads > 0 {
+-                builder
+-                    .with_intra_threads(intra_threads)
+-                    .map_err(|err| EngineError(err.to_string()))?
+-            } else {
+-                builder
+-            };
+-            let mut builder = match device {
+-                DeviceKind::Cpu => builder,
+-                DeviceKind::Cuda => builder
+-                    .with_execution_providers([ort::execution_providers::CUDA::default()
+-                        .with_tf32(false)
+-                        .with_arena_extend_strategy(
+-                            ort::execution_providers::ArenaExtendStrategy::SameAsRequested,
+-                        )
+-                        .build()
+-                        .error_on_failure()])
+-                    .map_err(|err| {
+-                        EngineError(format!(
+-                            "failed to register the CUDA EP: {err} -- the CUDA provider could \
+-                             not be loaded; the CUDA runtime libraries on LD_LIBRARY_PATH must \
+-                             match this onnxruntime build's CUDA version"
+-                        ))
+-                    })?,
+-            };
+-            let model_path = model_dir.join(file);
+-            if !model_path.exists() {
+-                return Err(EngineError(format!(
+-                    "model file not found: {} (the real engine requires the ONNX graph; \
+-                     StubEngine is available for tokenization/calibration-only runs)",
+-                    model_path.display()
+-                )));
+-            }
+-            builder.commit_from_file(&model_path).map_err(|err| {
+-                let msg = err.to_string();
+-                if msg.contains("driver version is insufficient")
+-                    || msg.contains("CUDA failure 35")
+-                {
+-                    EngineError(format!(
+-                        "failed to load {}: the NVIDIA driver is too old for this build's CUDA \
+-                         stack ({msg}) -- upgrade the host driver or use the CPU image",
+-                        model_path.display()
+-                    ))
+-                } else {
+-                    EngineError(format!(
+-                        "failed to load {}: {err} (is ORT_DYLIB_PATH set / a dylib beside the model?)",
+-                        model_path.display()
+-                    ))
+-                }
+-            })
+-        };
+-        let (sessions, model_path) = if fixed.is_empty() {
+-            let g = graph.expect("presence checked above");
+-            let session = build_session(&g)?;
+-            (vec![(0, Mutex::new(session))], model_dir.join(&g))
+-        } else {
+-            let mut sessions = Vec::with_capacity(fixed.len());
+-            for (len, file) in &fixed {
+-                sessions.push((*len, Mutex::new(build_session(file)?)));
+-            }
+-            let first = model_dir.join(&fixed[0].1);
+-            (sessions, first)
+-        };
+-        Ok(Self {
+-            sessions,
+-            model_path,
+-            dialect: family,
+-            sliding_window,
+-        })
++        let manifest = crate::manifest::read_manifest(model_dir).map_err(tract_error)?;
++        if manifest.get("family").and_then(|v| v.as_str()) != Some("marker_head")
++            || manifest.get("graph").and_then(|v| v.as_str()) != Some("laya-multilingual.onnx")
++            || manifest.get("fixed_shapes").is_some() {
++            return Err(EngineError("Tract preview supports only Laya marker_head dynamic graph".into()));
++        }
++        // Exact pinned assets; reject changes before parsing any graph.
++        use sha2::{Digest,Sha256};
++        for (name,expected) in [
++            ("model.json","8f31964418583f8221f873a25b75fcdaa4dc9d674b0373cc50a1ef4503ae2c69"),
++            ("laya-multilingual.onnx","1389b16298032bdb361fae99ff58b37fca89f687fe2aadf1cb815ee67829488d"),
++            ("tokenizer/tokenizer.json","609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f"),
++            ("tokenizer/tokenizer_config.json","6c6b2d8e3c84ce0e671c129cd6b374b235d6f9863042a5836358d00a89bbb5a1"),
++        ] {
++            let item=model_dir.join(name);
++            if !item.is_file() || item.is_symlink() {return Err(EngineError(format!("missing local asset {name}")));}
++            let mut file=std::fs::File::open(&item).map_err(tract_error)?;
++            let mut hash=Sha256::new();
++            std::io::copy(&mut file,&mut hash).map_err(tract_error)?;
++            if format!("{:x}",hash.finalize())!=expected {return Err(EngineError(format!("asset digest mismatch: {name}")));}
++        }
++        let path=model_dir.join("laya-multilingual.onnx");
++        if !path.is_file() || path.is_symlink() {
++            return Err(EngineError("expected local Laya ONNX regular file".into()));
++        }
++        let symbolic=tract_onnx::onnx().model_for_path(&path).map_err(tract_error)?
++            .into_typed().map_err(tract_error)?;
++        let input_names = symbolic.input_outlets().map_err(tract_error)?.iter()
++            .map(|o| symbolic.outlet_label(*o).unwrap_or(&symbolic.node(o.node).name).to_owned())
++            .collect::<Vec<String>>();
++        let expected=["input_ids","attention_mask","marker_pos","marker_mask","qtype"];
++        if input_names.len()!=expected.len() || expected.iter().any(|n| input_names.iter().filter(|s| s.as_str()==*n).count()!=1) {
++            return Err(EngineError(format!("unexpected graph inputs {input_names:?}")));
++        }
++        let outputs=symbolic.output_outlets().map_err(tract_error)?;
++        let logits_index=outputs.iter().position(|o| symbolic.outlet_label(*o)==Some("logits"))
++            .ok_or_else(|| EngineError("missing named logits output".into()))?;
++        Ok(Self {symbolic,input_names,logits_index,cached:Mutex::new(None)})
+     }
+ }
+-impl Engine for OrtEngine {
++impl Engine for TractEngine {
+     fn infer(&self, batch: CollatedBatch) -> Result<Vec<EngineRow>, EngineError> {
+-        let (b, l, k) = (batch.b, batch.l, batch.k);
+-        if b == 0 {
+-            return Ok(Vec::new());
+-        }
+-        let shape_err = |what: &str| {
+-            EngineError(format!(
+-                "internal tensor shape mismatch building {what} ({b}x{l}/{k})"
+-            ))
+-        };
+-        let von_tensors = match self.dialect {
+-            crate::family::Family::IndependentOptions => Some(
+-                independent_options_tensors(&batch, b, l, k, self.sliding_window)
+-                    .map_err(EngineError)?,
+-            ),
+-            crate::family::Family::MarkerHead => None,
+-            crate::family::Family::LetterReadout | crate::family::Family::LetterBranches => None,
+-        };
+-        let letter_mask = matches!(
+-            self.dialect,
+-            crate::family::Family::LetterReadout | crate::family::Family::LetterBranches
+-        )
+-        .then(|| letter_causal_mask(&batch, b, l));
+-        let ids =
+-            Array2::from_shape_vec((b, l), batch.input_ids).map_err(|_| shape_err("input_ids"))?;
+-        let marker_pos = Array2::from_shape_vec((b, k), batch.marker_pos)
+-            .map_err(|_| shape_err("marker_pos"))?;
+-        let marker_mask = Array2::from_shape_vec((b, k), batch.marker_mask)
+-            .map_err(|_| shape_err("marker_mask"))?;
+-        let mut session = if self.sessions.len() == 1 {
+-            self.sessions[0]
+-                .1
+-                .lock()
+-                .expect("ort session mutex poisoned")
+-        } else {
+-            self.sessions
+-                .iter()
+-                .find(|(len, _)| *len == l)
+-                .ok_or_else(|| {
+-                    let served: Vec<String> =
+-                        self.sessions.iter().map(|(n, _)| n.to_string()).collect();
+-                    EngineError(format!(
+-                        "padded length {l} matches no fixed shape (served: {}) -- \
+-                         the request exceeds the largest served shape",
+-                        served.join("/")
+-                    ))
+-                })?
+-                .1
+-                .lock()
+-                .expect("ort session mutex poisoned")
+-        };
+-        let outputs = match self.dialect {
+-            crate::family::Family::MarkerHead => {
+-                let attention = Array2::from_shape_vec((b, l), batch.attention_mask)
+-                    .map_err(|_| shape_err("attention_mask"))?;
+-                let qtype =
+-                    Array1::from_shape_vec(b, batch.qtype).map_err(|_| shape_err("qtype"))?;
+-                let inputs: Vec<(&str, ort::session::SessionInputValue)> = vec![
+-                    (
+-                        "input_ids",
+-                        ort::value::Tensor::from_array(ids)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "attention_mask",
+-                        ort::value::Tensor::from_array(attention)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "marker_pos",
+-                        ort::value::Tensor::from_array(marker_pos)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "marker_mask",
+-                        ort::value::Tensor::from_array(marker_mask)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "qtype",
+-                        ort::value::Tensor::from_array(qtype)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                ];
+-                session
+-                    .run(inputs)
+-                    .map_err(|e| EngineError(format!("inference failed: {e}")))?
+-            }
+-            crate::family::Family::IndependentOptions => {
+-                let (position, full, sliding) = von_tensors.expect("built above for this dialect");
+-                let inputs: Vec<(&str, ort::session::SessionInputValue)> = vec![
+-                    (
+-                        "input_ids",
+-                        ort::value::Tensor::from_array(ids)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "full_mask",
+-                        ort::value::Tensor::from_array(full)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "sliding_mask",
+-                        ort::value::Tensor::from_array(sliding)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "position_ids",
+-                        ort::value::Tensor::from_array(position)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "marker_pos",
+-                        ort::value::Tensor::from_array(marker_pos)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "marker_mask",
+-                        ort::value::Tensor::from_array(marker_mask)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                ];
+-                session
+-                    .run(inputs)
+-                    .map_err(|e| EngineError(format!("inference failed: {e}")))?
+-            }
+-            crate::family::Family::LetterReadout | crate::family::Family::LetterBranches => {
+-                if k != 1 || batch.nopts.len() != b {
+-                    return Err(shape_err("letter slots (exactly one slot per row)"));
+-                }
+-                let slot_idx = marker_pos
+-                    .into_shape_with_order([b])
+-                    .map_err(|_| shape_err("slot_idx"))?;
+-                let slot_batch = Array1::from_iter((0..b).map(|i| i as i64));
+-                let causal_mask = letter_mask.expect("built above for this dialect");
+-                let nopts =
+-                    Array1::from_shape_vec(b, batch.nopts).map_err(|_| shape_err("nopts"))?;
+-                let inputs: Vec<(&str, ort::session::SessionInputValue)> = vec![
+-                    (
+-                        "input_ids",
+-                        ort::value::Tensor::from_array(ids)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "causal_mask",
+-                        ort::value::Tensor::from_array(causal_mask)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "slot_idx",
+-                        ort::value::Tensor::from_array(slot_idx)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "slot_batch",
+-                        ort::value::Tensor::from_array(slot_batch)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                    (
+-                        "nopts",
+-                        ort::value::Tensor::from_array(nopts)
+-                            .map_err(|e| EngineError(e.to_string()))?
+-                            .into(),
+-                    ),
+-                ];
+-                let outputs = session
+-                    .run(inputs)
+-                    .map_err(|e| EngineError(format!("inference failed: {e}")))?;
+-                let (_, logits) = outputs["logits"]
+-                    .try_extract_tensor::<f32>()
+-                    .map_err(|e| EngineError(format!("failed to read logits output: {e}")))?;
+-                const LETTER_WIDTH: usize = 255;
+-                if logits.len() != b * LETTER_WIDTH {
+-                    return Err(EngineError(format!(
+-                        "letter graph returned {} values for {} slots of width {LETTER_WIDTH}",
+-                        logits.len(),
+-                        b
+-                    )));
+-                }
+-                return Ok(plain_rows(
+-                    (0..b)
+-                        .map(|i| {
+-                            logits[i * LETTER_WIDTH..(i + 1) * LETTER_WIDTH]
+-                                .iter()
+-                                .map(|v| *v as f64)
+-                                .collect::<Vec<f64>>()
+-                        })
+-                        .collect::<Vec<_>>(),
+-                ));
+-            }
+-        };
+-        let (_, logits) = outputs["logits"]
+-            .try_extract_tensor::<f32>()
+-            .map_err(|e| EngineError(format!("failed to read logits output: {e}")))?;
+-        if logits.len() != b * k {
+-            return Err(EngineError(format!(
+-                "graph returned {} logit slots for a {b}x{k} batch",
+-                logits.len()
+-            )));
+-        }
+-        Ok(plain_rows(
+-            (0..b)
+-                .map(|i| {
+-                    logits[i * k..(i + 1) * k]
+-                        .iter()
+-                        .map(|v| *v as f64)
+-                        .collect::<Vec<f64>>()
+-                })
+-                .collect::<Vec<_>>(),
+-        ))
+-    }
+-    fn health(&self) -> bool {
+-        true
+-    }
+-}
+-
+-type VonTensors = (Array2<i64>, Array4<f32>, Array4<f32>);
+-
+-fn letter_causal_mask(batch: &CollatedBatch, b: usize, l: usize) -> Array4<f32> {
+-    let mut mask = Array4::<f32>::from_elem((b, 1, l, l), f32::MIN);
+-    for row in 0..b {
+-        let last_key = batch.rows[row].real_len.saturating_sub(1);
+-        for q in 0..l {
+-            for key in 0..=q.min(last_key) {
+-                mask[[row, 0, q, key]] = 0.0;
+-            }
+-        }
+-    }
+-    mask
+-}
+-
+-fn independent_options_tensors(
+-    batch: &CollatedBatch,
+-    b: usize,
+-    l: usize,
+-    k: usize,
+-    sliding_window: usize,
+-) -> Result<VonTensors, String> {
+-    let mut position = Array2::<i64>::from_shape_fn((b, l), |(_row, col)| col as i64);
+-    let mut full = Array4::<f32>::zeros((b, 1, l, l));
+-    let mut sliding = Array4::<f32>::zeros((b, 1, l, l));
+-    const NEG: f32 = f32::MIN;
+-    for row in 0..b {
+-        let real_len = batch.rows[row].real_len;
+-        let markers: Vec<usize> = batch.marker_pos[row * k..row * k + batch.rows[row].real_k]
+-            .iter()
+-            .map(|&m| m as usize)
+-            .collect();
+-        if markers.is_empty() || markers[0] >= real_len {
+-            return Err(format!(
+-                "row {row}: no marker positions inside the real ids"
+-            ));
+-        }
+-        let prefix_len = markers[0];
+-        let mut option_id = vec![-1i64; l];
+-        for (j, &start) in markers.iter().enumerate() {
+-            let end = markers
+-                .get(j + 1)
+-                .copied()
+-                .unwrap_or(real_len - 1)
+-                .min(real_len);
+-            for pos in start..end {
+-                option_id[pos] = j as i64;
+-                position[[row, pos]] = (prefix_len + (pos - start)) as i64;
+-            }
+-        }
+-        for q in 0..l {
+-            let oq = option_id[q];
+-            for key in 0..l {
+-                let ok = option_id[key];
+-                let base = (if oq == -1 {
+-                    ok == -1
+-                } else {
+-                    ok == -1 || ok == oq
+-                }) && key < real_len;
+-                let eye = q == key;
+-                if !base && !eye {
+-                    full[[row, 0, q, key]] = NEG;
+-                }
+-                if sliding_window > 0 {
+-                    let local =
+-                        (position[[row, q]] - position[[row, key]]).abs() <= sliding_window as i64;
+-                    if !(eye || base && local) {
+-                        sliding[[row, 0, q, key]] = NEG;
+-                    }
+-                }
+-            }
+-        }
++        let (b,l,k)=(batch.b,batch.l,batch.k);
++        if b==0 {return Ok(Vec::new());}
++        if b!=1 || l==0 || l>1024 || k==0 || k>256 || !batch.media.is_empty() {
++            return Err(EngineError("Tract preview requires one bounded text row".into()));
++        }
++        let shape=(b,l,k);
++        let mut cache=self.cached.lock().map_err(|_|EngineError("Tract cache poisoned".into()))?;
++        if cache.as_ref().is_none_or(|(key,_)| *key!=shape) {
++            *cache=None;
++            // Use typed symbolic graph before specialization. Setting concrete
++            // input facts earlier causes invalid Range inference for Laya.
++            let mut subs=HashMap::new();
++            for (symbol, value) in [("batch",b),("seq",l),("options",k)] {
++                subs.insert(self.symbolic.symbols.sym(symbol),TDim::Val(value as i64));
++            }
++            let plan=self.symbolic.set_symbols(&subs).map_err(tract_error)?
++                .into_optimized().map_err(tract_error)?.into_runnable().map_err(tract_error)?;
++            *cache=Some((shape,plan));
++        }
++        let mut inputs=TVec::new();
++        for name in &self.input_names {
++            let tensor=match name.as_str() {
++                "input_ids" => Tensor::from_shape(&[b,l], &batch.input_ids),
++                "attention_mask" => Tensor::from_shape(&[b,l], &batch.attention_mask),
++                "marker_pos" => Tensor::from_shape(&[b,k], &batch.marker_pos),
++                "marker_mask" => Tensor::from_shape(&[b,k], &batch.marker_mask),
++                "qtype" => Tensor::from_shape(&[b], &batch.qtype),
++                _ => return Err(EngineError("unexpected input".into())),
++            }.map_err(tract_error)?;
++            inputs.push(tensor.into_tvalue());
++        }
++        let outputs=cache.as_ref().ok_or_else(||EngineError("missing plan".into()))?.1.run(inputs).map_err(tract_error)?;
++        let tensor=outputs.get(self.logits_index).ok_or_else(||EngineError("missing logits".into()))?;
++        if tensor.shape()!=[b,k] {return Err(EngineError("wrong logits shape".into()));}
++        let view=tensor.view();
++        let logits=view.as_slice::<f32>().map_err(tract_error)?;
++        if logits.len()!=b*k || logits.iter().any(|x|!x.is_finite()) {return Err(EngineError("invalid logits".into()));}
++        Ok(plain_rows(logits.chunks_exact(k).map(|r|r.iter().map(|v|*v as f64).collect()).collect()))
+     }
+-    Ok((position, full, sliding))
++    fn health(&self) -> bool {true}
+ }
+ 
+ pub struct ReplayEngineAdapter {
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,244 +1,35 @@
+-use ort::execution_providers::ExecutionProvider as _;
+-use std::process::ExitCode;
+-use std::sync::Arc;
+-use verdict::cli::{Device, EngineChoice};
+-use verdict::engine::{Engine, EngineError, OrtEngine, StubEngine, resolve_dylib};
++// Local-only Verdict Tract preview: existing protocol, tokenization,
++// scheduler and calibration. No ONNX Runtime linkage or remote resolver.
++use std::{process::ExitCode, sync::Arc};
++use verdict::cli::{Device,EngineChoice};
++use verdict::engine::{Engine,TractEngine,StubEngine};
++
+ fn main() -> ExitCode {
+-    let args: Vec<String> = std::env::args().collect();
+-    if verdict::cli::handled_special(&args) {
+-        return ExitCode::SUCCESS;
+-    }
+-    let mut cfg = match verdict::cli::parse_command(&args) {
+-        Ok(verdict::cli::Command::Serve(cfg)) => cfg,
+-        Ok(verdict::cli::Command::Download(dl)) => {
+-            verdict::init_tracing_stderr();
+-            if dl.progress_json {
+-                verdict::progress::install_json();
+-            }
+-            return match verdict::model_source::download_command(&dl.repo, &dl.dest) {
+-                Ok(()) => ExitCode::SUCCESS,
+-                Err(err) => {
+-                    eprintln!("error: {err}");
+-                    ExitCode::from(2)
+-                }
+-            };
+-        }
+-        Ok(verdict::cli::Command::Convert(cv)) => {
+-            verdict::init_tracing_stderr();
+-            if cv.progress_json {
+-                verdict::progress::install_json();
+-            }
+-            return match verdict::convert::convert_command(&cv.input, &cv.output) {
+-                Ok(()) => ExitCode::SUCCESS,
+-                Err(err) => {
+-                    eprintln!("error: {err}");
+-                    ExitCode::from(2)
+-                }
+-            };
+-        }
+-        Err(message) => {
+-            eprintln!("verdict: {message}");
+-            return ExitCode::from(2);
+-        }
++    let args: Vec<String>=std::env::args().collect();
++    if verdict::cli::handled_special(&args) {return ExitCode::SUCCESS;}
++    let mut cfg=match verdict::cli::parse_command(&args) {
++        Ok(verdict::cli::Command::Serve(cfg))=>cfg,
++        _=>{eprintln!("Only local serve supported");return ExitCode::from(2);}
+     };
+     verdict::init_tracing();
+-    let spec = cfg.model_dir.to_string_lossy().into_owned();
+-    match verdict::model_source::resolve_forced(&spec, cfg.force_download) {
+-        Ok(dir) => cfg.model_dir = dir,
+-        Err(err) => {
+-            eprintln!("error: {err}");
+-            return ExitCode::from(2);
+-        }
+-    }
+-    if cfg.served_model_name.is_none()
+-        && let Ok((base, Some(tag))) = verdict::model_source::split_spec(&spec)
+-    {
+-        let name = base.rsplit('/').next().unwrap_or(base);
+-        cfg.served_model_name = Some(format!("{name}:{tag}"));
+-    }
+-    let compile_cache = verdict::model_source::compile_cache_root(&cfg.model_dir, &spec);
+-    unsafe {
+-        std::env::set_var("VERDICT_GRAPH_ROWS_CAP", cfg.max_batch_size.to_string());
+-        std::env::set_var("VERDICT_GRAPH_MAX_LEN", cfg.graph_max_len.to_string());
+-        std::env::set_var(
+-            "VERDICT_GPU_MEMORY_UTILIZATION",
+-            (cfg.gpu_memory_utilization / cfg.data_parallel.max(1) as f64).to_string(),
+-        );
+-        std::env::set_var(
+-            "VERDICT_FORK_GRAPH_MAX_PREFIX",
+-            cfg.fork_graph_max_prefix.to_string(),
+-        );
+-        std::env::set_var(
+-            "VERDICT_FORK_GRAPH_MAX_WIDTH",
+-            cfg.fork_graph_max_width.to_string(),
+-        );
+-        std::env::set_var("VERDICT_COMPILE_CACHE", compile_cache);
+-        std::env::set_var(
+-            "VERDICT_EXECUTOR_SHA",
+-            verdict::torch_engine::executor_sha(),
+-        );
+-    }
+-    if let Some(path) = resolve_dylib(&cfg.model_dir) {
+-        tracing::info!(dylib = %path.display(), "resolved onnxruntime library");
+-        unsafe { std::env::set_var("ORT_DYLIB_PATH", &path) };
+-    }
+-    let intra_threads = if cfg.data_parallel > 1 {
+-        let cores = std::thread::available_parallelism()
+-            .map(|n| n.get())
+-            .unwrap_or(1);
+-        let threads = (cores / cfg.data_parallel).max(1);
+-        unsafe { std::env::set_var("OMP_NUM_THREADS", threads.to_string()) };
+-        tracing::info!(
+-            replicas = cfg.data_parallel,
+-            cores,
+-            threads_per_replica = threads,
+-            "partitioning the CPU thread budget across data-parallel replicas"
+-        );
+-        threads
+-    } else {
+-        0
+-    };
+-    let mut engines: Vec<Arc<dyn Engine>> = Vec::with_capacity(cfg.data_parallel);
+-    for replica in 0..cfg.data_parallel {
+-        match build_engine(&cfg, replica, intra_threads) {
+-            Ok(engine) => engines.push(engine),
+-            Err(err) => {
+-                tracing::error!(%err, "failed to initialize the inference engine");
+-                return ExitCode::FAILURE;
+-            }
+-        }
+-    }
+-    let runtime = match tokio::runtime::Builder::new_multi_thread()
+-        .enable_all()
+-        .build()
+-    {
+-        Ok(runtime) => runtime,
+-        Err(err) => {
+-            eprintln!("verdict: failed to start tokio runtime: {err}");
+-            return ExitCode::FAILURE;
++    if cfg.host!="127.0.0.1" || cfg.device==Device::Cuda || cfg.data_parallel!=1 || cfg.max_batch_size!=1
++        || cfg.force_download || !cfg.model_dir.is_dir() {
++        eprintln!("Require 127.0.0.1, CPU, one replica/row, and existing local model; no download");
++        return ExitCode::from(2);
++    }
++    cfg.device=Device::Cpu;
++    let engine:Arc<dyn Engine>=match cfg.engine {
++        EngineChoice::Stub=>Arc::new(StubEngine::new(std::time::Duration::ZERO)),
++        EngineChoice::Tract=>match TractEngine::new(&cfg.model_dir) {
++            Ok(model)=>Arc::new(model),
++            Err(err)=>{eprintln!("Tract initialization failed: {err}");return ExitCode::FAILURE;}
+         }
+     };
+-    if let Err(err) = runtime.block_on(verdict::run_server(cfg, engines)) {
+-        tracing::error!(%err, "server exited with error");
+-        return ExitCode::FAILURE;
+-    }
+-    ExitCode::SUCCESS
+-}
+-fn build_engine(
+-    cfg: &verdict::cli::ServeConfig,
+-    replica: usize,
+-    intra_threads: usize,
+-) -> Result<Arc<dyn Engine>, String> {
+-    let manifest =
+-        verdict::manifest::read_manifest(&cfg.model_dir).map_err(|err| err.to_string())?;
+-    let runtime = match manifest.get("runtime").and_then(|v| v.as_str()) {
+-        Some(r @ ("ort" | "torch")) => r,
+-        Some(other) => {
+-            return Err(format!(
+-                "model.json declares unknown runtime {other:?} (this build knows: \"ort\", \"torch\")"
+-            ));
+-        }
+-        None => {
+-            return Err(
+-                "model.json is missing the 'runtime' field (\"ort\" or \"torch\")".to_string(),
+-            );
+-        }
++    let runtime=match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
++        Ok(r)=>r, Err(err)=>{eprintln!("{err}");return ExitCode::FAILURE;}
+     };
+-    if runtime == "torch" {
+-        if cfg.engine == EngineChoice::Stub {
+-            if replica == 0 {
+-                tracing::warn!("engine stub: pseudo-scores, not real inference");
+-            }
+-            return Ok(Arc::new(StubEngine::new(std::time::Duration::ZERO)));
+-        }
+-        let device = match cfg.device {
+-            Device::Cpu => {
+-                if replica == 0 {
+-                    tracing::info!(
+-                        "runtime \"torch\" on cpu: serving through the python torch \
+-                         executor (fp32, no graphs)"
+-                    );
+-                }
+-                "cpu"
+-            }
+-            _ => {
+-                if replica == 0 {
+-                    tracing::info!(
+-                        "runtime \"torch\": serving through the python torch executor \
+-                         (bf16, CUDA)"
+-                    );
+-                }
+-                "cuda"
+-            }
+-        };
+-        let engine =
+-            verdict::torch_engine::TorchEngine::with_device(&cfg.model_dir, &cfg.model_dir, device)
+-                .map_err(|verdict::engine::EngineError(msg)| msg)?;
+-        return Ok(Arc::new(engine));
+-    }
+-    match (cfg.engine, cfg.device) {
+-        (EngineChoice::Stub, _) => {
+-            if replica == 0 {
+-                tracing::warn!("engine stub: pseudo-scores, not real inference");
+-            }
+-            Ok(Arc::new(StubEngine::new(std::time::Duration::ZERO)))
+-        }
+-        (EngineChoice::Ort, device) => {
+-            let kind = match device {
+-                Device::Cuda => verdict::engine::DeviceKind::Cuda,
+-                Device::Cpu => verdict::engine::DeviceKind::Cpu,
+-                Device::Auto => {
+-                    let cuda_registered = ort::execution_providers::CUDA::default()
+-                        .is_available()
+-                        .unwrap_or(false);
+-                    if cuda_registered {
+-                        tracing::info!("device auto: cuda");
+-                        verdict::engine::DeviceKind::Cuda
+-                    } else {
+-                        tracing::info!("device auto: cpu");
+-                        verdict::engine::DeviceKind::Cpu
+-                    }
+-                }
+-            };
+-            if replica == 0
+-                && cfg.data_parallel == 1
+-                && kind == verdict::engine::DeviceKind::Cpu
+-                && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 48)
+-            {
+-                let cores = std::thread::available_parallelism()
+-                    .map(|n| n.get())
+-                    .unwrap_or(0);
+-                let suggested = (cores / 24).max(2);
+-                tracing::info!("note: --data-parallel ~{suggested} on this host");
+-            }
+-            let load_started = std::time::Instant::now();
+-            tracing::info!(
+-                replica,
+-                model = %cfg.model_dir.display(),
+-                "loading the model graph"
+-            );
+-            let engine =
+-                match OrtEngine::with_device_and_threads(&cfg.model_dir, kind, intra_threads) {
+-                    Ok(engine) => engine,
+-                    Err(EngineError(msg))
+-                        if device == Device::Auto && kind == verdict::engine::DeviceKind::Cuda =>
+-                    {
+-                        tracing::warn!("device auto: cuda failed ({msg}); serving on cpu");
+-                        OrtEngine::with_device_and_threads(
+-                            &cfg.model_dir,
+-                            verdict::engine::DeviceKind::Cpu,
+-                            intra_threads,
+-                        )
+-                        .map_err(|EngineError(msg)| msg)?
+-                    }
+-                    Err(EngineError(msg)) => return Err(msg),
+-                };
+-            tracing::info!(
+-                replica,
+-                secs = load_started.elapsed().as_secs(),
+-                "model ready"
+-            );
+-            Ok(Arc::new(engine))
+-        }
++    match runtime.block_on(verdict::run_server(cfg, vec![engine])) {
++        Ok(())=>ExitCode::SUCCESS,
++        Err(e)=>{eprintln!("{e}");ExitCode::FAILURE}
+     }
+ }

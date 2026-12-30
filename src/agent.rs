@@ -496,6 +496,26 @@ pub(crate) async fn shell_watch(
         ),
     ))
 }
+/// Conserva la causa de Cargo antes de que el historial del modelo limite la salida.
+fn core_result_text(ok: bool, text: String) -> String {
+    if ok {
+        text
+    } else {
+        crate::lab::cargo_failure_summary(&text)
+    }
+}
+
+#[test]
+fn manual_core_failure_retains_cause_for_shared_diagnostic() {
+    let listing = "test a_long_regression_name ... ok\n".repeat(300);
+    let log = format!("exit=101\n{listing}test suma_local ... FAILED\n\nfailures:\n---- suma_local stdout ----\nassertion failed: suma incorrecta\n\ntest result: FAILED.\n[stderr]\nerror: test failed");
+    let result = core_result_text(false, log.clone());
+    assert!(result.contains("suma_local") && result.contains("suma incorrecta"));
+    assert!(result.contains("error: test failed"));
+    assert!(result.chars().count() <= 6200);
+    assert_eq!(core_result_text(true, log.clone()), log);
+}
+
 fn core_command(mode: &str) -> Result<&'static str> {
     Ok(match mode {
         "check" => "cargo check --locked -j 1",
@@ -574,7 +594,7 @@ pub async fn execute(m: &Memory, r: &mut Run, p: Proposal) -> Result<()> {
                 }
             };
             let unchanged = crate::source::fingerprint(&m.dir)? == source;
-            r.steps[r.pending_at].output = text;
+            r.steps[r.pending_at].output = core_result_text(ok, text);
             r.steps[r.pending_at].state = if ok && unchanged { "done" } else { "failed" }.into();
             ensure!(
                 unchanged,

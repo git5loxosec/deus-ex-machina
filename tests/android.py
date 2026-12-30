@@ -371,9 +371,9 @@ def providers(lab):
             reply=lab.run('Describe el alcance de la biblioteca Faro en tres párrafos',False)
             assert msg in reply,reply[:320]
             after_inference = len(requests)
-            # Gateway timeouts use the router's bounded two retries. An agenda
+            # Gateway timeouts use the router's single bounded retry. An agenda
             # write stays local regardless of the provider's last response.
-            assert after_inference - before == (3 if code == 504 else 1)
+            assert after_inference - before == (2 if code == 504 else 1)
             lab.run(':tarea Verificar la respuesta pendiente')
             assert len(requests) == after_inference
     finally:

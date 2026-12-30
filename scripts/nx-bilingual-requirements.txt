@@ -1,0 +1,10 @@
+# Isolated Linux CPU environment. Install torch 2.8.0+cpu from the CPU wheel index.
+torch==2.8.0+cpu
+py3langid==0.4.0
+transformers==4.55.4
+numpy==2.3.5
+onnxruntime==1.32.0
+tokenizers==0.21.4
+sentencepiece==0.2.3
+# Benchmark only
+pyarrow==25.0.1

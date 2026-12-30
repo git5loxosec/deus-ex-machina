@@ -1,0 +1,21 @@
+{
+  "models": [
+    "mb"
+  ],
+  "sha256": {
+    "mt/source.spm": "e236ee6d866b635c0142114f8647f39831f9d92534aa2aad75c942f6a78ad0e3",
+    "mt/vocab.json": "b074b4cca0036ade5a39ea97faabd534e1015482c480fc2cb02c6481983eb163",
+    "mt/decoder_model_merged_quantized.onnx": "4cd91ab30240d295ce907b5100826031838c672005e57e524d711122d75605fa",
+    "mt/encoder_model_quantized.onnx": "c01e70f8455efc350831aa2af7ed187b16829241f0018ba07d1ba643a391bc18",
+    "mb/config.json": "8bef1a28d53185a876635fef57fe112399fde7d97b4eea1f2c3d98e65d39c194",
+    "mb/pytorch_model.bin": "a6cfc0c4b701fc38a8a535168c945bfc4f2d5531ad788a2053cf84e4767758a4",
+    "mb/tokenizer.json": "7d76a4d25ebe8f217654f1039bd991bfc96e7c2cd36e6d28aff941783ed1e9c8"
+  },
+  "direct_weight": 0.5,
+  "dev_direct_correct": {
+    "mb": 99,
+    "xl": 98
+  },
+  "dev_n": 120,
+  "description": "Mean of original and translated logits. Translation-only abstains on invalid literals. Hybrid falls back to direct."
+}

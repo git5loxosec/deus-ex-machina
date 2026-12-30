@@ -13,12 +13,13 @@ class Replies(BaseHTTPRequestHandler):
         idx=len(events)
         actions=[]
         answer="Ya está instalado"
+        if idx==1:actions=[dict(tool='patch_file',path="extension.js",find="espera un error",replace="prueba")]
         if idx==2:actions=[dict(tool='read_file',path='extension.js')]
-        if idx==3:actions=[dict(tool='patch_file',path="extension.js",find="espera un error",replace="prueba")]
-        if idx==4:
+        if idx==3:
             match='// Studio carga esta función en cada pestaña al activar la versión.'
             actions=[dict(tool='patch_file',path="extension.js",find=match,replace=match+'\ndocument.body.dataset.ciclo="activo";')]
-        if idx==5:actions=[dict(tool='ui_apply',changes=[dict(op='imposible')])]
+        if idx==4:actions=[dict(tool='ui_apply',changes=[dict(op='imposible')])]
+        if idx==5:actions=[dict(tool='ui_inspect')]
         if idx==6:actions=[dict(tool='ui_apply',changes=[dict(op='scene',wallpaper='ocean',effect='network')])]
         data=json.dumps(dict(response=json.dumps(dict(goal='Prueba del editor',answer=answer,actions=actions)))).encode()
         self.send_response(200)
@@ -51,18 +52,18 @@ with tempfile.TemporaryDirectory() as h, sync_playwright() as play:
         task('Modifica el código de tu web UI y añade un indicador para el ciclo de edición')
         expect(q('#projectName')).to_have_text('Principal')
         expect(q('#labActivate')).to_be_visible(timeout=13000)
-        assert len(events)==4 and all(e['proyecto']['id']=='dem-studio' for e in events)
-        assert 'aún no se ejecutó' in events[1]['ajuste']
+        assert len(events)==3 and all(e['proyecto']['id']=='dem-studio' for e in events)
+        assert events[1]['diagnostico_recuperacion']['inspection_required']
         assert 'export function mount' in events[2]['resultados_recientes'][0]['output']
         assert any(e['ruta']=='extension.js' for e in events[0]['mapa']['entradas'])
-        assert 'no es único' in events[3]['ajuste']
+        assert 'anclaje' in events[1]['ajuste']
         assert not Path(h+'/work/projects/principal/extension.js').exists()
         q('#labActivate').click()
         expect(q('body')).to_have_attribute('data-ciclo','activo',timeout=22000)
         expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=10000)
         task('Rediseña tu interfaz como un espacio de calma')
         expect(q('#universe')).to_have_attribute('data-effect','network',timeout=15000)
-        assert len(events)==6 and 'inválido' in events[5]['ajuste']
+        assert len(events)==6 and events[4]['diagnostico_recuperacion']['inspection_required']
         print('OK',engine,'destino, mapa, respuesta sin cambios, lectura, parche corregido, activación y reparación de JSON',flush=True)
         browser.close()
     finally:

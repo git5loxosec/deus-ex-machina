@@ -49,9 +49,9 @@ model="reasoner"
 api_key="fixture"
 """)
 
-    def ask(query,mode="single"):
+    def ask(query,mode="single",expected_rc=0):
         result = subprocess.run([binary,"-m",mode,"-q",query],env=env,text=True,capture_output=True,timeout=40)
-        assert result.returncode==0,(result.stdout,result.stderr)
+        assert result.returncode==expected_rc,(result.stdout,result.stderr)
         if query.startswith(":"):return
         with sqlite3.connect(project/".presence/memory.db") as db:
             return json.loads(db.execute("select data from runs order by seq desc limit 1").fetchone()[0])
@@ -65,10 +65,10 @@ api_key="fixture"
     assert seen[1][1]["grafo"]["evaluacion"]["fuente_pendiente"]
     print("OK fuente pendiente, revisión y bloqueo de atribución inventada")
     seen.clear()
-    run=ask("Genera en mi proyecto un archivo nota.txt con el texto exacto «Cielo»")
-    assert run["status"]=="partial" and not (project/"nota.txt").exists(),run
-    assert len(seen)==3 and all(p.startswith("/v1/") for p,_ in seen)
-    print("OK objetivo incumplido, sin propuesta ni escritura")
+    run=ask("Genera en mi proyecto un archivo nota.txt con el texto exacto «Cielo»",expected_rc=1)
+    assert run["status"]=="failed" and run["recovery"]["paused"] and not (project/"nota.txt").exists(),run
+    assert len(seen)==2 and all(p.startswith("/v1/") for p,_ in seen)
+    print("OK objetivo incumplido: pausa tras dos fallos, sin propuesta ni escritura")
     seen.clear()
     del env["DEM_LOCAL_ONLY"]
     run=ask("Crea el archivo config.json que contenga literalmente «azul» en el campo tema.","ensemble")

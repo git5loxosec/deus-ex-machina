@@ -71,3 +71,23 @@ borran al vaciar su memoria. La tarea y su recibo se guardan juntos.
 
 Esto no reinterpreta peticiones, no dispara recordatorios ni extiende
 esta garantía al endpoint general `/query`.
+
+
+### Perfil de coste de inferencia (experimental)
+
+- `DEM_COST_POLICY=free-only`: limita las rutas del router a Ollama/llama.cpp
+  en loopback y OpenRouter sujeto a su consentimiento de contexto, IDs
+  explícitos :free, verificación de precios y límites existentes. No permite
+  Gemini, DeepSeek, MiMo, OpenAI ni Hugging Face aunque tengan clave.
+- `DEM_COST_POLICY=local-only` o `DEM_LOCAL_ONLY=1`: solo modelos locales.
+  Tiene precedencia el modo local. Un valor desconocido o vacío también
+  restringe a local. Sin variable, o con `configured`, se conserva el
+  comportamiento anterior (los proveedores configurados pueden facturar).
+- El router verifica el perfil al seleccionar y antes de enviar o reintentar.
+  Hugging Face sigue requiriendo autorización de facturación explícita y
+  perfil configured. OpenRouter rechaza posibles secretos en ambos campos
+  de texto (heurística, no garantía de detección completa).
+- Se trata de política de inferencia de DEM, no de un sandbox de red o de
+  facturación de comandos, plugins o servicios locales que hagan sus propias
+  llamadas. Para pruebas sin red de proveedores usar local-only y centinelas
+  loopback. No demuestra precios futuros de terceros.

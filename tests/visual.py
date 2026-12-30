@@ -37,6 +37,9 @@ def run(browser, engine):
                     op = {"op": "scene", "wallpaper": "aurora"}
                 plan = dict(goal="Diseño", answer="¿En el chat o en mi proyecto?" if ask else "",
                             actions=[] if ask else [dict(tool="ui_apply", changes=[op])])
+                # V3 exige evidencia nueva antes de editar tras una propuesta rechazada.
+                if "tipografía" in data["peticion"] and data["tarea"]["ronda"] == 2:
+                    plan = dict(goal="Diseño", actions=[dict(tool="ui_inspect")])
                 packet = json.dumps(dict(response=json.dumps(plan))).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -165,12 +168,13 @@ def run(browser, engine):
             prove(True)
             assert not hits
             result = ask("Ahora con una tipografía más sobria", local=False)
-            assert len(hits) == 2 and result["visual_scope"] == "chat", result
+            assert len(hits) == 3 and result["visual_scope"] == "chat", result
+            assert any(s["tool"] == "ui_inspect" and s["state"] == "done" for s in result["steps"]), result
             assert all(h["tarea"]["puede_editar_studio"] and h["destino_visual"] == "chat" for h in hits)
-            assert hits[-1]["ajuste"] and look()["rules"]["prompt"]["font-weight"] == "600"
+            assert hits[1]["ajuste"] and look()["rules"]["prompt"]["font-weight"] == "600"
             old = look()
-            ask("Wallpaper de arcoiris con un acabado de acuarela", "partial", local=False)
-            assert look() == old and hits[-1]["ajuste"] and hits[-1]["tarea"]["ronda"] == 3
+            result = ask("Wallpaper de arcoiris con un acabado de acuarela", "failed", local=False)
+            assert look() == old and hits[-1]["ajuste"] and result["recovery"]["paused"], result
             assert not errors and web.read_text() == "<main>Mi proyecto</main>", errors
             print("OK", engine, "seguimientos, modelo simulado y rechazo de sustituciones")
         except Exception:

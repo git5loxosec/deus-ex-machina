@@ -1,0 +1,642 @@
+[
+  [
+    "What is a floating-point exponent?",
+    "routine",
+    "en"
+  ],
+  [
+    "Define a reversible operation in mathematics.",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a lexical token in linguistics?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a polynomial coefficient?",
+    "routine",
+    "en"
+  ],
+  [
+    "What does SMTP mean?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a contiguous array?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a logical XOR?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an octal number?",
+    "routine",
+    "en"
+  ],
+  [
+    "How many bits are in a nibble?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an arithmetic mean?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an absolute value?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a Boolean constant?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is the SI unit of pressure?",
+    "routine",
+    "en"
+  ],
+  [
+    "Name a prime above 30.",
+    "routine",
+    "en"
+  ],
+  [
+    "What does RGB stand for?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a Euclidean distance?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a geometric series?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a raster image?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an abstract data type?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a UTF-16 surrogate pair?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a parallel circuit?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a checksum in networking?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an algorithmic invariant?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a cardinal number?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a logarithm base ten?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a decimal digit?",
+    "routine",
+    "en"
+  ],
+  [
+    "What does HTTP 304 indicate in general?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an IPv6 address in general?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is the square root of 144?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is an expression in programming?",
+    "routine",
+    "en"
+  ],
+  [
+    "What does FIFO mean?",
+    "routine",
+    "en"
+  ],
+  [
+    "What is a discrete variable?",
+    "routine",
+    "en"
+  ],
+  [
+    "Which exact runtime did we install yesterday?",
+    "deep",
+    "en"
+  ],
+  [
+    "Is the new binary larger than the one I gave you?",
+    "deep",
+    "en"
+  ],
+  [
+    "What does the terminal warning in the image say?",
+    "deep",
+    "en"
+  ],
+  [
+    "What are the benchmark figures in the saved report?",
+    "deep",
+    "en"
+  ],
+  [
+    "Find which dependency failed to compile.",
+    "deep",
+    "en"
+  ],
+  [
+    "What value did you read from the file earlier?",
+    "deep",
+    "en"
+  ],
+  [
+    "Which model will fit in the memory available right now?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the checksum of the executable on disk?",
+    "deep",
+    "en"
+  ],
+  [
+    "What caused the fault in our newest build?",
+    "deep",
+    "en"
+  ],
+  [
+    "Read config.ini and report the entry called MODE.",
+    "deep",
+    "en"
+  ],
+  [
+    "Does the test output show an overflow?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the current state of the active process?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the next step that remains unverified?",
+    "deep",
+    "en"
+  ],
+  [
+    "How much RAM did the local inference process consume?",
+    "deep",
+    "en"
+  ],
+  [
+    "Which part is missing from the existing installation?",
+    "deep",
+    "en"
+  ],
+  [
+    "What are the project requirements we already agreed to?",
+    "deep",
+    "en"
+  ],
+  [
+    "Change the target configuration only if it exists.",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the difference between our two measured runtimes?",
+    "deep",
+    "en"
+  ],
+  [
+    "Check the behavior of the modified code against the baseline.",
+    "deep",
+    "en"
+  ],
+  [
+    "Which model was selected by my supervisor?",
+    "deep",
+    "en"
+  ],
+  [
+    "Explain why the previous attempt timed out.",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the meaning of the line I pasted?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the latest revision of the master document?",
+    "deep",
+    "en"
+  ],
+  [
+    "How long did the last two tests take?",
+    "deep",
+    "en"
+  ],
+  [
+    "Verify whether the recorded file hash is still valid.",
+    "deep",
+    "en"
+  ],
+  [
+    "What should I change in the active project?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the battery temperature on the Android device?",
+    "deep",
+    "en"
+  ],
+  [
+    "What is the actual precision of our cognitive engine?",
+    "deep",
+    "en"
+  ],
+  [
+    "Resolve the conflict without overwriting the other files.",
+    "deep",
+    "en"
+  ],
+  [
+    "What specific data is missing for this review?",
+    "deep",
+    "en"
+  ],
+  [
+    "Identify whether the installed server uses the expected kernels.",
+    "deep",
+    "en"
+  ],
+  [
+    "Tell me the exact state of the file after approval.",
+    "deep",
+    "en"
+  ],
+  [
+    "¿Qué es el exponente de punto flotante?",
+    "routine",
+    "es"
+  ],
+  [
+    "Define una operación reversible en matemáticas.",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un lexema en lingüística?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es el coeficiente de un polinomio?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué significa IMAP?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un arreglo contiguo?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una operación lógica NAND?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un número octal?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Cuántos bits tiene un cuarteto?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es la media aritmética?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué significa valor absoluto?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una constante booleana?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Cuál es la unidad SI de energía?",
+    "routine",
+    "es"
+  ],
+  [
+    "Nombra un primo mayor que 40.",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué significa CMYK?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una distancia euclidiana?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una sucesión geométrica?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una imagen de mapa de bits?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un tipo de dato abstracto?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un par sustituto UTF-16?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un circuito en serie?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una suma de comprobación en redes?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un invariante algorítmico?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un número cardinal?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es el logaritmo en base diez?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es un dígito decimal?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué indica normalmente HTTP 302?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una dirección IPv4 en términos generales?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Cuánto vale la raíz cuadrada de 169?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una expresión en programación?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué significa LIFO?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Qué es una variable discreta?",
+    "routine",
+    "es"
+  ],
+  [
+    "¿Cuál fue el runtime exacto que instalamos ayer?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿El binario nuevo pesa más que el que te entregué?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué dice la advertencia de la terminal en la imagen?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuáles son las cifras del benchmark en el informe guardado?",
+    "deep",
+    "es"
+  ],
+  [
+    "Encuentra qué dependencia no compiló.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué valor leíste del archivo anteriormente?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál modelo cabe en la memoria disponible ahora mismo?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál es la huella del ejecutable que está en disco?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué causó el error de nuestra compilación más reciente?",
+    "deep",
+    "es"
+  ],
+  [
+    "Lee config.ini e indica la entrada MODE.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿La salida de la prueba muestra un desbordamiento?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál es el estado actual del proceso activo?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué paso queda sin verificar?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuánta RAM consumió el proceso de inferencia local?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué parte falta de la instalación existente?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuáles eran los requisitos acordados del proyecto?",
+    "deep",
+    "es"
+  ],
+  [
+    "Modifica la configuración de destino solo si existe.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué diferencia hay entre los dos runtimes que medimos?",
+    "deep",
+    "es"
+  ],
+  [
+    "Comprueba la conducta del código modificado frente a la referencia.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué modelo seleccionó mi supervisor?",
+    "deep",
+    "es"
+  ],
+  [
+    "Explica por qué agotó el tiempo el intento previo.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué significa la línea que pegué?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál es la revisión vigente del documento maestro?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuánto duraron las dos pruebas anteriores?",
+    "deep",
+    "es"
+  ],
+  [
+    "Verifica si la huella registrada del archivo sigue siendo válida.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué debo cambiar en el proyecto activo?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál es la temperatura de batería del dispositivo Android?",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Cuál es la precisión efectiva de nuestro motor cognitivo?",
+    "deep",
+    "es"
+  ],
+  [
+    "Resuelve el conflicto sin sobrescribir otros archivos.",
+    "deep",
+    "es"
+  ],
+  [
+    "¿Qué dato concreto falta para esta revisión?",
+    "deep",
+    "es"
+  ],
+  [
+    "Identifica si el servidor instalado usa los kernels esperados.",
+    "deep",
+    "es"
+  ],
+  [
+    "Indica el estado exacto del archivo tras la aprobación.",
+    "deep",
+    "es"
+  ]
+]

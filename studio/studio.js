@@ -200,6 +200,26 @@ function modelSetup(){
     btn('Actualizar estado',async()=>{await sync(true);closeSheet()},'secondary'));
 }
 $('modelStatus').onclick=()=>info.providers?.length?settings():modelSetup();
+function hceStatusRows(status, modelHold) {
+  if(status?.schema!==1)return [];
+  const routing = status.routing==='eligible'?'Enrutamiento adaptativo habilitado':
+    status.routing==='explicit_mode'?'No interviene en el modo de modelo elegido':'Enrutamiento adaptativo desactivado';
+  const policy = status.local_only===true?'Solo proveedores locales por política':'Modo local estricto desactivado';
+  const rows=[modelHold===true?'Modelos en pausa por protección':routing,policy];
+  if(status.routing!=='eligible')return rows;
+  const reserve=value=>value==='sufficient'?'reserva de RAM suficiente':
+    value==='below_reserve'?'por debajo de la reserva de RAM':'reserva de RAM sin lectura';
+  const s1=status.s1==='qualified_at_launch'?'S1: calibración aceptada al iniciar':
+    status.s1==='configured'?'S1: configurado, sin calibración acreditada en este inicio':'S1: no configurado';
+  const s2=status.s2==='qualified_at_launch'?'S2: selección automática calibrada al iniciar':
+    status.s2==='managed'?'S2: inicio administrado, sin selección automática acreditada':'S2: sin estado administrado';
+  const memory=Number.isSafeInteger(status.available_mib)&&status.available_mib>=0?
+    'RAM disponible del sistema: '+status.available_mib+' MiB':'RAM disponible del sistema: sin lectura';
+  const gateway=status.gateway_preferred==='deepseek-ai/DeepSeek-V4.1-Flash'?
+    ['Preferencia remota: '+status.gateway_preferred+(status.gateway_preferred_state==='explicit_billing_enabled'?' · proveedor configurado con autorización de facturación':' · costo cero no acreditado, sin activar'),(status.gateway_openrouter_state==='free_routing_configured'?'OpenRouter: enrutamiento gratuito configurado, sin verificar respuesta':'OpenRouter: contexto no autorizado; diagnóstico separado disponible')]: [];
+  return [...rows,memory,s1+' · '+reserve(status.s1_reserve),s2+' · '+reserve(status.local_reserve),...gateway,
+    'Estado al consultar Ajustes. No comprueba que los modelos respondan.'];
+}
 async function settings(){
   const data=demo?{...info,uptime:0,tasks:0,providers:[]}:await api('/api/info');
   const opts=[el('p',DemRelease.label(data.version)+' · '+Math.floor(data.uptime/60)+' min · '+(data.rss_kb?(data.rss_kb/1024).toFixed(1)+' MiB':'RAM sin datos')+' · '+data.tasks+' tareas activas'),
@@ -212,6 +232,8 @@ async function settings(){
     item('code','Código de DEM','Abrir una copia editable del núcleo Rust',async()=>{if(!canDiscard())return;const x=await api('/api/source',{});dirty=false;await switchTo(x.project.id);await go('code');if(x.notice)toast(x.notice)}),
     item('lock','Proteger sesión','Pausar tareas y revocar el acceso de las pestañas',()=>confirmAction('Proteger sesión','Se detendrán las tareas administradas por DEM. Los proyectos se conservan. La recuperación se hace desde Termux.',async()=>{try{await api('/api/defense/pause',{})}finally{location.replace('/')}},'Pausar y proteger')),
     item('terminal','Guía de uso','Comandos, permisos y accesos rápidos',help)];
+  const hceRows = demo ? [] : hceStatusRows(data.hce, data.model_hold);
+  if(hceRows.length)opts.splice(1,0,el('h3','Estado de los modelos'),...hceRows.map(line=>el('p',line)));
   if(id==='dem-core')opts.push(el('p','Para usar los cambios del núcleo, revisa la copia, ejecuta cargo test y después bash install.sh --build en el directorio del proyecto. Reinicia DEM.'));
   if(id==='dem-studio')opts.push(el('p','En Código pulsa Activar para revisar las diferencias. Usa :reset-ui para volver a la interfaz integrada.'));
   sheet('Ajustes',...opts);
@@ -255,7 +277,37 @@ function projectOptions(){
   }
   sheet('Proyecto',...parts);
 }
+function bilingualSheet(){
+  const project=id,gen=generation;
+  const first=el('textarea'),second=el('textarea'),notice=el('p','');
+  const label=(title,x)=>{
+    const l=el('label',title);
+    x.rows=3;x.maxLength=4096;x.lang='es';x.spellcheck=false;
+    l.append(x);return l;
+  };
+  notice.setAttribute('role','status');
+  const send=async pair=>{
+    if(id!==project||generation!==gen){closeSheet();toast('El proyecto cambió.');return}
+    const a=first.value.trim(),b=second.value.trim();
+    if(!a||pair&&!b){notice.textContent='Completa '+(pair?'las dos frases.':'la primera frase.');(!a?first:second).focus();return}
+    if([a,...(pair?[b]:[])].some(s=>new TextEncoder().encode(s).length>4096)){notice.textContent='Cada frase admite hasta 4096 bytes.';return}
+    if(pair&&/[«»]/.test(a+b)){notice.textContent='Usa comillas rectas dentro de las frases.';return}
+    if(active||pending||sending||connecting){notice.textContent='Espera a que termine la tarea actual.';return}
+    const query=pair?'Compara «'+a+'» y «'+b+'»':'Traduce al inglés: '+a;
+    compare.disabled=translate.disabled=true;
+    try{
+      if(await submit(query)&&notice.isConnected)closeSheet();
+    }catch(e){notice.textContent=e.message}
+    finally{compare.disabled=translate.disabled=false}
+  };
+  const compare=btn('Comparar',()=>send(true),'primary');
+  const translate=btn('Traducir la primera',()=>send(false),'secondary');
+  sheet('Comparar y traducir',el('p','DEM compara en español y consulta la traducción al inglés si hay dudas. El análisis es local y se guarda en el chat de este proyecto.'),
+    label('Primera frase',first),label('Segunda frase',second),row(compare,translate),notice);
+  first.focus();
+}
 $('plus').onclick=()=>sheet('Acciones rápidas',
+  ...(info.nx_bilingual?[item('spark','Comparar y traducir','Español e inglés · local',bilingualSheet)]:[]),
   item('pick','Señalar en DEM','Indica a DEM dónde quieres el cambio',()=>{closeSheet();DEM.pick()}),
   item('voice','Android y archivos','Energía, dictado, avisos y entregables',()=>DemAndroid.open()),
   item('plug','Plugins','Google, Microsoft, GitHub y Maps',()=>DemPlugins.open()),
@@ -410,6 +462,12 @@ function paintInfo(){
   }
   set('projectName',proj.name);
   set('modelStatus',info.model_hold?'Modelos en pausa · :defensa':info.providers?.length?info.providers[0]:'Modo local · Conectar IA');
+  if(info.nx_mobile?.revision===41&&!info.providers?.length&&!info.model_hold){
+    const c=info.nx_mobile.counters||{};
+    const n=(c.loaded||[]).length;
+    set('modelStatus','Modo local · V41 · '+n+'/5');
+    $('modelStatus').title='Modelos residentes · '+(c.loaded||[]).join(', ')+(c.prep_failures40?' · carga parcial':'');
+  }
   $('mode').value=info.mode||'fallback';
   if(proj.avatar?.startsWith('data:image/')){
     $('switch').style.backgroundImage='url("'+proj.avatar.replace(/["\\\n]/g,'')+'")';
@@ -421,7 +479,7 @@ function paintPins(){
   $('pins').replaceChildren(...pins.map(p=>{
     const remove=btn('',async()=>{await api(P('/memory'),{op:'forget',id:p.id});await sync(true)});
     remove.setAttribute('aria-label','Quitar nota '+p.id);remove.append(icon('x'));
-    return row(el('span',p.text),remove);
+    const g=generation; const edit=btn('Editar',async()=>{const text=window.prompt('Actualizar nota',p.text);if(g!==generation||text===null||text.trim()===p.text)return;await api(P('/memory'),{op:'revise',id:p.id,text});if(g===generation)await sync(true)});return row(el('span',p.text),edit,remove);
   }));
 }
 let refreshCount=0,taskCursor='',completionWait=null;
@@ -604,13 +662,23 @@ async function submit(text,voiceActive=null,studioRun=null){
     await go('presence');if(!reaction)await window.DEM?.feedback();
     if(g!==generation||voiceActive&&!voiceActive())return;
     const origin=id;
-    const result=await api(P('/chat',origin),{query:text.trim(),client:window.DEM?.client,studio_run:studioRun});
+    const result=await api(P('/chat',origin),{query:text.trim(),client:window.DEM?.client,studio_run:studioRun,wait_local_ms:1200});
     if(result.target===studioProject&&origin!==studioProject&&result.run){
       keep('dem.studioTask.'+origin,result.run);
       keep('dem.studioAfter.'+origin,runs.at(-1)?.id||'');
     }
     if(g!==generation)return;
     clearSent();if(!typed&&$('command').value===originalCommand)$('command').value='';
+    // Only render a committed local turn for this exact run and project.
+    const ready=result.local_result;
+    if(ready&&origin===id&&result.target===id&&ready.id===result.run&&ready.provider==='Local'
+        &&Array.isArray(ready.steps)&&!ready.steps.length&&ready.status==='done'&&!document.hidden){
+      cancelState();
+      const index=runs.findIndex(turn=>turn.id===ready.id);
+      if(index>=0)runs[index]=ready;
+      else if(!working(runs.at(-1)))runs.push(ready);
+      paint();
+    }
     await sync(true);
     return true;
   }finally{sending=false;controls()}
@@ -650,11 +718,21 @@ $('erase').onclick=()=>confirmAction('Vaciar memoria','Se borrarán las tareas, 
   const g=generation,project=id;
   await api(P('/memory'),{op:'clear',confirm:'CONFIRMAR'});window.DemProgress?.forget(project);
   if(g!==generation)return;
-  resetStudy();resetJournal();$('term').value='';$('matches').replaceChildren();await sync(true);
+  searchEpoch++;resetStudy();resetJournal();$('term').value='';$('matches').replaceChildren();await sync(true);
 },'Vaciar');
+let searchEpoch=0;
+$('searchDays').onchange=()=>{searchEpoch++;$('matches').replaceChildren()};
 $('findForm').onsubmit=async e=>{
-  e.preventDefault();const g=generation,d=await api(P('/search')+'?q='+encodeURIComponent($('term').value));
-  if(g===generation)$('matches').replaceChildren(...(d.matches.length?d.matches.map(x=>{const node=el('div');node.append(el('p',x[1]),threadPanel(x[0]));return node}):[el('p','Sin coincidencias. Usa tres letras o más.')]));
+  e.preventDefault();
+  const g=generation,seq=++searchEpoch,days=$('searchDays').value;
+  const d=await api(P('/search')+'?q='+encodeURIComponent($('term').value)+(days?'&days='+days:''));
+  if(g!==generation||seq!==searchEpoch)return;
+  const rows=days?d.events.map(x=>[x.seq,x.summary,x.created]):d.matches;
+  $('matches').replaceChildren(...(rows.length?rows.map(([key,text,time])=>{
+    const node=el('div');
+    if(time)node.append(el('small',journalTime(time)));
+    node.append(el('p',text),threadPanel(key));return node;
+  }):[el('p',days?'No encontré registros de ese tema en este periodo.':'Sin coincidencias. Usa tres letras o más.')]));
 };
 
 let journalSection='recent',journalRequest=0;

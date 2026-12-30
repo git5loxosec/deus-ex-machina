@@ -1,0 +1,11 @@
+{"language":"es","a":"La casa es roja.","b":"La casa es roja."}
+{"language":"es","a":"El teatro está en Madrid.","b":"El teatro está en Lima."}
+{"language":"es","mode":"translate","text":"Pedro llamó a Juan.","keep":["Pedro","Juan"]}
+{"language":"en","a":"The car is red.","b":"The car is red."}
+{"language":"es","mode":"translate","text":"Guarda `datos.ini`."}
+{"language":"es","mode":"translate","text":"ZXQ0XZ"}
+{"language":"fr","a":"La vie","b":"La vie"}
+{"language":"es","a":"El tren llegó a las tres.","b":"El tren llegó a las cuatro."}
+{"language":"es","review_facts":true,"a":"El teatro está en Madrid.","b":"El teatro está en Lima."}
+{"language":"es","review_facts":true,"a":"Entraron 11 personas.","b":"Entraron 12 personas."}
+{"language":"es","review_facts":true,"a":"La casa es roja.","b":"La casa es roja."}

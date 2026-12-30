@@ -14,6 +14,18 @@ mod daemon;
 mod defense;
 mod dialogue;
 mod evolution;
+mod gateway;
+mod gateway_candidates;
+mod gateway_policy;
+mod hce;
+mod hce_nx;
+mod nx_quick;
+mod nx_literal;
+mod nx_studio;
+#[cfg(feature = "nx-bilingual")]
+mod nx_mobile;
+#[cfg(feature="nx-bilingual")]
+mod forecast41;
 mod intent;
 mod journal;
 mod lab;
@@ -27,6 +39,7 @@ mod objective;
 mod orchestration;
 mod plugin_api;
 mod plugins;
+mod policy_bench;
 mod portrait;
 mod presence;
 mod projects;
@@ -79,6 +92,33 @@ struct Args {
     /// Consulta el estado de Daemon sin iniciarlo.
     #[arg(long,conflicts_with_all=["query","serve","open","no_web","reset_ui","daemon"])]
     daemon_status: bool,
+    /// Comprobación sintética; no usa red, claves ni proyectos.
+    #[arg(long, conflicts_with_all=["query","serve","daemon","daemon_status","open","no_web","reset_ui"])]
+    hce_gateway_selftest: bool,
+    /// Evaluación pura HCE-NX, sin proyectos, modelos o red.
+    #[arg(long, conflicts_with_all=["query","serve","daemon","daemon_status","open","reset_ui"])]
+    hce_nx_eval: Option<String>,
+    /// Respuesta breve local sin acciones. Requiere Qwen local para lo que PAL no resuelve.
+    #[arg(long, conflicts_with_all=["query","serve","daemon","daemon_status","open","reset_ui","hce_nx_eval"])]
+    hce_nx_quick: Option<String>,
+    /// Compara pares en español e inglés por JSONL local, sin proyectos ni acciones.
+    #[cfg(feature = "nx-bilingual")]
+    #[arg(long, exclusive = true, value_name = "ASSETS")]
+    hce_nx_bilingual: Option<std::path::PathBuf>,
+    /// Restringir la salida a una letra entre dos o cuatro opciones.
+    #[arg(long, requires="hce_nx_quick",value_parser=["2","4"])]
+    nx_choices: Option<String>,
+    /// Diagnóstico OpenRouter separado y desactivado por defecto.
+    #[arg(long, conflicts_with_all=["hce_gateway_selftest","query","serve","daemon","daemon_status","open","no_web","reset_ui"])]
+    hce_openrouter_diagnostic: bool,
+    #[arg(long, conflicts_with_all=["hce_gateway_selftest","hce_openrouter_diagnostic","query","serve","daemon","daemon_status","open","no_web","reset_ui"])]
+    hce_compare_candidates: Option<std::path::PathBuf>,
+    /// Vista previa local de la preferencia y candidatos; no hace solicitudes.
+    #[arg(long, conflicts_with_all=["hce_gateway_selftest","hce_openrouter_diagnostic","hce_compare_candidates","query","serve","daemon","daemon_status","open","no_web","reset_ui"])]
+    hce_gateway_preview: Option<std::path::PathBuf>,
+    /// Compara dos políticas sobre las mismas pruebas sintéticas sin llamar a modelos.
+    #[arg(long, conflicts_with_all=["hce_gateway_selftest","hce_openrouter_diagnostic","hce_compare_candidates","hce_gateway_preview","query","serve","daemon","daemon_status","open","no_web","reset_ui"])]
+    hce_compare_policy: Option<std::path::PathBuf>,
     /// Abre el enlace de sesión en el navegador de Android.
     #[arg(long, conflicts_with = "query")]
     open: bool,
@@ -98,10 +138,10 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :investigar tema · :explicar tema (envía cuatro pasajes como máximo al modelo) · :biblioteca actualizar
 :android · :bateria · :carga tarea · :android avisos si · :android apagar
 :agenda  ·  :tareas  ·  :aviso tarea en 10 minutos  ·  :tarea título | alta | mañana  ·  :plan objetivo | paso 1 | paso 2
-:paso [n]  ·  :orquestar ID [límite]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
+:paso [n]  ·  :orquestar ID [límite]  ·  :orquestar-plan ID [límite]  ·  :verifica n  ·  :hecha n  ·  :bloquear n motivo  ·  :reabrir n  ·  :vence n fecha  ·  :prioridad n alta
 :projects  ·  :new nombre  ·  :use id  ·  :studio  ·  :source  ·  :shell  ·  :status  ·  :history
 :respaldo-memoria  ·  :restaurar-memoria ID
-:contexto  ·  :recordar tema  ·  :remember texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
+:contexto  ·  :cronologia días tema  ·  :recordar tema  ·  :remember texto  ·  :actualizar-nota número texto  ·  :memory  ·  :find texto  ·  :forget número  ·  :clear CONFIRMAR
 :retrato  ·  :ui  ·  :ui color #2DD4BF  ·  :ui deshacer  ·  :improve objetivo  ·  :core test  ·  :auto código [compartir]
 :files  ·  :read ruta  ·  :search texto  ·  :cd ruta (@ vuelve al proyecto)
 :comando nombre instrucción  ·  :comandos  ·  :ejecutar nombre  ·  :eliminar-comando nombre
@@ -110,7 +150,7 @@ const HELP:&str=":pagina-historial ID · :pagina-restaurar ID actual anterior ·
 :pending  ·  :approve código  ·  :reject código  ·  :stop  ·  :continue
 :mapa tema  ·  :ui fondo aurora  ·  :ui efecto estrellas  ·  :css nombre código  ·  :js nombre código
 :modulo JSON  ·  :mover nombre before selector  ·  :html nombre código  ·  :editar archivo antes => después  ·  :quitar nombre
-:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:mcp herramientas  ·  :mcp leer RUTA\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
+:defensa  ·  :proteger  ·  :recuperar CONFIRMAR  ·  :reanudar-modelos CONFIRMAR\n:mcp herramientas  ·  :mcp diagnostico  ·  :mcp leer RUTA  ·  :mcp lote [rutas JSON]\n:api  ·  :api set  ·  :activate versión  ·  :reset-ui  ·  exit";
 fn print_run(r: &Run) {
     if r.reaction.is_some() && r.status == "done" {
         println!("{}", clean(&r.reply));
@@ -137,7 +177,7 @@ fn print_run(r: &Run) {
                 .last()
                 .is_some_and(|s| matches!(s.tool.as_str(), "patch_file" | "write_file"))
         {
-            println!("En DEM Core puedes usar :auto {} para probar en una copia. Añade compartir para enviar diagnósticos y permitir dos correcciones automáticas con ejecución de Cargo.",r.ticket);
+            println!("En DEM Core puedes usar :auto {} para probar en una copia. Añade compartir para enviar diagnósticos y permitir una corrección automática con diagnóstico con ejecución de Cargo.",r.ticket);
         }
         println!(
             "Revisa el plan. Confirma con :approve {} o descarta con :reject {}",
@@ -151,7 +191,7 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
     match cmd {
         ":mcp" => {
             defense::status(&app.store.root)?.allow()?;
-            let receipt = mcp::cli(&app.store.dir(id)?, arg).await?;
+            let receipt = mcp::cli(&app.store.dir(id)?, arg,interactive).await?;
             println!("{}", serde_json::to_string_pretty(&receipt)?);
             return Ok(());
         }
@@ -202,6 +242,12 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
             "comparar" => evolution::compare(&m)?,
             _ => bail!("Usa :evolucion [base|comparar]"),
         };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if cmd == ":orquestar-plan" {
+        let (root, limit) = orchestration::parse(arg)?;
+        let report = orchestration::preview(app, id, root, limit)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
@@ -461,6 +507,18 @@ async fn query(app: &Arc<Presence>, id: &mut String, line: &str, interactive: bo
                 workspace::get(&db, id)?.revision
             );
         }
+        ":cronologia" => {
+            let (days,topic)=arg.split_once(' ').context("Usa :cronologia días tema")?;
+            let d=days.parse::<u32>()?;
+            ensure!((1..=3650).contains(&d) && (1..=320).contains(&topic.trim().chars().count()),"Revisa el intervalo y el tema");
+            println!("{}",serde_json::to_string_pretty(&meaning::timeline41(&m.db()?,topic,memory::now(),d)?)?);
+        }
+        ":actualizar-nota" => {
+            let (id,text)=arg.split_once(' ').ok_or_else(||anyhow::anyhow!("Usa :actualizar-nota número texto"))?;
+            let _guard=m.writable()?;
+            m.revise40(id.parse()?,text)?;
+            println!("Nota actualizada.");
+        }
         ":remember" => {
             let _guard = m.writable()?;
             m.pin(arg)?;
@@ -623,6 +681,52 @@ async fn main() -> Result<()> {
         libc::umask(0o077);
     }
     let args = Args::parse();
+    #[cfg(feature = "nx-bilingual")]
+    let _mobile_shutdown = nx_mobile::Shutdown;
+    #[cfg(feature = "nx-bilingual")]
+    if args.serve {
+        nx_mobile::prepare_sensor();
+        nx_studio::prepare_language();
+    }
+    #[cfg(feature = "nx-bilingual")]
+    if let Some(assets) = &args.hce_nx_bilingual {
+        return dem_nx_native::run_bilingual(assets).map_err(anyhow::Error::from_boxed);
+    }
+    if let Some(text) = &args.hce_nx_quick {
+        let choices=args.nx_choices.as_deref().map(str::parse::<u8>).transpose()?;
+        println!("{}",nx_quick::answer(text,choices).await?);
+        return Ok(());
+    }
+    if let Some(text) = &args.hce_nx_eval {
+        println!(
+            "{}",
+            serde_json::json!({"answer":hce_nx::solve(text),"actions":[]})
+        );
+        return Ok(());
+    }
+    if args.hce_gateway_selftest {
+        println!("{}", gateway::selftest().await?);
+        return Ok(());
+    }
+    if args.hce_openrouter_diagnostic {
+        println!("{}", gateway::opt_in_diagnostic().await?);
+        return Ok(());
+    }
+    if let Some(path) = &args.hce_compare_candidates {
+        println!("{}", gateway_candidates::compare_file(path)?);
+        return Ok(());
+    }
+    if let Some(path) = &args.hce_gateway_preview {
+        println!(
+            "{}",
+            gateway_policy::preview_file(path, router::local_only())?
+        );
+        return Ok(());
+    }
+    if let Some(path) = &args.hce_compare_policy {
+        println!("{}", policy_bench::compare_file(path)?);
+        return Ok(());
+    }
     if args.daemon_status {
         println!("{}", daemon::status(&config::workspace().join("projects"))?);
         return Ok(());
@@ -711,7 +815,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if args.serve {
-        tokio::signal::ctrl_c().await?;
+        daemon::shutdown_signal().await?;
         return Ok(());
     }
     if defense::status(&app.store.root)?.paused() {

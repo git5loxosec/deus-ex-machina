@@ -101,7 +101,12 @@ def case(browser, engine, w, h):
                 it('#sheetBody button').filter(has_text='Personalizar Studio').click()
                 expect(it('#projectName')).to_have_text('DEM Studio')
                 nav('preview')
-                expect(page.frame_locator('#frame').locator('#modelStatus')).to_contain_text('Borrador interactivo')
+                if engine == 'firefox':
+                    frame = page.locator('#frame').element_handle().content_frame()
+                    assert frame is not None
+                    expect(frame.locator('#modelStatus')).to_contain_text('Borrador interactivo')
+                else:
+                    expect(page.frame_locator('#frame').locator('#modelStatus')).to_contain_text('Borrador interactivo')
             assert not errors,errors
             print('OK',engine,w,h,flush=True)
         except Exception:

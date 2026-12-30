@@ -1,0 +1,6 @@
+# Linux reference/QA only. Native Android runtime does not require Python/ML packages.
+# Tokenizers 1.x removes enable_truncation used by the existing E5 reference.
+tokenizers==0.22.2
+onnxruntime==1.23.2
+numpy==2.5.5
+scikit-learn==1.10.0

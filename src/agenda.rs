@@ -49,6 +49,10 @@ pub struct Item {
     note: String,
     path: String,
     marker: String,
+    // Preserve the explicit fragment criterion when the task's displayed
+    // title is itself a literal creation request for exactly the same text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    match_fragment: bool,
     mode: Mode,
 }
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -86,6 +90,7 @@ impl Item {
             note: String::new(),
             path: String::new(),
             marker: String::new(),
+            match_fragment: false,
             mode: Mode::Normal,
         }
     }
@@ -173,7 +178,7 @@ impl Item {
         } else {
             &self.title
         };
-        !origin.contains("=>")
+        !self.match_fragment
             && literal(origin).is_some_and(|(path, text)| path == self.path && text == self.marker)
     }
     fn verify(&mut self, m: &Memory) -> bool {
@@ -1158,17 +1163,46 @@ pub enum WorkflowStep {
 pub fn workflow_step(m: &Memory, id: u32) -> Result<WorkflowStep> {
     let b = read(&m.db()?)?;
     let t = b.get(id)?;
+    Ok(workflow_state(m, &b, t))
+}
+fn workflow_state(m: &Memory, b: &Board, t: &Item) -> WorkflowStep {
     if !b.ready(t) {
-        return Ok(WorkflowStep::Barrier("dependency"));
+        return WorkflowStep::Barrier("dependency");
     }
-    Ok(match t.stage {
+    match t.stage {
         Hecha if !t.path.is_empty() && !t.clone().verify(m) => WorkflowStep::Barrier("stale"),
         Hecha => WorkflowStep::Complete,
         Pendiente if !t.reminder => WorkflowStep::Ready,
         Aprobacion => WorkflowStep::Barrier("approval"),
         Revision => WorkflowStep::Barrier("review"),
         _ => WorkflowStep::Barrier("blocked"),
-    })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) enum Specialist {
+    #[serde(rename = "inventory_local")]
+    Inventory,
+    #[serde(rename = "verification_local")]
+    Verification,
+    #[serde(rename = "generalist_local")]
+    Generalist,
+}
+pub(crate) fn workflow_advice(m: &Memory, id: u32) -> Result<(WorkflowStep, Option<Specialist>)> {
+    let b = read(&m.db()?)?;
+    let t = b.get(id)?;
+    let state = workflow_state(m, &b, t);
+    if state != WorkflowStep::Ready {
+        return Ok((state, None));
+    }
+    if t.charge.is_some() {
+        return Ok((WorkflowStep::Barrier("charge_check_required"), None));
+    }
+    let role = match t.mode {
+        Mode::Inventario => Specialist::Inventory,
+        Mode::Verificar => Specialist::Verification,
+        Mode::Normal => Specialist::Generalist,
+    };
+    Ok((state, Some(role)))
 }
 
 pub fn select(m: &Memory, raw: &str) -> Result<Option<(u32, String)>> {
@@ -1259,9 +1293,48 @@ fn due(db: &Connection, value: &str) -> Result<u64> {
         .and_then(|v| u64::try_from(v).ok())
         .context("Usa «mañana a las 10:30», «en 15 minutos» o AAAA-MM-DD HH:MM.")
 }
+fn closing(c: char) -> Option<char> {
+    match c {
+        '«' => Some('»'),
+        '“' => Some('”'),
+        '"' | '`' => Some(c),
+        _ => None,
+    }
+}
+
+// Separators inside a quoted recipe belong to the document. Preserve byte
+// offsets and whitespace so the approval and exact verification agree.
+fn fields_outside<'a>(raw: &'a str, sep: &str, first: bool) -> Result<Vec<&'a str>> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut end = None;
+    for (i, ch) in raw.char_indices() {
+        if let Some(close) = end {
+            if close == ch {
+                end = None;
+            }
+        } else if raw[i..].starts_with(sep) {
+            parts.push(&raw[start..i]);
+            start = i + sep.len();
+            if first {
+                break;
+            }
+        } else if i == 0 || raw[..i].ends_with(char::is_whitespace) {
+            end = closing(ch);
+        }
+    }
+    ensure!(
+        end.is_none() || !raw[start..].contains(sep),
+        "Cierra las comillas antes de separar el plan."
+    );
+    parts.push(&raw[start..]);
+    Ok(parts)
+}
+
 fn task(db: &Connection, raw: &str, reminder: bool) -> Result<Item> {
-    let (desc, check) = raw.split_once("=>").unwrap_or((raw, ""));
-    let mut fields = desc.split('|').map(str::trim);
+    let criterion = fields_outside(raw, "=>", true)?;
+    let desc = criterion[0];
+    let mut fields = fields_outside(desc, "|", false)?.into_iter().map(str::trim);
     let mut t = Item::new(fields.next().unwrap_or_default());
     t.reminder = reminder;
     for v in fields {
@@ -1319,11 +1392,12 @@ fn task(db: &Connection, raw: &str, reminder: bool) -> Result<Item> {
         !reminder || t.due.is_some(),
         "Indica cuándo avisarte. Por ejemplo, «Recuérdame entregar el informe mañana a las 10:00»."
     );
-    if raw.contains("=>") {
+    if let Some(&check) = criterion.get(1) {
         let (path, marker) = check.split_once("::").unwrap_or((check, ""));
         ensure!(!path.trim().is_empty(), "Indica un archivo después de =>.");
         t.path = path.trim().into();
         t.marker = marker.trim().into();
+        t.match_fragment = t.exact_text();
     } else if let Some((path, content)) = literal(&t.title) {
         t.path = path;
         t.marker = content;
@@ -1344,7 +1418,23 @@ pub(crate) fn literal(title: &str) -> Option<(String, String)> {
             "crear",
         ],
     )?;
-    let (file, text) = rest.split_once(' ')?;
+    let rest = strip(rest, &["llamado", "con el nombre de"]).unwrap_or(rest);
+    let (file, text) = if let Some(end) = rest.chars().next().and_then(closing) {
+        let start = rest.chars().next()?.len_utf8();
+        let (name, tail) = rest[start..].split_once(end)?;
+        if !tail.starts_with(char::is_whitespace) {
+            return None;
+        }
+        (name, tail.trim_start())
+    } else {
+        rest.split_once(' ')?
+    };
+    if file.trim() != file
+        || file.contains(['«', '»', '“', '”', '"', '`', '|'])
+        || file.contains("=>")
+    {
+        return None;
+    }
     let text = strip(
         text,
         &[
@@ -1355,7 +1445,6 @@ pub(crate) fn literal(title: &str) -> Option<(String, String)> {
             "con texto",
         ],
     )?;
-    let file = file.trim_matches(['«', '»', '"', '`']);
     let text = if let Some((_, end)) = [('«', '»'), ('“', '”'), ('"', '"')]
         .into_iter()
         .find(|(start, _)| text.starts_with(*start))
@@ -1367,6 +1456,9 @@ pub(crate) fn literal(title: &str) -> Option<(String, String)> {
         }
         inner.0
     } else {
+        if text.contains('|') || text.contains("=>") {
+            return None;
+        }
         text
     };
     (file.contains('.') && !text.is_empty() && text.len() <= 500)
@@ -1381,7 +1473,7 @@ async fn decompose(
     stop: &Notify,
 ) -> Result<(String, Vec<Item>, String)> {
     let db = m.db()?;
-    let mut parts = raw.split('|').map(str::trim);
+    let mut parts = fields_outside(raw, "|", false)?.into_iter().map(str::trim);
     let goal = parts.next().unwrap_or_default();
     ensure!(
         !goal.is_empty() && goal.chars().count() <= 400,
@@ -1438,6 +1530,7 @@ async fn decompose(
         check.title = format!("Comprobar de nuevo {}", objective.path);
         check.path.clone_from(&objective.path);
         check.marker.clone_from(&objective.marker);
+        check.match_fragment = objective.match_fragment;
         check.mode = Mode::Verificar;
     } else {
         check.title = format!(
@@ -1820,6 +1913,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recovered_specialist_uses_typed_mode_and_does_not_modify_board() -> Result<()> {
+        let d = std::env::temp_dir().join(format!("dem-typed-{}", crate::projects::random_id(12)?));
+        std::fs::create_dir(&d)?;
+        let m = Memory::open(d.clone())?;
+        let db = m.db()?;
+        let mut b = Board::default();
+        let mut a = Item::new("Paso neutro");
+        a.group = "Plan sintético".into();
+        a.mode = Mode::Inventario;
+        b.add(a)?;
+        let mut c = Item::new("Comprobar archivo");
+        c.group = "Plan sintético".into();
+        c.after = Some(1);
+        c.mode = Mode::Verificar;
+        c.path = "fixture.txt".into();
+        c.marker = "prueba".into();
+        b.add(c)?;
+        b.store(&db)?;
+        let before = serde_json::to_string(&read(&db)?)?;
+        assert_eq!(workflow_advice(&m, 1)?.1, Some(Specialist::Inventory));
+        assert!(workflow_advice(&m, 2)?.0 == WorkflowStep::Barrier("dependency"));
+        assert_eq!(before, serde_json::to_string(&read(&db)?)?);
+        b.items[0].stage = Hecha;
+        b.store(&db)?;
+        assert_eq!(workflow_advice(&m, 2)?.1, Some(Specialist::Verification));
+        b.items[1].charge = Some(Condition::Charging);
+        b.store(&db)?;
+        assert!(workflow_advice(&m, 2)?.0 == WorkflowStep::Barrier("charge_check_required"));
+        b.items[1].stage = Hecha;
+        b.items[1].charge = None;
+        b.store(&db)?;
+        assert!(workflow_advice(&m, 2)?.0 == WorkflowStep::Barrier("stale"));
+        drop(db);
+        drop(m);
+        std::fs::remove_dir_all(d)?;
+        Ok(())
+    }
+    #[test]
     fn subordinate_reminder_uses_the_same_deadline_validation() -> Result<()> {
         let db = Connection::open_in_memory()?;
         let prompt = "Quisiera que me notifiques para retirar el sello Álamo mañana a las 14:52.";
@@ -2074,5 +2205,32 @@ mod tests {
         );
         assert!(literal("Crea nota.txt con el texto «Cielo» y otra cosa").is_none());
         assert_eq!(t.due, None);
+    }
+    #[test]
+    fn quoted_recipes_keep_separators_and_require_complete_contents() {
+        let c = Connection::open_in_memory().unwrap();
+        let request = "Crear el archivo llamado “Mi nota.md” con el texto «a | b => c :: d».";
+        let t = task(&c, request, false).unwrap();
+        assert_eq!(
+            (t.path.as_str(), t.marker.as_str()),
+            ("Mi nota.md", "a | b => c :: d")
+        );
+        assert!(t.exact_text());
+        let multi = format!("Preparar entrega | {request} | Leer el informe");
+        assert_eq!(fields_outside(&multi, "|", false).unwrap().len(), 3);
+        let explicit = task(&c, "Crear x.md con texto a => x.md :: a", false).unwrap();
+        assert!(!explicit.exact_text());
+        let restored: Item =
+            serde_json::from_value(serde_json::to_value(&explicit).unwrap()).unwrap();
+        assert!(!restored.exact_text());
+        assert!(serde_json::to_value(&t)
+            .unwrap()
+            .get("match_fragment")
+            .is_none());
+        assert!(task(&c, "Crear «../Mi nota.md» con texto prueba", false).is_err());
+        assert!(fields_outside("Crear x.md con texto «a | b", "|", false).is_err());
+        assert!(literal("Crea «mal.txt con texto a").is_none());
+        assert!(literal("Crea «bien.txt» con texto «a» y borra todo").is_none());
+        assert!(literal("Crea «bien.txt» con texto «a» | otro paso").is_none());
     }
 }

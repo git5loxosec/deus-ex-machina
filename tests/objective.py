@@ -21,7 +21,7 @@ def exercise(pw,engine):
                     code="root.innerHTML='<button>Leer</button>';",
                     test="assert(true,'OK');",checks=[dict(part=1,selector='button',expect='text',value='Leer')])
                 if len(calls)>2:module['checks'].append(dict(part=2,selector='button',click=True,expect='event',value='notify'))
-                steps=[dict(tool='read_file',path='index.html')] if len(calls)==1 else [module]
+                steps=[dict(tool='read_file',path='index.html')] if len(calls)==1 else [dict(tool='read_file',path='index.html',start=2,lines=200)] if len(calls)==3 else [module]
                 data=json.dumps(dict(response=json.dumps(dict(goal='Prueba',actions=steps,answer='Propuesta')))).encode()
                 self.send_response(200);self.send_header('Content-Type','application/json')
                 self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
@@ -46,7 +46,7 @@ def exercise(pw,engine):
             expect(q('#labActivate')).to_be_visible(timeout=16000)
         def activate(success=True):
             q('#labActivate').tap()
-            expect(q('.run').last).to_contain_text('activado tras superar' if success else 'Falló el ensayo',timeout=35000)
+            expect(q('.run').last).to_contain_text('activado tras superar' if success else 'Pausa de diagnóstico',timeout=35000)
             expect(q('#send')).to_have_attribute('aria-label','Enviar tarea',timeout=12000)
         try:
             page.goto(url);expect(q('#liveBadge')).to_contain_text('×')
@@ -78,9 +78,11 @@ def exercise(pw,engine):
                 page.set_viewport_size({'width':w,'height':h})
                 assert page.evaluate('document.body.scrollWidth<=innerWidth+1 && !DemRuntime.faults().length && !Missions.health().length')
             send('Crea un botón «Lectura» en tu interfaz para calcular una media y al pulsarlo muestra un aviso')
-            assert len(calls)==3 and 'Faltan condiciones' in calls[-1]['ajuste']
+            assert len(calls)==4 and 'Faltan condiciones' in calls[2]['ajuste']
             activate(False)
-            assert 'parte 2' in last()['steps'][-1]['output'],last()['steps'][-1]
+            failed=last()
+            assert failed['status']=='failed' and failed['recovery']['paused'] and len(calls)==4,failed
+            assert 'parte 2' in failed['steps'][-1]['output'],failed['steps'][-1]
             assert not (folder/'modules/lectura.js').exists()
             expect(button).to_have_text('Pulso 11')
             print('OK',engine,'el plan incompleto se rechaza y la prueba independiente impide activar un módulo incompleto',flush=True)

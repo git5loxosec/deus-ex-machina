@@ -148,6 +148,8 @@
       <form class="line" id="pinForm"><input id="pin" placeholder="Preferencia o decisión…" aria-label="Nota" maxlength="320" required><button class="primary" aria-label="Fijar nota"><i data-i="plus"></i></button></form>
       <div id="pins"></div>
       <h3>Buscar en el historial</h3>
+      <label for="searchDays">Periodo del historial</label>
+      <select id="searchDays"><option value="">Todo por relevancia</option><option value="1">Últimas 24 horas</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="365">Últimos 365 días</option></select>
       <form class="line" id="findForm"><input type="search" id="term" placeholder="Palabra o tema" aria-label="Buscar en memoria" required><button aria-label="Buscar"><i data-i="search"></i></button></form>
       <div id="matches"></div>
     </div>

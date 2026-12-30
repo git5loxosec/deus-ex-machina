@@ -1,0 +1,24 @@
+{"a": "Sandra presentó la propuesta.", "b": "Sandra no presentó la propuesta.", "gold": "No"}
+{"a": "La bodega no recibió el pedido.", "b": "La bodega recibió el pedido.", "gold": "No"}
+{"a": "El museo acepta tarjetas.", "b": "El museo no acepta tarjetas.", "gold": "No"}
+{"a": "Ellas no llegaron a tiempo.", "b": "Ellas llegaron a tiempo.", "gold": "No"}
+{"a": "Tomás pagó el boleto.", "b": "Tomás no pagó el boleto.", "gold": "No"}
+{"a": "Mi hermano no conoce Seúl.", "b": "Mi hermano conoce Seúl.", "gold": "No"}
+{"a": "Viaje con equipaje.", "b": "Viaje sin equipaje.", "gold": "No"}
+{"a": "Habitación sin balcón.", "b": "Habitación con balcón.", "gold": "No"}
+{"a": "El desayuno incluye café con azúcar.", "b": "El desayuno incluye café sin azúcar.", "gold": "No"}
+{"a": "Un plato de arroz sin sal.", "b": "Un plato de arroz con sal.", "gold": "No"}
+{"a": "El cajero cerró la caja.", "b": "El cajero abrió la caja.", "gold": "No"}
+{"a": "Las enfermeras apagaron la lámpara.", "b": "Las enfermeras encendieron la lámpara.", "gold": "No"}
+{"a": "La temperatura subió ayer.", "b": "La temperatura bajó ayer.", "gold": "No"}
+{"a": "El equipo calienta el líquido.", "b": "El equipo enfría el líquido.", "gold": "No"}
+{"a": "No hay más turnos.", "b": "No hay más turnos.", "gold": "Sí"}
+{"a": "Rosa no envió la carta.", "b": "Rosa no envió la carta.", "gold": "Sí"}
+{"a": "El vaso está sin agua.", "b": "El vaso está sin agua.", "gold": "Sí"}
+{"a": "El saldo subió ayer.", "b": "Ayer subió el saldo.", "gold": "Sí"}
+{"a": "La reunión no empezó.", "b": "No empezó la reunión.", "gold": "Sí"}
+{"a": "Carlos recibió la beca.", "b": "La beca fue recibida por Carlos.", "gold": "Sí"}
+{"a": "La botella contiene un litro.", "b": "La botella contiene un litro.", "gold": "Sí"}
+{"a": "La sopa está caliente.", "b": "Está caliente la sopa.", "gold": "Sí"}
+{"a": "Elena no votó.", "b": "Elena no votó.", "gold": "Sí"}
+{"a": "El envío tarda 48 horas.", "b": "El envío tarda 48 horas.", "gold": "Sí"}

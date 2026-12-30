@@ -36,7 +36,7 @@ fn reproducible_error(summary: &str) -> bool {
 }
 
 const CORE: &str = "dem-core";
-const MAX_TRIALS: u8 = 3;
+const MAX_TRIALS: u8 = 2;
 const WIDTHS: [u32; 4] = [320, 360, 768, 1366];
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -323,6 +323,66 @@ fn regression_cannot_swap_or_omit_tests() {
     assert!(passing("test a ... ok").is_err());
 }
 
+// Keep actionable diagnostics visible even when a successful-test listing is
+// long. Never use this summary for coverage comparisons or success decisions.
+pub(crate) fn cargo_failure_summary(log: &str) -> String {
+    const LIMIT: usize = 6200;
+    if log.chars().count() <= LIMIT {
+        return log.to_owned();
+    }
+    fn tail(s: &str, n: usize) -> String {
+        let total = s.chars().count();
+        if total <= n {
+            return s.to_owned();
+        }
+        format!("…{}", s.chars().skip(total - n).collect::<String>())
+    }
+    let (stdout, stderr) = log.split_once("\n[stderr]\n").unwrap_or((log, ""));
+    let failed = stdout
+        .lines()
+        .filter(|l| l.starts_with("test ") && l.ends_with(" ... FAILED"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let detail = stdout
+        .find("\nfailures:\n")
+        .map(|idx| &stdout[idx..])
+        .unwrap_or(stdout);
+    let mut summary = format!(
+        "{}\n{}\n[diagnóstico final]\n{}",
+        log.lines().next().unwrap_or_default(),
+        clip(&failed, 1000),
+        tail(detail, 3000)
+    );
+    if !stderr.is_empty() {
+        summary.push_str("\n[stderr]\n");
+        summary.push_str(&tail(stderr, 1900));
+    }
+    clip(&summary, LIMIT)
+}
+
+#[test]
+fn cargo_failure_keeps_the_cause_after_a_long_test_listing() {
+    let listing = (0..200)
+        .map(|i| format!("test sample_{i:03}_long_name_for_regression ... ok\n"))
+        .collect::<String>();
+    let log = format!("exit=101\n{listing}test suma_local ... FAILED\n\nfailures:\n---- suma_local stdout ----\nassertion failed: suma incorrecta\n\ntest result: FAILED. 200 passed; 1 failed;\n[stderr]\nerror: test failed");
+    assert!(!clip(&log, 6200).contains("suma_local"));
+    let summary = cargo_failure_summary(&log);
+    assert!(summary.contains("suma_local"));
+    assert!(summary.contains("suma incorrecta"));
+    assert!(summary.contains("error: test failed"));
+    assert!(summary.chars().count() <= 6200);
+    let compile = format!(
+        "exit=101\n[stderr]\n{}\nerror[E0308]: tipos incompatibles",
+        "Compilando dependencia á\n".repeat(400)
+    );
+    assert!(cargo_failure_summary(&compile).contains("error[E0308]"));
+    assert_eq!(
+        cargo_failure_summary("exit=1\nerror breve"),
+        "exit=1\nerror breve"
+    );
+}
+
 async fn cargo(m: &Memory, r: &mut Run, dir: &Path) -> Result<Response> {
     let (tx, mut rx) = mpsc::channel(24);
     let cwd = dir.to_string_lossy().into_owned();
@@ -494,7 +554,7 @@ pub async fn run(
         ensure!(
             ok,
             "La suite inicial del núcleo falló. Se descartó la copia. {}",
-            clip(&clean(&diag), 1000)
+            clip(&clean(&cargo_failure_summary(&diag)), 6200)
         );
         ensure!(
             source::fingerprint(&dir)? == base,
@@ -584,6 +644,9 @@ pub async fn run(
                 Ok(count)=>diag=format!("{} de {} pruebas originales conservadas. Total {count} en {} ms (incluye compilación).\n{diag}",names.len(),names.len(),started.elapsed().as_millis()),
                 Err(e)=>{ok=false;diag=e.to_string();}
             }
+        }
+        if core && !ok {
+            diag = cargo_failure_summary(&diag);
         }
         if !core && !ok && reproducible_error(&diag) {
             r.lab.as_mut().unwrap().failed_audit = key;
@@ -703,10 +766,18 @@ pub async fn run(
             let plan=Plan{intent:None,actions,goal:"Revisar el cambio comprobado".into(),answer:format!("Pruebas superadas en el intento {attempt}. Revisa el cambio completo antes de guardarlo. La versión activa sigue intacta."),more:false};
             return agent::prepare(m, r, plan);
         }
+        // The independent test failure is the evidence. A second failed test
+        // stops the trial; an approval to share diagnostics is not permission
+        // to keep attempting different patches without a bound.
+        r.recovery.record("laboratorio", &diag, false);
+        if r.recovery.paused {
+            r.lab.as_mut().unwrap().phase = "paused".into();
+            bail!("{}", crate::review::diagnostic_pause(r));
+        }
         ensure!(share,"Falló el ensayo. No se intentó una corrección automática. El diagnóstico se quedó en este equipo. Las fuentes originales siguen intactas.");
         ensure!(
             attempt < MAX_TRIALS,
-            "Las pruebas fallaron tras tres intentos. Las fuentes originales siguen intactas."
+            "Las pruebas fallaron tras dos intentos. Las fuentes originales siguen intactas."
         );
         ensure!(
             !core || !diag.contains("cargo: command not found"),

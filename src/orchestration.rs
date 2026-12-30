@@ -34,6 +34,7 @@ struct Receipt {
     run: String,
     status: String,
     verified: bool,
+    specialist: agenda::Specialist,
 }
 
 #[derive(Serialize)]
@@ -46,6 +47,69 @@ pub struct Report {
     detail: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    root: u32,
+    status: &'static str,
+    next: Option<u32>,
+    completed: Vec<u32>,
+    specialist: Option<agenda::Specialist>,
+    limit_requested: u8,
+    max_parallel: u8,
+    executed: u8,
+    advisory_only: bool,
+}
+fn preview_steps<F>(root: u32, ids: &[u32], limit: u8, mut state: F) -> Result<Preview>
+where
+    F: FnMut(u32) -> Result<(WorkflowStep, Option<agenda::Specialist>)>,
+{
+    ensure!((1..=8).contains(&limit), "Límite inválido");
+    ensure!(
+        ids.first() == Some(&root)
+            && ids.iter().collect::<std::collections::BTreeSet<_>>().len() == ids.len(),
+        "Plan inválido o duplicado"
+    );
+    let mut r = Preview {
+        root,
+        status: "complete",
+        next: None,
+        completed: vec![],
+        specialist: None,
+        limit_requested: limit,
+        max_parallel: 1,
+        executed: 0,
+        advisory_only: true,
+    };
+    for id in ids {
+        match state(*id)? {
+            (WorkflowStep::Complete, None) => r.completed.push(*id),
+            (WorkflowStep::Ready, Some(role)) => {
+                r.status = "ready";
+                r.next = Some(*id);
+                r.specialist = Some(role);
+                break;
+            }
+            (WorkflowStep::Barrier(reason), None) => {
+                r.status = reason;
+                r.next = Some(*id);
+                break;
+            }
+            _ => anyhow::bail!("Estado incoherente"),
+        }
+    }
+    Ok(r)
+}
+pub fn preview(app: &Arc<Presence>, project: &str, root: u32, limit: u8) -> Result<Preview> {
+    ensure!(!app.shutting_down(), "DEM se está deteniendo");
+    crate::defense::status(&app.store.root)?.allow()?;
+    let m = app.mem(project)?;
+    let ids = agenda::workflow_ids(&m, root)?;
+    preview_steps(root, &ids, limit, |id| {
+        ensure!(!app.shutting_down(), "DEM se está deteniendo");
+        crate::defense::status(&app.store.root)?.allow()?;
+        agenda::workflow_advice(&m, id)
+    })
+}
 pub async fn execute(
     app: &Arc<Presence>,
     project: &str,
@@ -74,7 +138,8 @@ pub async fn execute(
             break;
         }
         crate::defense::status(&app.store.root)?.allow()?;
-        match agenda::workflow_step(&memory, id)? {
+        let (state, specialist) = agenda::workflow_advice(&memory, id)?;
+        match state {
             WorkflowStep::Complete => {
                 report.completed.push(id);
                 report.next = None;
@@ -86,6 +151,7 @@ pub async fn execute(
             }
             WorkflowStep::Ready => (),
         }
+        let specialist = specialist.context("No se resolvió el especialista del paso")?;
         if report.steps.len() >= usize::from(limit) {
             report.status = "limit";
             break;
@@ -122,6 +188,7 @@ pub async fn execute(
             run: run.id,
             status: run.status,
             verified,
+            specialist,
         });
         if verified {
             report.completed.push(id);
@@ -145,4 +212,57 @@ pub async fn execute(
         }
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    #[test]
+    fn next_only() {
+        let mut seen = vec![];
+        let r = preview_steps(1, &[1, 2, 3], 4, |id| {
+            seen.push(id);
+            Ok(if id == 1 {
+                (WorkflowStep::Complete, None)
+            } else {
+                (WorkflowStep::Ready, Some(agenda::Specialist::Generalist))
+            })
+        })
+        .unwrap();
+        assert_eq!(seen, [1, 2]);
+        assert_eq!(r.completed, [1]);
+        assert_eq!(r.next, Some(2));
+        assert_eq!(r.executed, 0)
+    }
+    #[test]
+    fn barriers() {
+        for reason in [
+            "approval",
+            "review",
+            "dependency",
+            "stale",
+            "blocked",
+            "charge_check_required",
+        ] {
+            let r = preview_steps(1, &[1, 2], 4, |id| {
+                assert_eq!(id, 1);
+                Ok((WorkflowStep::Barrier(reason), None))
+            })
+            .unwrap();
+            assert_eq!(r.status, reason);
+            assert_eq!(r.specialist, None)
+        }
+    }
+    #[test]
+    fn invalid_plan() {
+        assert!(preview_steps(1, &[1, 1], 4, |_| panic!()).is_err())
+    }
+    #[test]
+    fn complete_is_not_replayed() {
+        let r = preview_steps(1, &[1, 2], 4, |_| Ok((WorkflowStep::Complete, None))).unwrap();
+        assert_eq!(r.status, "complete");
+        assert_eq!(r.completed, [1, 2]);
+        assert_eq!(r.next, None);
+        assert_eq!(r.executed, 0);
+    }
 }

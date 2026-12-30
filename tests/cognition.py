@@ -40,13 +40,13 @@ with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(('127.0.0.1',0),
             record=json.loads(db.execute('select data from runs order by seq desc limit 1').fetchone()[0])
         return record
     question='Explica la relación entre galaxias elípticas y poblaciones estelares'
-    codes[:]=[503,503,200]
+    codes[:]=[503,200]
     record=invoke(question)
-    assert record['status']=='done' and record['rounds']==1 and len(requests)==3, (record,requests)
-    assert requests[0]==requests[1]==requests[2]
+    assert record['status']=='done' and record['rounds']==1 and len(requests)==2, (record,requests)
+    assert requests[0]==requests[1]
     assert record['reasoning_graph']['estado']=='terminado_sin_prueba_independiente'
     assert not record['steps']
-    print('OK 503 → 503 → 200, una ronda, sin efectos duplicados')
+    print('OK 503 → 200, una ronda, sin efectos duplicados')
     requests.clear()
     codes[:]=[401]
     assert invoke(question+' azules')['status']=='failed' and len(requests)==1
@@ -75,14 +75,26 @@ with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(('127.0.0.1',0),
     print('OK recuperación original ante encoder caído')
     env.pop('DEM_EMBED_PORT')
     requests.clear()
-    codes[:]=[503,503,503]
-    assert invoke(question)['status']=='failed' and len(requests)==3
-    print('OK límite de dos reintentos')
+    codes[:]=[503,503]
+    failed=invoke(question)
+    assert failed['status']=='failed' and len(requests)==2
+    command=':continue '+failed['id']
+    assert command in failed['reply']
+    # The error advertises a specific persisted goal. Even with a newer failure,
+    # the exact advertised command must resume the original, not guess.
     requests.clear()
-    codes[:]=[503,503,503]
+    codes[:]=[503,503]
+    newer=invoke(question+' con otra población')
+    assert newer['status']=='failed' and newer['id']!=failed['id']
+    requests.clear()
+    resumed=invoke(command)
+    assert resumed['status']=='done' and resumed['resume_id']==failed['id'] and len(requests)==1
+    print('OK límite de un reintento y texto de recuperación vinculado a un objetivo preciso')
+    requests.clear()
+    codes[:]=[503,503]
     query='Crea un botón en tu interfaz dentro de Ajustes para alternar entre tema claro y oscuro'
     trial=subprocess.run([binary,'--project','dem-studio','-q',query],env=env,text=True,capture_output=True,timeout=20)
-    assert len(requests)==3 and requests[0]==requests[1]==requests[2]
+    assert len(requests)==2 and requests[0]==requests[1]
     assert '[pending]' in trial.stdout and '#settings-modules' in trial.stdout and 'Crear interruptor de tema' in trial.stdout
     assert not (Path(home)/'work/projects/dem-studio/modules/tema-claro-oscuro.js').exists()
     print('OK 503 persistente, una propuesta local, módulo sin activar antes de la aprobación')

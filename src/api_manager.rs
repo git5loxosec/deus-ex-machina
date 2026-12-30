@@ -3,6 +3,10 @@ use anyhow::{ensure, Result};
 use std::fs;
 
 pub async fn activate(key: &str) -> Result<Router> {
+    ensure!(
+        crate::router::paid_inference_allowed(),
+        "Gemini no se puede verificar con la política de coste activa."
+    );
     let key = key.trim().trim_matches(['"', '\'']);
     ensure!(
         key.len() >= 16 && key.len() < 512 && !key.chars().any(char::is_whitespace),
@@ -35,7 +39,7 @@ pub async fn activate(key: &str) -> Result<Router> {
     let data = toml::to_string_pretty(&doc)?;
     let conf: Config = toml::from_str(&data).map_err(|_| anyhow::anyhow!("Revisa config.toml"))?;
     let router = Router::new(&conf)?;
-    router.diagnose().await?;
+    router.diagnose_gemini().await?;
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     atomic(&path, data.as_bytes())?;

@@ -125,10 +125,31 @@ fn interpret(raw: &str, err: &str, success: bool) -> Result<()> {
     );
     Ok(())
 }
+// Only elide the shell for the verified, argument-free Termux:API 0.60.1 wrapper.
+#[cfg(target_os = "android")]
+fn battery_helper42(path: &std::path::Path) -> Option<PathBuf> {
+    use sha2::{Digest,Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    if path != std::path::Path::new("/data/data/com.termux/files/usr/bin/termux-battery-status")
+        || path.metadata().ok()?.len()!=504 {return None;}
+    let digest=Sha256::digest(std::fs::read(path).ok()?);
+    if format!("{digest:x}")!="00e752f35378928ca52f41a37c045dbd5fcd74b1268c4831f0c4eed5e06fb310" {return None;}
+    let helper=path.parent()?.parent()?.join("libexec/termux-api");
+    let meta=helper.metadata().ok()?;
+    (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some(helper)
+}
+
 async fn invoke(name: &str, args: &[&str], seconds: u64) -> Result<String> {
     let path = binary(name).context(UNAVAILABLE)?;
-    let mut child = Command::new(path)
-        .args(args)
+    let mut command = Command::new(&path);
+    #[cfg(target_os = "android")]
+    if name == "battery-status" && args.is_empty() {
+        if let Some(helper) = battery_helper42(&path) {
+            command = Command::new(helper);
+            command.arg("BatteryStatus");
+        }
+    }
+    let mut child = command.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1261,4 +1282,47 @@ mod tests {
         assert!(serde_json::from_str::<Request>(r#"{"op":"shell"}"#).is_err());
         assert!(interpret("", "Permission denied", false).is_err());
     }
+}
+
+#[cfg(feature="nx-bilingual")]
+pub(crate) fn wake_client(on:bool)->Option<PathBuf>{
+    let lock=client_path("wake-lock")?;
+    let unlock=client_path("wake-unlock")?;
+    Some(if on{lock}else{unlock})
+}
+#[cfg(feature="nx-bilingual")]
+pub(crate) struct NxSample {
+    pub temperature: f64,
+    pub percent: Option<f64>,
+    pub plugged: Option<bool>,
+    pub charge_counter: Option<i64>,
+}
+#[cfg(feature="nx-bilingual")]
+fn nx_sample(b:&Value)->Option<NxSample>{
+    let t = b["temperature"].as_f64().filter(|v|(-50.0..=120.0).contains(v))?;
+    let plugged = match b["plugged"].as_str() {
+        Some("UNPLUGGED") if b["status"] != "CHARGING" => Some(false),
+        Some("PLUGGED_AC" | "PLUGGED_USB" | "PLUGGED_WIRELESS" | "PLUGGED_DOCK") => Some(true),
+        _ => None,
+    };
+    Some(NxSample {
+        temperature:t,
+        percent:b["percentage"].as_f64().filter(|v|(0.0..=100.0).contains(v)),
+        plugged,
+        charge_counter:b["charge_counter"].as_i64().filter(|v| *v>0 && *v<i32::MAX as i64),
+    })
+}
+#[cfg(feature="nx-bilingual")]
+pub(crate) async fn nx_battery()->Option<NxSample>{
+    let s=invoke("battery-status",&[],7).await.ok()?;
+    nx_sample(&serde_json::from_str(&s).ok()?)
+}
+#[cfg(all(test,feature="nx-bilingual"))]
+#[test]
+fn nx_rejects_missing_or_contradictory_readings() {
+    assert!(nx_sample(&json!({"percentage":42})).is_none());
+    let s=nx_sample(&json!({"temperature":37,"plugged":"UNPLUGGED","status":"CHARGING","charge_counter":-1})).unwrap();
+    assert_eq!((s.plugged,s.charge_counter),(None,None));
+    let s=nx_sample(&json!({"temperature":34,"plugged":"UNPLUGGED","charge_counter":2100000})).unwrap();
+    assert_eq!((s.plugged,s.charge_counter),(Some(false),Some(2100000)));
 }

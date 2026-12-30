@@ -20,7 +20,7 @@ class Publicacion(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.files = pkg.sources()
-        cls.readme = cls.files['README.md'].decode()
+        cls.readme = cls.files['README.md'].decode() + '\n' + cls.files['GUIA-v2.md'].decode()
         cls.asset = f'{pkg.PREFIX}{pkg.ANDROID}.zip'
 
     def test_ensayo_no_instala_globalmente_y_valida_integridad(self):
@@ -43,6 +43,12 @@ class Publicacion(unittest.TestCase):
             subprocess.run(command, check=True, capture_output=True, timeout=5)
             (work/'bin/android-arm64/dem').write_bytes(b'alterado')
             self.assertNotEqual(subprocess.run(command, capture_output=True, timeout=5).returncode, 0)
+
+    def test_termux_includes_s1_calibration_dependency(self):
+        files = pkg.termux_sources(self.files)
+        for n in ("scripts/hce-local.py", "scripts/bench-kev.py", "scripts/s1_calibration.py",
+                  "tests/hce_s1_calibration.py"):
+            self.assertIn(n, files)
 
     def test_redaccion_independiente_de_la_version(self):
         # Formato de la portada que acompañaba a v2.0.0 en GitHub.
@@ -72,7 +78,7 @@ class Publicacion(unittest.TestCase):
 
     def test_enlaces_locales(self):
         links = re.compile(r'(?:\]\(|(?:href|src)=")([^")]+)')
-        for document in ['README.md', 'docs/GUIA.md', 'docs/PUBLICAR.md', 'docs/ARQUITECTURA.md', 'docs/DOT.md', 'docs/PLAN-ANDROID.md', 'docs/PLUGINS.md', 'docs/AUDITORIA.md', 'docs/ESTUDIO.md', 'VERIFICACION.md', 'CHANGELOG.md', 'SECURITY.md']:
+        for document in ['GUIA-v2.md', 'README.en.md', 'README.md', 'docs/GUIA.md', 'docs/PUBLICAR.md', 'docs/ARQUITECTURA.md', 'docs/DOT.md', 'docs/PLAN-ANDROID.md', 'docs/PLUGINS.md', 'docs/AUDITORIA.md', 'docs/ESTUDIO.md', 'VERIFICACION.md', 'CHANGELOG.md', 'SECURITY.md']:
             text = self.files[document].decode()
             for url in links.findall(text):
                 path = unquote(url.split('#')[0])

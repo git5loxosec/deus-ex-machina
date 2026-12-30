@@ -1,0 +1,9 @@
+{"a": "El bebé ríe.", "b": "El bebé se ríe.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "El alumno estudia.", "b": "El estudiante estudia.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "Los niños juegan.", "b": "Los niños están jugando.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "El profesor sonríe.", "b": "El maestro sonríe.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "Mi madre cocina.", "b": "Mi madre está cocinando.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "La gata descansa.", "b": "La gata está descansando.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "Elena visitó a Luis.", "b": "Luis visitó a Elena.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "La fábrica envió 3 cajas.", "b": "La fábrica envió 8 cajas.", "mode": "selective", "review_facts": true, "language": "es"}
+{"a": "El tren sale de Sevilla hacia Madrid.", "b": "El tren sale de Madrid hacia Sevilla.", "mode": "selective", "review_facts": true, "language": "es"}

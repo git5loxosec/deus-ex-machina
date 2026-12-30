@@ -1,0 +1,72 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# DEM V28 y V29 · Diagnóstico local. No modifica la instalación existente.
+set -euo pipefail
+umask 077
+source_file=$(realpath -- "$0")
+check_payload() {
+    printf '%s\n' 'Verificando el paquete local…' >&2
+    actual=$(tail -c +@OFFSET@ "$source_file" | sha256sum)
+    if [[ ${actual%% *} != @SHA@ ]]; then
+        echo 'El paquete está incompleto o ha cambiado.' >&2
+        exit 2
+    fi
+}
+if [[ ${1-} == --check ]]; then
+    check_payload
+    echo 'Integridad del paquete verificada. No se ha ejecutado DEM.'
+    exit 0
+fi
+if [[ $(uname -m) != aarch64 || $(id -u) == 0 || ${PREFIX-} != */com.termux/files/usr || ! -x /system/bin/getprop ]]; then
+    echo 'Se requiere Termux en Android ARM64 sin root.' >&2
+    exit 3
+fi
+if [[ $(/system/bin/getprop ro.product.cpu.abi) != arm64-v8a || $(/system/bin/getprop ro.kernel.qemu) == 1 || $(/system/bin/getprop ro.boot.qemu) == 1 ]]; then
+    echo 'Se requiere un dispositivo ARM64 sin emulación.' >&2
+    exit 3
+fi
+for dep in tar gzip tail sha256sum mktemp; do
+    command -v "$dep" >/dev/null || { echo "Falta $dep en Termux." >&2; exit 4; }
+done
+free_kb=$(df -Pk "$HOME" 2>/dev/null | awk 'END{print $4}') || free_kb=""
+if [[ $free_kb =~ ^[0-9]+$ ]] && (( free_kb < 700000 ));then
+    echo 'Libera al menos 700 MB en Termux para la prueba.' >&2
+    exit 4
+fi
+check_payload
+scratch=$(mktemp -d "$HOME/.dem-test-29.XXXXXXXX")
+cleanup(){ cd "$HOME"; rm -rf -- "$scratch"; }
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
+cd "$scratch"
+echo 'Extrayendo los modelos en el almacenamiento privado de Termux…' >&2
+tail -c +@OFFSET@ "$source_file" | gzip -dc | tar -xf -
+sha256sum -c SHA256SUMS > /dev/null
+chmod 700 ./dem ./check ./reference
+export LD_LIBRARY_PATH="$scratch"
+echo 'Primero se comprueban 21 casos en V28 y 29 en V29. Luego V29 trabaja durante dos minutos.' >&2
+echo 'No cierres Termux. Si faltan datos de batería, se indicará en el informe.' >&2
+rc=0
+./check --physical "$scratch/reference" "$scratch/models" 28-base >base.json || rc=1
+if [[ ! -s base.json ]];then echo 'V28 no terminó el diagnóstico.' >&2;fi
+./check --physical "$scratch/dem" "$scratch/models" 29 >current.json || rc=1
+if [[ ! -s current.json ]];then echo 'V29 no terminó el diagnóstico.' >&2;fi
+# Keep just one non-executable, private report. No network transfer.
+if [[ -s base.json || -s current.json ]];then
+    where="$HOME"
+    if [[ -d /sdcard/Download && -w /sdcard/Download ]];then where=/sdcard/Download;fi
+    report=$(mktemp "$where/DEM-Android-V29-XXXXXXXX.json") || report=$(mktemp "$HOME/DEM-Android-V29-XXXXXXXX.json")
+    {
+      printf '{"schema":"DEM-Android-V29","v28":'
+      if [[ -s base.json ]]; then cat base.json;else printf 'null';fi
+      printf ',"v29":'
+      if [[ -s current.json ]]; then cat current.json;else printf 'null';fi
+      printf '}\n'
+    } >"$report"
+    printf 'Informe guardado en %s\n' "$report"
+fi
+if [[ $rc = 0 ]];then
+    echo 'Controles completados. El informe indica la duración y las mediciones disponibles.'
+else
+    echo 'La prueba quedó incompleta o algún control falló.' >&2
+fi
+exit "$rc"

@@ -146,7 +146,7 @@ window.Lab=(()=>{
     if(!steps.length||!steps.every(s=>(['patch_file','write_file'].includes(s.tool)||(!core&&s.tool==='remove_file'&&s.label.startsWith('modules/')))&&(core?/^(src\/.*\.rs|studio\/.*\.(js|css|html))$/.test(s.label):supported(s.label))))return;
     const box=el('div',undefined,'labOffer');
     const label=el('label'),share=el('input');share.id='labRepair';share.type='checkbox';
-    label.append(share,document.createTextNode('Compartir fallos y permitir hasta dos correcciones automáticas con nuevas pruebas.'));
+    label.append(share,document.createTextNode('Compartir fallos y permitir una corrección automática con nuevas pruebas.'));
     const run=btn('Probar en copia',async()=>{
       run.disabled=true;
       try{await decide(true,true,share.checked)}finally{run.disabled=false}
@@ -180,10 +180,10 @@ window.Lab=(()=>{
     const titles={copy:'Creando copia',cargo:'Ejecutando Cargo',browser:'Midiendo la interfaz',repair:'Preparando corrección',verified:'Pruebas superadas',saved:'Versión guardada',activated:'Versión activada'};
     const title=working(r)||['done','pending'].includes(r.status)?titles[p.phase]||'Preparando ensayo':states[r.status];
     const card=el('section',undefined,'labProgress');
-    card.append(el('small','LABORATORIO  /  '+(p.attempt||1)+' DE '+(p.share?3:1)),el('strong',title));
+    card.append(el('small','LABORATORIO  /  '+(p.attempt||1)+' DE '+(p.share?2:1)),el('strong',title));
     const track=el('div',undefined,'labTrack');
     const checks=r.steps.filter(s=>s.tool==='lab_check');
-    for(let i=0;i<(p.share?3:1);i++)track.append(el('span',undefined,checks[i]?.state||''));
+    for(let i=0;i<(p.share?2:1);i++)track.append(el('span',undefined,checks[i]?.state||''));
     card.append(track);
     if(p.tail?.length&&working(r))card.append(el('pre',p.tail.slice(-3).join('\n')));
     if(p.phase==='browser'&&working(r))card.append(el('p','Mantén abierta la pestaña que inició el ensayo.'));

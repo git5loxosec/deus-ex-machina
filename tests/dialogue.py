@@ -23,8 +23,9 @@ def run(browser,engine):
                 if 'mi página' not in inp['peticion']:
                     self.send_error(503)
                     return
-                if 'Explica' in inp['peticion'] or inp['tarea']['ronda']>=3:
+                if 'Explica' in inp['peticion'] or inp['tarea']['ronda']>=4:
                     action=dict(tool='patch_file',path='style.css',find='color:teal',replace='color:teal;background:navy')
+                elif inp['tarea']['ronda']==3:action=dict(tool='search',text='color:teal')
                 else:action=dict(tool='read_file',path='style.css')
                 packet=json.dumps(dict(response=json.dumps(dict(actions=[action],goal='Comprobar página',answer='Revisar cambio')))).encode()
                 self.send_response(200)
@@ -137,8 +138,8 @@ def run(browser,engine):
             result=cli('Cambia el fondo de mi página a azul marino')
             r=latest()
             assert r['status']=='pending',(result.stdout,result.stderr,r)
-            assert [s['tool'] for s in r['steps']]==['read_file','patch_file'],r
-            assert len(hits)==3 and 'Ya tienes el resultado' in hits[-1]['ajuste']
+            assert [s['tool'] for s in r['steps']]==['read_file','search','patch_file'],r
+            assert len(hits)==4 and 'Ya tienes el resultado' in hits[2]['ajuste']
             assert state()==before and files()==src
             print('OK',engine,'consulta protegida, destino del proyecto y lectura repetida evitada',flush=True)
         except Exception:

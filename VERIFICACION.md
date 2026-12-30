@@ -1,4 +1,10 @@
-# Verificación de DEM v2.0.0
+# Verificación de DEM
+
+## Beta privada 1 · V42 · 2026-12-30
+
+Consulta compartida de batería y preparación anticipada del modelo. [Resultados y límites / Results and limitations](docs/V42.md). Los datos históricos siguientes corresponden a sus respectivas versiones.
+
+## v2.0.0
 
 Pruebas de desarrollo en Linux x86-64 con espacios de trabajo temporales. Los ensayos con proveedores emplean servidores locales que devuelven planes controlados. La compilación de Android se inspeccionó como ELF. Queda pendiente el ensayo en un teléfono físico con Termux y con un modelo real.
 

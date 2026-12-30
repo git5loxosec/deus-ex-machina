@@ -36,7 +36,11 @@ def terminal():
             requests.append(request)
             n = len(requests)
             if n == 1:
-                self.send_error(503)
+                # El servidor pide esperar más que el presupuesto de reintento.
+                self.send_response(503)
+                self.send_header("Retry-After", "60")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
                 return
             plan = {"goal": "Prueba del índice", "actions": [], "answer": "Listo."}
             if n == 2:

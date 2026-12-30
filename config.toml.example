@@ -3,6 +3,24 @@ mode = "fallback"
 active_profile = "terminal"
 web_port = 8080
 
+# Preferred remote model: remains disabled because no zero-cost path is proven.
+# The user would have to explicitly opt into billed inference; enabling alone
+# cannot send a request. No token is saved by default.
+[providers.huggingface]
+enabled = false
+api_key = ""
+model = "deepseek-ai/DeepSeek-V4.1-Flash"
+endpoint = "https://router.huggingface.co/v1"
+
+# Free-only OpenRouter adapter, opt-in: sharing project context is off.
+# Auto selects only within an explicitly supplied :free list, rechecking price
+# and quota on every dispatch. No key is saved by default.
+[providers.openrouter]
+enabled = false
+api_key = ""
+model = "auto"
+endpoint = "https://openrouter.ai/api/v1"
+
 [providers.gemini]
 enabled = true
 api_key = ""

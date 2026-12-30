@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const WINDOW: i64 = 120;
-const BASE: &str = "evolution_baseline_v1";
+const BASE: &str = "evolution_baseline_v2";
 
 #[derive(Serialize, Deserialize)]
 struct Observation {
@@ -38,6 +38,14 @@ struct Sample {
 pub(crate) fn quality(r: &Run) -> u8 {
     if r.status != "done" {
         return 0;
+    }
+    // An intermediate technical check is not proof of the requested outcome.
+    // Keep incomplete results out of verified grades and performance comparisons.
+    if r.evidence == "Resultado parcial" {
+        return 0;
+    }
+    if r.objective.needs_review {
+        return 1;
     }
     let proof = r.evidence == "Aplicado en pantalla"
         || (!r.objective.needs_review && !r.objective.observations.is_empty())
@@ -102,6 +110,7 @@ fn sample(m: &Memory, after: i64) -> Result<Sample> {
         match r.status.as_str() {
             "failed" => out.failed += 1,
             "partial" => out.partial += 1,
+            _ if grade == 0 => out.partial += 1,
             _ if grade == 2 => out.verified += 1,
             _ => out.unverified += 1,
         }
@@ -187,6 +196,14 @@ pub fn compare(m: &Memory) -> Result<Value> {
         }
     }
     let performance_pairs = elapsed_a.len();
+    let mut deltas:Vec<i64>=elapsed_a.iter().zip(&elapsed_b).map(|(a,b)| (*b as i128-*a as i128).clamp(i64::MIN as i128,i64::MAX as i128) as i64).collect();
+    deltas.sort_unstable();
+    let slow=deltas.iter().filter(|x|**x>0).count();
+    let over=elapsed_a.iter().zip(&elapsed_b).filter(|(a,b)|**a<500 && **b>=500).count();
+    let gate=if regressed>0 || current.lab_failed>0 {"reject"}
+        else if performance_pairs<3 || matched<baseline.tasks.len() {"insufficient"}
+        else if over>0 || slow*3>=performance_pairs*2 {"review_latency"}
+        else {"review"};
     let state = if matched == 0 {
         "insufficient"
     } else if regressed > 0 {
@@ -197,6 +214,10 @@ pub fn compare(m: &Memory) -> Result<Value> {
         "no_regression_observed"
     };
     Ok(json!({
+        "v41_review":gate,"latency_pairs":{"slower":slow,"crossed_500":over,"worst_delta_ms":deltas.last()},
+        "v40_review": if regressed>0 || current.lab_failed>0 {"reject"} else if performance_pairs<3 || matched<baseline.tasks.len() {"insufficient"} else {"review"},
+        "unmatched_baseline":baseline.tasks.len().saturating_sub(matched),
+        "automatic_apply":false,
         "status":state,"matched":matched,"improved":improved,"regressed":regressed,
         "unchanged":matched-improved-regressed,"baseline":summary(&baseline),
         "candidate":summary(&current),"performance_pairs":performance_pairs,
@@ -205,4 +226,23 @@ pub fn compare(m: &Memory) -> Result<Value> {
         "rounds":{"baseline":median(&mut rounds_a),"candidate":median(&mut rounds_b)},
         "scope":"matched recent observations, no causal or statistical claim"
     }))
+}
+
+#[test]
+fn incomplete_outcome_is_not_verified_by_an_intermediate_check() {
+    let mut r = Run::new("Modificar interfaz", "fallback", ".").unwrap();
+    r.status = "done".into();
+    r.steps.push(crate::memory::Step {
+        tool: "lab_check".into(),
+        label: "Prueba intermedia".into(),
+        state: "done".into(),
+        output: "Correcto".into(),
+    });
+    r.objective.needs_review = true;
+    assert_eq!(quality(&r), 1);
+    r.objective.needs_review = false;
+    r.evidence = "Resultado parcial".into();
+    assert_eq!(quality(&r), 0);
+    r.evidence.clear();
+    assert_eq!(quality(&r), 2);
 }

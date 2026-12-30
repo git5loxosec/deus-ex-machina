@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory() as home:
     limited = json.loads(cli(":orquestar 1 1"))
     assert limited["status"] == "limit" and limited["next"] == 2, limited
     assert limited["completed"] == [1] and len(limited["steps"]) == 1
+    assert limited["steps"][0]["specialist"] == "generalist_local"
     complete = json.loads(cli(":orquestar 1"))
     assert complete["status"] == "complete" and complete["completed"] == [1, 2]
     assert [r["task"] for r in complete["steps"]] == [2]
@@ -55,6 +56,12 @@ with tempfile.TemporaryDirectory() as home:
     ticket = re.search(r":approve (\w+)", cli(":pending"))[1]
     cli(":approve " + ticket)
     assert (project / "c.txt").read_text() == "Gamma"
+
+    cli(":plan Energía | Crea el archivo e.txt con el texto E | Crea el archivo f.txt con el texto F")
+    cli(":energia 5 cargando")
+    charge = json.loads(cli(":orquestar 5"))
+    assert charge["status"] == "charge_check_required" and charge["steps"] == [], charge
+    assert not (project / "e.txt").exists()
 
     app = subprocess.Popen([BIN, "--serve", "-w", "0"], env=env,
                            stdout=subprocess.PIPE, text=True)

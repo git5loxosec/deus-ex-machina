@@ -11,6 +11,7 @@ binary = Path(os.getenv("DEM_TEST_BIN", "target/debug/deus-ex-machina")).resolve
 with tempfile.TemporaryDirectory() as space:
     temp = Path(space)
     env = {
+        "LD_LIBRARY_PATH": os.getenv("LD_LIBRARY_PATH",""),
         "PATH": os.environ["PATH"],
         "HOME": space,
         "XDG_CONFIG_HOME": str(temp / "cfg"),
@@ -41,6 +42,10 @@ with tempfile.TemporaryDirectory() as space:
     assert receipt["tool"] == "read_text_file"
     assert Path(receipt["source"]) == doc.resolve()
     assert receipt["text"] == doc.read_text()
+    (root/"otra.txt").write_text("segundo")
+    batch=json.loads(command(':mcp lote ["manual de prueba.md","otra.txt"]'))
+    assert batch["verified"] and [r["text"] for r in batch["documents"]]==[doc.read_text(),"segundo"]
+    command(":mcp lote "+json.dumps(["otra.txt"]*5), success=False)
     command(":mcp leer ausente.md", success=False)
     command(":mcp escribir manual de prueba.md", success=False)
 

@@ -28,15 +28,19 @@ class Fixture(BaseHTTPRequestHandler):
         seen.append(data)
         evidence = data["contexto"].get("aprendizaje")
         plan = dict(intent="consulta", goal="Consultar manual", actions=[], answer="Sin datos")
+        recovery = data.get("diagnostico_recuperacion", {})
+        observed = any(step.get("tool") == "read_file" for step in data.get("resultados_recientes", []))
         if "Convierte" in data["peticion"]:
             assert data["proyecto"]["id"]=="dem-studio"
-            if "fallo simulado" in data["peticion"]:
+            if recovery.get("inspection_required"):
+                plan.update(intent="cambio", actions=[dict(tool="read_file",path="index.html")])
+            elif "fallo simulado" in data["peticion"]:
                 plan.update(intent="cambio", actions=[dict(tool="studio_module",name="nombre inválido",
                     target="#module-float",placement="append",code="void 0;",test="assert(true);")])
-            elif not data["ajuste"]:
+            elif not observed:
                 plan.update(intent="cambio", actions=[dict(tool="ui_inspect",target="#inexistente")])
             else:
-                assert "ui_inspect" in data["ajuste"]
+                assert observed and not recovery.get("inspection_required")
                 assert "composicion" in data["contexto"]
                 checks=[dict(part=j+1,selector="div",click=False,expect="count",value="1")
                         for j,_ in enumerate(data["objetivo"]["partes"])]
@@ -45,7 +49,9 @@ class Fixture(BaseHTTPRequestHandler):
                     code="const a=document.createElement('div');a.style.transform='rotateY(25deg)';root.append(a)",
                     test="assert(root.childElementCount===1,'Sin escena')")])
         elif "anclaje" in data["peticion"]:
-            if not data["ajuste"]:
+            if recovery.get("inspection_required"):
+                plan.update(intent="cambio", actions=[dict(tool="read_file",path="notas.txt")])
+            elif not observed:
                 plan.update(intent="cambio", actions=[dict(tool="patch_file", path="notas.txt",find="antiguo",replace="nuevo")])
             else:
                 plan.update(intent="aclaracion",answer="¿Qué texto debo sustituir?")
@@ -136,21 +142,24 @@ with tempfile.TemporaryDirectory() as home:
         path=project/"notas.txt"
         path.write_text("original")
         for i in range(2):
+            start = len(seen)
             ask("Modifica el archivo notas.txt usando un anclaje único")
-            assert ("ya falló" in seen[-1]["ajuste"])==(i==1),seen[-1]["ajuste"]
+            assert any("ya falló" in step["ajuste"] for step in seen[start:])==(i==1),seen[start:]
             assert path.read_text()=="original"
         path.write_text("antiguo")
         ask("Modifica el archivo notas.txt usando un anclaje único")
         assert json.loads(rows("select data from runs order by seq desc limit 1")[0][0])["status"]=="pending"
         print("OK bloqueo de repetición y reconsideración al cambiar el archivo")
         env["DEM_WORKSPACE"]=home+"/malformed"
-        ask("Convierte tu interfaz de DEM Studio en 3D. Prepara una alternativa local con un cubo 3D en CSS para el fallo simulado.")
+        failed = subprocess.run([binary,"-q","Convierte tu interfaz de DEM Studio en 3D. Prepara una alternativa local con un cubo 3D en CSS para el fallo simulado."], env=env, text=True, capture_output=True, timeout=150)
+        assert failed.returncode != 0 and "Pausa de diagnóstico" in failed.stdout, failed.stdout+failed.stderr
         with sqlite3.connect(Path(env["DEM_WORKSPACE"])/"projects/dem-studio/.presence/memory.db") as db:
             raw,todo=db.execute("select data,todo from runs order by seq desc limit 1").fetchone()
         result=json.loads(raw)
-        assert result["status"]=="pending" and result["provider"]=="Editor local"
-        assert "validación" in result["reply"] and "modules/cubo-3d.js" in todo and "void 0;" not in todo
-        print("OK módulo inválido descartado y alternativa local sin ejecutar")
+        assert result["status"]=="failed" and result["recovery"]["paused"]
+        assert len(result["recovery"]["failures"])==2 and not todo
+        assert not (Path(env["DEM_WORKSPACE"])/"projects/dem-studio/modules/cubo-3d.js").exists()
+        print("OK módulo inválido descartado, dos fallos y pausa persistida sin ejecutar")
         env["DEM_WORKSPACE"]=home+"/placement"
         cfg.write_text(f'[providers.local]\nenabled=true\nmodel="test"\nendpoint="http://127.0.0.1:{http.server_port}"\n')
         assert "[waiting]" in ask("Convierte tu interfaz en 3D con Blender online")

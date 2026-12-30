@@ -91,6 +91,7 @@ impl Web {
         data["model_hold"] =
             json!(crate::defense::status(&self.app.store.root).is_ok_and(|s| s.model_hold));
         data["local_approval"] = json!(self.local_approval());
+        data["nx_bilingual"] = json!(cfg!(feature = "nx-bilingual"));
         data
     }
 }
@@ -150,6 +151,8 @@ async fn gate(State(w): State<Web>, r: HttpRequest<Body>, next: Next) -> Respons
 }
 
 pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> Result<String> {
+    #[cfg(feature = "nx-bilingual")]
+    crate::nx_mobile::prepare_sensor();
     let mut listener = None;
     for p in port..=port.saturating_add(10) {
         if let Ok(l) = tokio::net::TcpListener::bind(("127.0.0.1", p)).await {
@@ -311,8 +314,20 @@ pub async fn start(app: Arc<Presence>, port: u16, safe: bool, project: &str) -> 
 
 async fn info(State(w): State<Web>) -> Reply {
     let mut info = w.info();
+    #[cfg(feature = "nx-bilingual")]
+    { info["nx_mobile"] = crate::nx_mobile::status(); }
     info["preview"] = json!(w.preview);
     info["safe_ui"] = json!(w.safe);
+    let hf_configured = info["providers"].as_array().is_some_and(|p| {
+        p.iter()
+            .any(|n| n.as_str().is_some_and(|s| s.starts_with("HuggingFace · ")))
+    });
+    let openrouter_configured = info["providers"].as_array().is_some_and(|p| {
+        p.iter()
+            .any(|n| n.as_str().is_some_and(|s| s.starts_with("OpenRouter · ")))
+    });
+    info["hce"] =
+        crate::hce::studio_status(info["mode"].as_str(), hf_configured, openrouter_configured);
     ok(info)
 }
 #[derive(Deserialize)]
@@ -568,6 +583,7 @@ async fn publish(State(w): State<Web>, Path(id): Path<String>) -> Reply {
 }
 #[derive(Deserialize, Default)]
 struct Params {
+    days:Option<u32>,
     cursor: Option<String>,
     before: Option<String>,
     version: Option<u32>,
@@ -602,7 +618,30 @@ struct Chat {
     client: String,
     #[serde(default)]
     studio_run: Option<String>,
+    // Old clients still receive just a run identifier.
+    #[serde(default)]
+    wait_local_ms: u32,
 }
+fn local_wait(chat: &Chat) -> Option<std::time::Duration> {
+    (chat.wait_local_ms != 0
+        && chat.studio_run.is_none()
+        && crate::nx_studio::matches_request(&chat.query))
+        .then(|| std::time::Duration::from_millis(u64::from(chat.wait_local_ms.min(1200))))
+}
+
+#[test]
+fn only_explicit_local_chats_may_wait() {
+    let mut c: Chat = serde_json::from_value(json!({"query":":traducir Hola"})).unwrap();
+    assert!(local_wait(&c).is_none());
+    c.wait_local_ms = u32::MAX;
+    assert_eq!(local_wait(&c).unwrap().as_millis(), 1200);
+    c.studio_run = Some(String::from("run"));
+    assert!(local_wait(&c).is_none());
+    c.studio_run = None;
+    c.query = String::from(":run pwd");
+    assert!(local_wait(&c).is_none());
+}
+
 fn scoped_studio_run(w: &Web, origin: &str, run: &str) -> anyhow::Result<crate::memory::Run> {
     ensure!(projects::valid_id(run), "ID de trabajo no válido");
     w.app.store.meta(origin)?;
@@ -617,6 +656,8 @@ async fn studio_task(State(w): State<Web>, Path((id, run)): Path<(String, String
     ok(json!(scoped_studio_run(&w, &id, &run)?))
 }
 async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
+    let entered = std::time::Instant::now();
+    let wait = local_wait(&b);
     let routed = if let Some(run) = &b.studio_run {
         scoped_studio_run(&w, &id, run)?;
         if b.query != format!(":continue {run}") {
@@ -634,7 +675,27 @@ async fn chat(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>)
         .app
         .start_tracked_from(target, Request::Query(query), &b.client, origin)
         .await?;
-    drop(job);
+    // The tracked task performs all checks and commits the run. Waiting
+    // on its handle cannot issue a second request. Timeout detaches it,
+    // keeping /wait, /state and Stop available to the client.
+    if let Some(limit) = wait.filter(|_| target == id) {
+        let accepted_us = entered.elapsed().as_micros() as u64;
+        let remaining = limit.saturating_sub(entered.elapsed());
+        if let Ok(Ok(Ok(done))) = tokio::time::timeout(remaining, job).await {
+            if done.id == run
+                && done.provider == "Local"
+                && done.steps.is_empty()
+                && done.task_id.is_none()
+                && done.resume_id.is_none()
+                && matches!(done.status.as_str(), "done" | "failed" | "stopped")
+            {
+                let completed_us = entered.elapsed().as_micros() as u64;
+                return ok(json!({"ok":true,"target":target,"run":run,
+                    "local_result":done,"rss_kb":crate::presence::rss(),
+                    "accepted_us":accepted_us,"completed_us":completed_us}));
+            }
+        }
+    }
     ok(json!({"ok":true,"target":target,"run":run}))
 }
 #[derive(Deserialize)]
@@ -696,6 +757,7 @@ async fn stop(State(w): State<Web>, Path(id): Path<String>) -> Reply {
 #[serde(tag = "op", rename_all = "snake_case")]
 enum MemCmd {
     Pin { text: String },
+    Revise { id: i64, text: String },
     Forget { id: i64 },
     Clear { confirm: String },
 }
@@ -703,6 +765,7 @@ async fn edit_memory(app: &Presence, m: &Memory, cmd: MemCmd) -> Result<()> {
     let _guard = m.writable()?;
     match cmd {
         MemCmd::Pin { text } => m.pin(&text),
+        MemCmd::Revise { id, text } => m.revise40(id, &text),
         MemCmd::Forget { id } => m.forget(id),
         MemCmd::Clear { confirm } => {
             ensure!(confirm == "CONFIRMAR", "Falta confirmación");
@@ -741,7 +804,12 @@ async fn journal(
 }
 async fn search(State(w): State<Web>, Path(id): Path<String>, Query(p): Query<Params>) -> Reply {
     let m = w.app.mem(&id)?;
-    ok(json!({"matches":m.search(&p.q.unwrap_or_default())?}))
+    let query=p.q.unwrap_or_default();
+    if let Some(days)=p.days{
+        if !(1..=3650).contains(&days) || !(1..=320).contains(&query.trim().chars().count()){return Err(anyhow::anyhow!("Intervalo o tema inválido").into());}
+        return ok(crate::meaning::timeline41(&m.db()?,&query,crate::memory::now(),days).map_err(anyhow::Error::from)?);
+    }
+    ok(json!({"matches":m.search(&query)?}))
 }
 async fn files(State(w): State<Web>, Path(id): Path<String>, Query(p): Query<Params>) -> Reply {
     let dir = w.app.store.dir(&id)?;
@@ -1105,6 +1173,10 @@ async fn plugin_action(
 }
 async fn intent(State(w): State<Web>, Path(id): Path<String>, Json(b): Json<Chat>) -> Reply {
     ensure_size(&b.query)?;
+    if crate::nx_studio::matches_request(&b.query) {
+        w.app.store.meta(&id)?;
+        return ok(json!({"kind":"local","target":id}));
+    }
     let routed = crate::agenda::in_project(&w.app.store, &b.query)?;
     let (id, q) = routed
         .as_ref()

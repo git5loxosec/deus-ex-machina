@@ -1,0 +1,37 @@
+<!doctype html><html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>DEM V39b · Inicio y rendimiento</title>
+<style>
+:root{color-scheme:dark;--bg:#09101c;--panel:#111d2e;--edge:#273950;--text:#f1f6ff;--muted:#b7c5dc;--cyan:#53e7eb;--violet:#b49aff;--gold:#ffd594}*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:radial-gradient(ellipse at top left,#182e50,transparent 45rem),var(--bg);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:900px;margin:auto;padding:clamp(16px,4vw,40px)}header,.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
+header{padding:6px 0 19px;border-bottom:1px solid var(--edge);font-size:13px;color:var(--muted)}header b{color:var(--cyan);letter-spacing:.14em;font-size:21px}
+h1,h2,p{margin:0}h1{font-size:clamp(30px,5vw,48px);line-height:1.1;letter-spacing:-.04em;margin:30px 0 16px;text-wrap:balance}h2{font-size:21px;letter-spacing:-.025em;line-height:1.2;margin-bottom:16px}p{color:var(--muted);max-width:74ch}strong{color:var(--text)}.two{display:grid;gap:14px;grid-template-columns:1fr 1fr}
+section,article{padding:clamp(18px,3vw,28px);background:var(--panel);border:1px solid var(--edge);border-radius:20px;margin:16px 0}article{margin:0}.figure{color:var(--cyan);font-size:34px;font-weight:700;letter-spacing:-.035em}.row{font-size:15px}
+.track{position:relative;height:20px;margin:7px 0 18px;background:#243146;border-radius:6px}.track:after{content:"";position:absolute;left:55.556%;top:-3px;bottom:-3px;border-left:2px dashed white}
+.bar{height:100%;border-radius:6px}.a{background:var(--violet);width:85.695%}.b{background:var(--cyan);width:46.648%}
+small,footer{color:var(--muted);font-size:14px;display:block}.warn{color:var(--gold)}.foot{padding-top:14px;margin-top:16px;border-top:1px solid var(--edge)}
+details{margin-top:14px}summary{color:var(--cyan);cursor:pointer;font-weight:650}details p{margin-top:10px}footer{padding:6px 0 14px}code{color:var(--text);overflow-wrap:anywhere}
+@media(max-width:600px){.two{grid-template-columns:1fr}.figure{font-size:30px}.row{font-size:14px}}
+</style></head><body><main>
+<header><b>DEM</b><span>V39b &nbsp; / &nbsp; 29 dic 2026</span></header>
+<h1>La primera traducción llegó en menos de medio segundo.</h1>
+<p>En las seis sesiones de Linux con tres CPU, la primera traducción tardó de 396 a 472 ms desde el lanzamiento. La primera comparación de frases aún requiere cargar modelos adicionales.</p>
+<section><h2>Mediana desde el lanzamiento</h2>
+<div class="row"><span>V39 original</span><strong>771,3 ms</strong></div>
+<div class="track"><div class="bar a"></div></div>
+<div class="row"><span>V39b</span><strong>419,8 ms</strong></div>
+<div class="track"><div class="bar b"></div></div>
+<small>La línea marca los 500 ms. Cada versión se inició tres veces sin carga adicional y tres con carga. La escala va de 0 a 900 ms. La variación del servidor también influye en el tiempo.</small>
+</section>
+<div class="two"><article><h2>Modelos cargados</h2><div class="figure">180 de 180</div><p>Consultas de V39b por debajo de 500 ms, sin reutilizar cálculos. El máximo fue 283,8 ms sin carga adicional y 224,1 ms con carga.</p></article>
+<article><h2>Primera comparación</h2><div class="figure warn">914–1595 ms</div><p>Intervalo observado al usar por primera vez los clasificadores bilingües y semánticos. Los doce controles de este grupo superaron el objetivo.</p></article></div>
+<section><h2>Precisión y continuidad</h2>
+<p><strong>170 salidas idénticas a V39 y 42 de 42 controles de español correctos.</strong> Esta evidencia cubre las frases evaluadas. En la emulación ARM64 se verificaron los seis grafos y la repetición de una traducción. Studio recuperó la conversación después de reiniciar el proceso en Linux.</p>
+<p class="foot">El nuevo lector Rust evita construir una copia intermedia de unos 60 MB. Se verificó la igualdad de los 59 922 608 bytes del grafo y de los pesos y sesgos de la capa de salida.</p></section>
+<section><h2 class="warn">Android físico pendiente</h2>
+<p>En el teléfono, la referencia V38 agotó la espera antes de llegar a V39. La traducción correcta de «La casa es roja» tardó 37,98 s. Se estiman 31,21 s de suspensión. Se observaron las CPU 0, 1 y 2. El estado de la pantalla quedó sin confirmar.</p>
+<details><summary>Qué cambia en el diagnóstico</summary><p>Primero se mide V39b. Si V38 agota la espera, se conservan las mediciones de V39b y se intenta su sesión bajo carga. La comparación incompleta queda identificada. El temporizador de entrega incluye la suspensión. El bloqueo temporal es opcional.</p></details></section>
+<footer>Los detalles técnicos y las instrucciones de uso están en <code>LEEME.md</code>. Las mediciones se encuentran en <code>pruebas.json</code>.</footer>
+</main></body></html>

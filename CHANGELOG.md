@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## Beta privada 1 · V42 · 2026-12-30
+
+Consulta compartida de batería y preparación anticipada del modelo. [Resultados y límites / Results and limitations](docs/V42.md). Los datos históricos siguientes corresponden a sus respectivas versiones.
+
 ## En desarrollo · cambios posteriores a v2.0.0
 
 - Studio comprueba los cambios visuales en el navegador y permite deshacerlos. Los efectos decorativos 3D se aplican al fondo por defecto.

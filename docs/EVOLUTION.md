@@ -14,7 +14,11 @@ Para cada coincidencia considera la observación más reciente. Distingue
 fallo o resultado parcial, finalización sin evidencia explícita y
 finalización con una comprobación registrada. Las métricas de tiempo,
 caracteres de contexto y rondas solo se comparan cuando ambos resultados
-tienen evidencia explícita. Las pruebas del laboratorio se cuentan aparte.
+tienen evidencia explícita. Una comprobación intermedia no certifica una
+petición con revisión pendiente o resultado parcial. Las pruebas del
+laboratorio se cuentan aparte. La referencia de medición anterior se conserva,
+pero debe guardarse una nueva base tras el cambio de criterio; no se mezclan
+puntuaciones incompatibles.
 
 Si detecta un descenso en la calidad, el informe señala una regresión.
 Sin tareas comparables, declara evidencia insuficiente. En DEM Core y

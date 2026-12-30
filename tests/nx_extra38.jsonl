@@ -1,0 +1,40 @@
+{"a": "El perro ladra.", "b": "El perro duerme.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Una taza azul.", "b": "La taza azul.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Tres nubes oscuras.", "b": "Dos nubes oscuras.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La calle brilla.", "b": "La calle reluce.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "El tren parte.", "b": "El tren llega.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La niña canta.", "b": "La niña tararea.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Ana ayuda a Luis.", "b": "Luis ayuda a Ana.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "María no leyó el informe.", "b": "María leyó el informe.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "El café enfría.", "b": "El café calienta.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Mi hermana conduce.", "b": "Mi hermana maneja.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Los músicos descansan.", "b": "Los músicos ensayan.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La plaza cierra.", "b": "La plaza abre.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Los gatos maúllan.", "b": "Los gatos hacen ruido.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La médica escucha.", "b": "La médica oye.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La ventana abierta.", "b": "La ventana cerrada.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "El partido terminó 3–1.", "b": "El partido acabó 3 a 1.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Guarda en `ventas.csv`.", "b": "Guarda en `venta.csv`.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "El río está seco.", "b": "El río lleva mucha agua.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Llovió en San Juan ayer.", "b": "Ayer llovió en San Juan.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Marcos pidió 2 cafés y 3 té.", "b": "Marcos pidió 3 cafés y 2 té.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Una mujer llamó al director desde Madrid.", "b": "Desde Madrid, una mujer llamó al director.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Van a la estación.", "b": "Vienen de la estación.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Mueve el evento del viernes al lunes.", "b": "Mueve el evento del lunes al viernes.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Precio con impuesto.", "b": "Precio sin impuesto.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "¿Hace mucho calor?", "b": "¿La temperatura es alta?", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Las llaves están sobre la mesa.", "b": "Sobre la mesa están las llaves.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Llegó el paquete.", "b": "El paquete llegó.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Actualiza el archivo A y no el B.", "b": "Actualiza el archivo B y no el A.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "La tortuga nada.", "b": "La tortuga duerme.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Los jóvenes dibujan.", "b": "Los jóvenes pintan.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Mi vecino trabaja.", "b": "Mi vecino descansa.", "language": "es", "mode": "selective", "review_facts": true}
+{"a": "Mi vecino trabaja.", "b": "Mi vecino trabaja.", "language": "es", "mode": "selective", "review_facts": true}
+{"language": "es", "mode": "translate", "text": "El cielo es gris."}
+{"language": "es", "mode": "translate", "text": "Mi hermana vive cerca de la playa."}
+{"language": "es", "mode": "translate", "text": "Abre la ventana."}
+{"language": "es", "mode": "translate", "text": "La escuela cierra los viernes."}
+{"language": "es", "mode": "translate", "text": "Tengo tres manzanas y cuatro naranjas."}
+{"language": "es", "mode": "translate", "text": "¿Cuándo sale el próximo vuelo?"}
+{"language": "es", "mode": "translate", "text": "Hay siete barcos en la bahía."}
+{"language": "es", "mode": "translate", "text": "Guardé el itinerario en la mochila."}

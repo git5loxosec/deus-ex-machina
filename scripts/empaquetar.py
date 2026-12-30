@@ -79,7 +79,9 @@ def sources():
     sample = tomllib.loads(files['config.toml.example'].decode())
     require(all(not row.get('api_key') for row in sample['providers'].values()), 'Vacía las claves del ejemplo')
     require(VERSION == V, 'La versión del kit de pruebas y Cargo.toml no coincide')
-    check_readme(files['README.md'].decode())
+    check_readme(files['README.md'].decode() + '\n' + files['GUIA-v2.md'].decode())
+    for doc in ('README.md', 'README.en.md'):
+        require(b'DEM42-Beta-Privada-1.zip' in files[doc] and b'docs/V42.md' in files[doc], doc)
     check_license(files)
     require(LEMA.encode() in files['studio/index.html'], 'Revisa la identidad en Studio')
     for path in embedded_paths(files):
@@ -91,7 +93,7 @@ def termux_sources(src):
     # La copia de Termux debe poder recompilar todos los include_str! de DEM Core.
     out = {n:v for n,v in src.items() if n.startswith(('src/','studio/','tests/','scripts/bench'))
            or n in ('Cargo.toml','Cargo.lock','config.toml.example','install.sh',
-                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md','docs/MCP.md')}
+                    'LICENSE','THIRD_PARTY_NOTICES.txt','scripts/build-android.sh','scripts/hce-local.py','scripts/s1_calibration.py','docs/DOT.md','docs/PLAN-ANDROID.md','docs/ESTUDIO.md','docs/PLUGINS.md','docs/AUDITORIA.md','docs/MCP.md','docs/HCE.md')}
     out.update((name, src[name]) for name in embedded_paths(src))
     return out
 

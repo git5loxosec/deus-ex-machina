@@ -33,6 +33,8 @@ pub struct ProviderConfig {
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct ProvidersConfig {
+    pub huggingface: Option<ProviderConfig>,
+    pub openrouter: Option<ProviderConfig>,
     pub gemini: Option<ProviderConfig>,
     pub deepseek: Option<ProviderConfig>,
     pub mimo: Option<ProviderConfig>,
@@ -57,6 +59,18 @@ impl Default for Config {
         Self {
             agent: AgentConfig::default(),
             providers: Some(ProvidersConfig {
+                huggingface: Some(ProviderConfig {
+                    enabled: false,
+                    api_key: String::new(),
+                    model: crate::gateway_policy::PREFERRED_MODEL.to_string(),
+                    endpoint: crate::gateway_policy::HF_ENDPOINT.to_string(),
+                }),
+                openrouter: Some(ProviderConfig {
+                    enabled: false,
+                    api_key: String::new(),
+                    model: "auto".into(),
+                    endpoint: crate::gateway::API.into(),
+                }),
                 gemini: Some(ProviderConfig {
                     enabled: true,
                     api_key: "".to_string(),
@@ -112,6 +126,14 @@ impl Config {
         Ok(config)
     }
 
+    pub fn get_huggingface(&self) -> Option<ProviderConfig> {
+        self.providers.as_ref().and_then(|p| p.huggingface.clone())
+    }
+
+    pub fn get_openrouter(&self) -> Option<ProviderConfig> {
+        self.providers.as_ref().and_then(|p| p.openrouter.clone())
+    }
+
     pub fn get_gemini(&self) -> Option<ProviderConfig> {
         self.providers
             .as_ref()
@@ -141,6 +163,20 @@ impl Config {
     }
 
     pub fn get_local(&self) -> Option<ProviderConfig> {
+        // Managed HCE is an ephemeral override; never persists credentials or config.
+        if std::env::var("DEM_HCE_MANAGED_LOCAL").as_deref() == Ok("1") {
+            return Some(ProviderConfig {
+                enabled: true,
+                api_key: String::new(),
+                model: match std::env::var("DEM_HCE_MANAGED_MODEL").as_deref() {
+                    Ok("qwen3-1.7b") => "qwen3-1.7b",
+                    Ok("qwen3-4b") => "qwen3-4b",
+                    _ => "qwen2.5-coder-1.5b",
+                }
+                .into(),
+                endpoint: "http://127.0.0.1:8081/v1".into(),
+            });
+        }
         self.providers
             .as_ref()
             .and_then(|p| p.local.clone())
@@ -159,6 +195,12 @@ impl Config {
         };
 
         if let Some(ref mut provs) = config.providers {
+            if crate::gateway_policy::huggingface_billing_allowed() {
+                check_and_resolve(&mut provs.huggingface, "HF_TOKEN");
+            }
+            if crate::gateway::project_routing_allowed() {
+                check_and_resolve(&mut provs.openrouter, "OPENROUTER_API_KEY");
+            }
             check_and_resolve(&mut provs.gemini, "GEMINI_API_KEY");
             check_and_resolve(&mut provs.deepseek, "DEEPSEEK_API_KEY");
             check_and_resolve(&mut provs.mimo, "MIMO_API_KEY");

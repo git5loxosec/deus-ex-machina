@@ -1,0 +1,14 @@
+{
+  "pair-int8.onnx": "92dbb5901dc128b88b3e100362393378b6d59e2ac1825af0c97d9f18e6de3a9e",
+  "tokenizer.json": "7d76a4d25ebe8f217654f1039bd991bfc96e7c2cd36e6d28aff941783ed1e9c8",
+  "source.json": "b2ba52ac2c05ead70074487e2927a7c5cb7ac94c721b63cd57cd52644553be23",
+  "vocab.json": "b074b4cca0036ade5a39ea97faabd534e1015482c480fc2cb02c6481983eb163",
+  "encoder_model_quantized.onnx": "c01e70f8455efc350831aa2af7ed187b16829241f0018ba07d1ba643a391bc18",
+  "decoder_model_merged_quantized.onnx": "4cd91ab30240d295ce907b5100826031838c672005e57e524d711122d75605fa",
+  "beto-v22-int8.onnx": "8322ad2263fb1fb3c8e0d39af5cca5d9f81a2073ad2cfc7544c12c22b59659cf",
+  "beto-v22-tokenizer.json": "ea7a58026720ba45a8a401d9f86bbe8337f2725d3b02d3a1011305c46cbbd9cd",
+  "albert-v22-int8.onnx": "beddee64a93e092abe8a8c90e518f9c9e1b537586d726ab27c2a75f2ffa7b308",
+  "albert-v22-tokenizer.json": "bbd1a065048b78f939a865f0004ab439d0589d4f06d13924530318de9e3c4fda",
+  "e5-tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+  "e5-model_quantized.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193"
+}

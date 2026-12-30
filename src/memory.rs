@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -107,6 +107,8 @@ pub struct Step {
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Run {
+    #[serde(skip_serializing_if = "crate::review::Recovery::is_empty")]
+    pub recovery: crate::review::Recovery,
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
     pub reasoning_graph: serde_json::Value,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -233,6 +235,13 @@ pub struct Pin {
     pub text: String,
 }
 
+/// One connection per local job, with independent durable commits at start
+/// and finish. No transaction or database mutex spans model inference.
+pub(crate) struct LocalStore {
+    db: Connection,
+    file: (u64, u64),
+}
+
 #[derive(Clone)]
 pub struct Memory {
     pub dir: PathBuf,
@@ -271,17 +280,38 @@ impl Memory {
         crate::journal::install(&db)?;
         Ok((m, db))
     }
-    pub(crate) fn db(&self) -> Result<Connection> {
+    fn check_db_files(&self) -> Result<()> {
         real_dir(&self.home)?;
-        let p = self.home.join("memory.db");
         for name in ["memory.db", "memory.db-wal", "memory.db-shm"] {
             if let Ok(md) = self.home.join(name).symlink_metadata() {
                 ensure!(md.is_file(), "Base de datos no válida");
             }
         }
-        let db = Connection::open(p)?;
+        Ok(())
+    }
+    pub(crate) fn db(&self) -> Result<Connection> {
+        self.check_db_files()?;
+        let db = Connection::open(self.home.join("memory.db"))?;
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         Ok(db)
+    }
+    fn db_id(&self) -> Result<(u64, u64)> {
+        self.check_db_files()?;
+        let md = self.home.join("memory.db").symlink_metadata()?;
+        ensure!(md.is_file(), "Base de datos no válida");
+        Ok((md.dev(), md.ino()))
+    }
+    pub(crate) fn local_connection(dir: PathBuf) -> Result<(Self, LocalStore)> {
+        let (mem, db) = Self::connect(dir)?;
+        let file = mem.db_id()?;
+        Ok((mem, LocalStore { db, file }))
+    }
+    pub(crate) fn last_for(&self, local: Option<&LocalStore>) -> Result<Option<Run>> {
+        if let Some(session) = local {
+            ensure!(session.file == self.db_id()?, "La memoria del proyecto cambió");
+            return Ok(Self::latest(&session.db, 1, None)?.pop());
+        }
+        self.last()
     }
     fn writer(&self) -> std::io::Result<WriteGuard> {
         let f = OpenOptions::new()
@@ -330,10 +360,13 @@ impl Memory {
     }
     // El descriptor se libera también si Android termina el proceso. Nunca se repite una acción huérfana.
     pub fn lock(&self) -> Result<WriteGuard> {
+        self.lock_for(None)
+    }
+    pub(crate) fn lock_for(&self, local: Option<&LocalStore>) -> Result<WriteGuard> {
         let f = self
             .writer()
             .context("El proyecto ya tiene una tarea en marcha")?;
-        if let Some(mut r) = self.last()? {
+        if let Some(mut r) = self.last_for(local)? {
             if r.busy() {
                 self.interrupt_run(&mut r)?;
             } else if r.status == "pending" && crate::defense::can_expire(&self.dir, &r.generation)
@@ -362,9 +395,19 @@ impl Memory {
         Ok(f)
     }
     pub fn save(&self, r: &mut Run, todo: Option<&str>) -> Result<()> {
+        self.save_for(r, todo, None)
+    }
+    pub(crate) fn save_for(&self, r: &mut Run, todo: Option<&str>, local: Option<&mut LocalStore>) -> Result<()> {
+        let mut fresh;
+        let conn = if let Some(session) = local {
+            ensure!(session.file == self.db_id()?, "La memoria del proyecto cambió");
+            &mut session.db
+        } else {
+            fresh = self.db()?;
+            &mut fresh
+        };
         crate::cognition::track(r);
         r.updated = now();
-        let mut conn = self.db()?;
         let t = conn.transaction()?;
         if !r.busy() {
             crate::agenda::persist(self, &t, r)?;
@@ -450,6 +493,15 @@ impl Memory {
         self.db()?
             .execute("INSERT OR IGNORE INTO pins(text) VALUES(?)", [text])?;
         Ok(())
+    }
+    pub fn revise40(&self,id:i64,text:&str)->Result<()> {
+        let text=text.trim();
+        ensure!(!text.is_empty() && text.chars().count()<=320 && !sensitive(text),"Nota inválida");
+        let mut db=self.db()?;
+        let tx=db.transaction()?;
+        ensure!(tx.execute("DELETE FROM pins WHERE id=?1",[id])?==1,"Nota ausente");
+        tx.execute("INSERT INTO pins(text) VALUES(?1)",[text])?;
+        tx.commit()?; Ok(())
     }
     pub fn forget(&self, id: i64) -> Result<()> {
         ensure!(
@@ -710,7 +762,8 @@ fn completed_procedure(run: &Run) -> Vec<String> {
 }
 
 fn verified_experience(run: &Run) -> Option<serde_json::Value> {
-    if run.status != "done"
+    if crate::evolution::quality(run) != 2
+        || !crate::review::pending(run).is_empty()
         || run.goal.trim().is_empty()
         || run.evidence.trim().is_empty()
         || sensitive(&run.goal)
@@ -932,6 +985,11 @@ mod context_tests {
             status: "done".into(),
             goal: "Comprobar compilación".into(),
             evidence: "Prueba registrada".into(),
+            steps: vec![Step {
+                tool: "check".into(),
+                state: "done".into(),
+                ..Step::default()
+            }],
             ..Run::default()
         };
         db.execute(
@@ -1036,8 +1094,20 @@ mod context_tests {
         };
         assert!(verified_experience(&run).is_none());
         run.evidence = "Prueba registrada".into();
-        let experience = verified_experience(&run).unwrap();
-        assert_eq!(experience["pasos_completados"], serde_json::json!([]));
+        assert!(verified_experience(&run).is_none()); // Text alone is not evidence.
+        run.steps.push(Step {
+            tool: "check".into(),
+            state: "done".into(),
+            label: "Comprobar".into(),
+            ..Step::default()
+        });
+        assert!(verified_experience(&run).is_some());
+        run.evidence = "Resultado parcial".into();
+        assert!(verified_experience(&run).is_none());
+        run.evidence = "Prueba registrada".into();
+        run.objective.needs_review = true;
+        assert!(verified_experience(&run).is_none());
+        run.objective.needs_review = false;
         run.status = "failed".into();
         assert!(verified_experience(&run).is_none());
     }

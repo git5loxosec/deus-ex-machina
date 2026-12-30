@@ -3,6 +3,7 @@ use crate::projects;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -43,13 +44,23 @@ impl Session {
                 .take((MAX_MESSAGE + 1) as u64)
                 .read_until(b'\n', &mut line)
                 .await?;
-            ensure!(count > 0, "El servidor MCP cerró la conexión.");
+            if count == 0 {
+                return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+            }
             ensure!(
                 count <= MAX_MESSAGE && line.ends_with(b"\n"),
                 "Mensaje MCP incompleto o demasiado grande."
             );
             let reply: Value = serde_json::from_slice(&line)?;
             ensure!(reply["jsonrpc"] == "2.0", "Respuesta JSON-RPC inválida.");
+            if reply.get("method").is_some() {
+                ensure!(
+                    reply["method"].is_string()
+                        && reply.get("result").is_none()
+                        && reply.get("error").is_none(),
+                    "Mensaje MCP ambiguo"
+                );
+            }
             if let Some(method) = reply["method"].as_str() {
                 if let Some(request_id) = reply.get("id") {
                     let response = if method == "ping" {
@@ -79,7 +90,7 @@ impl Session {
         bail!("Demasiados mensajes MCP antes de la respuesta.")
     }
 
-    async fn initialize(&mut self) -> Result<()> {
+    async fn initialize(&mut self) -> Result<String> {
         let reply = self
             .request(
                 "initialize",
@@ -95,29 +106,61 @@ impl Session {
             "El servidor no ofrece herramientas en una versión MCP compatible."
         );
         self.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
-            .await
+            .await?;
+        Ok(reply["protocolVersion"].as_str().unwrap().to_owned())
     }
 
-    async fn discover_read_tool(&mut self) -> Result<()> {
+    async fn discover_read_tool(&mut self) -> Result<(usize, usize)> {
         let mut params = json!({});
-        for _ in 0..8 {
+        let mut cursors = BTreeSet::new();
+        let mut count = 0usize;
+        let mut found = false;
+        for pages in 1..=8 {
             let page = self.request("tools/list", params).await?;
             let tools = page["tools"]
                 .as_array()
                 .context("Lista de herramientas inválida.")?;
-            if tools.iter().any(|tool| {
-                tool["name"] == TOOL
-                    && tool["inputSchema"]["properties"]["path"]["type"] == "string"
-            }) {
-                return Ok(());
+            ensure!(tools.len() <= 128, "Página MCP demasiado grande.");
+            count += tools.len();
+            for tool in tools {
+                // Never use or pass through descriptions, instructions, or arbitrary tools.
+                if tool["name"] != TOOL {
+                    continue;
+                }
+                ensure!(!found, "Herramienta MCP duplicada.");
+                let schema = &tool["inputSchema"];
+                ensure!(
+                    schema["type"] == "object"
+                        && schema["properties"]["path"]["type"] == "string"
+                        && schema["required"]
+                            .as_array()
+                            .is_some_and(|keys| keys.len() == 1
+                                && keys.first().is_some_and(|key| key == "path")),
+                    "Esquema incompatible para read_text_file."
+                );
+                found = true;
             }
-            let Some(cursor) = page["nextCursor"].as_str() else {
-                break;
-            };
-            ensure!(cursor.len() <= 2048, "Cursor MCP demasiado grande.");
-            params = json!({"cursor":cursor});
+            match page.get("nextCursor") {
+                None | Some(Value::Null) => {
+                    ensure!(
+                        found,
+                        "El servidor no ofrece read_text_file con un argumento path compatible."
+                    );
+                    return Ok((pages, count));
+                }
+                Some(Value::String(cursor)) => {
+                    ensure!(
+                        !cursor.is_empty()
+                            && cursor.len() <= 2048
+                            && cursors.insert(cursor.to_owned()),
+                        "Cursor MCP inválido o repetido."
+                    );
+                    params = json!({"cursor":cursor});
+                }
+                _ => bail!("Cursor MCP inválido."),
+            }
         }
-        bail!("El servidor no ofrece read_text_file con un argumento path compatible.")
+        bail!("El inventario MCP supera el límite de páginas.")
     }
 
     async fn read(&mut self, path: &Path) -> Result<Value> {
@@ -126,7 +169,9 @@ impl Session {
             .request("tools/call", json!({"name":TOOL,"arguments":{"path":path}}))
             .await?;
         ensure!(
-            reply["isError"] != true,
+            reply
+                .get("isError")
+                .is_none_or(|v| v.as_bool() == Some(false)),
             "El servidor MCP no pudo leer el documento."
         );
         let content = reply["content"]
@@ -155,16 +200,51 @@ fn configured_path(key: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub async fn cli(project: &Path, argument: &str) -> Result<Value> {
+type Identity = (PathBuf, PathBuf, PathBuf);
+struct Live {
+    key: Identity,
+    child: tokio::process::Child,
+    session: Session,
+    protocol: String,
+    lease: std::time::Instant,
+}
+static LIVE: tokio::sync::Mutex<Option<Live>> = tokio::sync::Mutex::const_new(None);
+const TTL: Duration = Duration::from_secs(30);
+
+fn transport41(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>().is_some_and(|err| {
+        matches!(
+            err.kind(),
+            std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::ConnectionReset
+        )
+    })
+}
+pub async fn cli(project: &Path, argument: &str, interactive: bool) -> Result<Value> {
     let root = project.join("mcp-docs");
+    let batch = argument.strip_prefix("lote ");
     let relative = argument.strip_prefix("leer ");
     ensure!(
-        argument == "herramientas" || relative.is_some(),
-        "Usa :mcp herramientas o :mcp leer RUTA."
+        matches!(argument, "herramientas" | "diagnostico") || relative.is_some() || batch.is_some(),
+        "Usa :mcp herramientas, :mcp diagnostico o :mcp leer RUTA."
     );
     projects::real_dir(&root).context("Crea mcp-docs dentro de este proyecto.")?;
     let root = root.canonicalize()?;
-    let document = if let Some(relative) = relative {
+    let paths: Vec<String> = match batch {
+        Some(array) => {
+            let paths: Vec<String> = serde_json::from_str(array)?;
+            ensure!(
+                (1..=4).contains(&paths.len()),
+                "Usa de uno a cuatro archivos."
+            );
+            paths
+        }
+        None => relative.map(String::from).into_iter().collect(),
+    };
+    let mut documents = Vec::new();
+    for name in &paths {
+        let relative = name.as_str();
         ensure!(
             matches!(
                 Path::new(relative).extension().and_then(|ext| ext.to_str()),
@@ -178,51 +258,122 @@ pub async fn cli(project: &Path, argument: &str) -> Result<Value> {
             std::str::from_utf8(&data).is_ok(),
             "Se requiere texto UTF-8."
         );
-        Some(path)
-    } else {
-        None
-    };
+        documents.push((path, data));
+    }
     let node = configured_path("DEM_MCP_NODE")?;
     let server = configured_path("DEM_MCP_FILESYSTEM")?;
-    let mut server_process = Command::new(node)
-        .arg(server)
-        .arg(&root)
-        .current_dir(&root)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .context("No se pudo iniciar el servidor MCP configurado.")?;
-    let mut session = Session {
-        input: server_process
-            .stdin
-            .take()
-            .context("MCP stdin no disponible.")?,
-        output: BufReader::new(
-            server_process
-                .stdout
-                .take()
-                .context("MCP stdout no disponible.")?,
-        ),
-        next_id: 1,
-    };
-    let result = tokio::time::timeout(Duration::from_secs(12), async {
-        session.initialize().await?;
-        session.discover_read_tool().await?;
-        match document {
-            Some(path) => session.read(&path).await,
+    let key = (root.clone(), node.clone(), server.clone());
+    let mut lock = LIVE.lock().await;
+    let mut old = lock
+        .take()
+        .filter(|p| interactive && p.key == key && p.lease.elapsed() < TTL);
+    let request = async {
+        for attempt in 0..2 {
+            let mut live = if let Some(old) = old.take() {
+                old
+            } else {
+                let mut server_process = Command::new(&node)
+                    .arg(&server)
+                    .arg(&root)
+                    .current_dir(&root)
+                    .env_clear()
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .kill_on_drop(true)
+                    .spawn()
+                    .context("No se pudo iniciar el servidor MCP configurado.")?;
+                let mut session = Session {
+                    input: server_process
+                        .stdin
+                        .take()
+                        .context("MCP stdin no disponible.")?,
+                    output: BufReader::new(
+                        server_process
+                            .stdout
+                            .take()
+                            .context("MCP stdout no disponible.")?,
+                    ),
+                    next_id: 1,
+                };
+
+                let protocol = match session.initialize().await {
+                    Err(e) if attempt == 0 && transport41(&e) => continue,
+                    result => result?,
+                };
+                Live {
+                    key: key.clone(),
+                    child: server_process,
+                    session,
+                    protocol,
+                    lease: std::time::Instant::now(),
+                }
+            };
+            let result:Result<Value>=async{
+        let protocol=&live.protocol;
+        let session=&mut live.session;
+        let (pages, count) = session.discover_read_tool().await?;
+        let mut results=Vec::new();
+        for (path,before) in &documents {
+                let result = session.read(&path).await?;
+                // A trusted stdio server still cannot silently substitute
+                // different document contents or mask a concurrent change.
+                let relative = path.strip_prefix(&root)?.to_str().context("Ruta MCP no UTF-8.")?;
+                let verified = projects::resolve(&root, relative)?;
+                ensure!(&verified == path && &projects::bytes(&verified, MAX_FILE)? == before,
+                        "El documento MCP cambió durante la lectura.");
+                ensure!(result["text"].as_str().is_some_and(|t| t.as_bytes() == before),
+                        "La respuesta MCP no coincide con el documento local.");
+                results.push(result);
+        }
+        if batch.is_some(){return Ok(json!({"documents":results,"verified":true}));}
+        match results.pop(){
+            Some(r)=>Ok(r),
+            None if argument == "diagnostico" => Ok(json!({"transport":"stdio","protocol":protocol,"tools":[TOOL],"pages":pages,"discovered_count":count,"ignored_count":count.saturating_sub(1),"scope":"explicit project-local read only","server_trust":"explicitly configured trusted process","os_sandbox":false,"autonomous_execution":false})),
             None => Ok(json!({"transport":"stdio","tools":[TOOL]})),
         }
-    })
-    .await;
-    drop(session);
-    if tokio::time::timeout(Duration::from_millis(500), server_process.wait())
+        }.await;
+            if let Err(ref err) = result {
+                // Retry only idempotent reads after loss of the transport.
+                // Never retry bad schemas, tool errors or a mismatched receipt.
+                if attempt == 0 && transport41(err) {
+                    continue;
+                }
+            } else {
+                // Check all earlier documents again after the last response.
+                for (path, before) in &documents {
+                    let rel = path
+                        .strip_prefix(&root)?
+                        .to_str()
+                        .context("Ruta no UTF-8")?;
+                    ensure!(
+                        &projects::resolve(&root, rel)? == path
+                            && &projects::bytes(path, MAX_FILE)? == before,
+                        "El lote cambió durante la lectura"
+                    );
+                }
+                if interactive {
+                    let token = std::time::Instant::now();
+                    live.lease = token;
+                    *lock = Some(live);
+                    tokio::spawn(async move {
+                        tokio::time::sleep(TTL).await;
+                        let mut guard = LIVE.lock().await;
+                        if guard.as_ref().is_some_and(|p| p.lease == token) {
+                            guard.take();
+                        }
+                    });
+                } else {
+                    drop(live.session);
+                    let _ =
+                        tokio::time::timeout(Duration::from_millis(500), live.child.wait()).await;
+                }
+            }
+            return result;
+        }
+        bail!("Transporte MCP cerrado")
+    };
+    tokio::time::timeout(Duration::from_secs(12), request)
         .await
-        .is_err()
-    {
-        let _ = server_process.kill().await;
-    }
-    result.context("El servidor MCP superó el tiempo de espera.")?
+        .context("El servidor MCP superó el tiempo de espera.")?
 }
