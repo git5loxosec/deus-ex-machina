@@ -116,7 +116,7 @@ def main():
         env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH", "TZ") if k in os.environ}
         env.update(HOME=d, XDG_CONFIG_HOME=str(root / "cfg"),
                    DEM_WORKSPACE=str(root / "work"), NO_PROXY="127.0.0.1")
-        providers = ("gemini", "deepseek", "mimo", "openai")
+        providers = ("gemini", "deepseek", "mimo", "openai", "nvidia")
         def write(legacy=(), local=False, hf=False):
             cfg.write_text("[providers]\n" + "".join(
                 f'[providers.{name}]\nenabled=true\napi_key="fixture-not-a-real-key"\n'

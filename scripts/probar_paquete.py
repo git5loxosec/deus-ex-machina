@@ -60,6 +60,11 @@ class Publicacion(unittest.TestCase):
         pkg.check_readme(text)
         pkg.check_readme(self.readme)
 
+    def test_descarga_de_beta_publica_junto_a_la_estable(self):
+        beta_asset = f'{pkg.REPO}/releases/download/v42-beta.1/DEM42-Beta-Privada-1.zip'
+        self.assertIn(beta_asset, self.readme)
+        pkg.check_readme(self.readme)
+
     def test_version_incoherente(self):
         with self.assertRaises(ValueError):
             pkg.check_readme(self.readme + '\nDEM v99.99.99')

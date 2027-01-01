@@ -44,9 +44,10 @@ def check_readme(text):
     # La etiqueta y el activo son el contrato de la descarga. La prosa puede cambiar.
     tag = f'{REPO}/releases/tag/v{VERSION}'
     asset = f'{REPO}/releases/download/v{VERSION}/{PREFIX}{ANDROID}.zip'
+    beta_asset = f'{REPO}/releases/download/v42-beta.1/DEM42-Beta-Privada-1.zip'
     urls = set(re.findall(r'https://[^\s<>"\')]+', text))
     require(asset in urls and tag in urls, 'Revisa la descarga de Termux y la etiqueta pública')
-    require(all(url == asset for url in urls if url.startswith(REPO + '/releases/download/')),
+    require(all(url in {asset, beta_asset} for url in urls if url.startswith(REPO + '/releases/download/')),
             'Hay enlaces de descarga que no pertenecen al paquete publicado')
     require({HITS, HITS+'.svg'} <= urls, 'Falta el contador original de visitas')
     versions = set(re.findall(r'\bv(\d+\.\d+\.\d+)\b', text))

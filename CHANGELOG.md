@@ -6,6 +6,10 @@ Consulta compartida de batería y preparación anticipada del modelo. [Resultado
 
 ## En desarrollo · cambios posteriores a v2.0.0
 
+- Se amplía la compatibilidad de OpenRouter con modelos gratuitos que no admiten salida JSON y se añade NVIDIA NIM. Google AI Studio se configura mediante Gemini; Hugging Face conserva su autorización explícita de facturación.
+- La defensa bloquea solo la acción fuera de alcance, explica el motivo al modelo y permite replanificar sin pausar los proveedores. La protección de integridad y las aprobaciones siguen siendo independientes.
+- El contexto de continuidad incluye hasta 12 turnos. Una tarea bloqueada puede retomarse sin perder su hilo.
+- La verificación del paquete reconoce tanto la descarga estable como el ZIP beta pública ya publicado sin aceptar enlaces de descarga desconocidos.
 - Studio comprueba los cambios visuales en el navegador y permite deshacerlos. Los efectos decorativos 3D se aplican al fondo por defecto.
 - La agenda conserva tareas y dependencias por proyecto. El [planificador experimental](docs/COGNICION.md) registra cómo se relacionan los pasos.
 - El [cliente MCP](docs/MCP.md) descubre la herramienta de lectura de Filesystem y consulta archivos Markdown y TXT desde la terminal.

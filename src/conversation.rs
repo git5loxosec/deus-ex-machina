@@ -162,7 +162,7 @@ fn untouched(prior: &Run) -> bool {
         && prior.steps.iter().all(|s| {
             matches!(
                 s.tool.as_str(),
-                "list_dir" | "read_file" | "search" | "check" | "ui_inspect"
+                "list_dir" | "read_file" | "search" | "check" | "ui_inspect" | "defense"
             )
         })
 }

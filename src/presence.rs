@@ -301,7 +301,9 @@ impl Presence {
         let (mut run, proposal, share) = match input {
             Request::Query(raw) => {
                 ensure!(
-                    !memory.last_for(local.as_ref())?.is_some_and(|r| r.status == "pending"),
+                    !memory
+                        .last_for(local.as_ref())?
+                        .is_some_and(|r| r.status == "pending"),
                     "Revisa primero el plan pendiente."
                 );
                 let q = raw
@@ -319,14 +321,23 @@ impl Presence {
                 );
                 let bilingual = crate::nx_studio::matches_request(q);
                 ensure!(
-                    bilingual || crate::plugins::intent(q).is_none()
-                        && !crate::agenda::in_project(&self.store, q)?
-                            .is_some_and(|(_, task)| crate::plugins::intent(&task).is_some()),
+                    bilingual
+                        || crate::plugins::intent(q).is_none()
+                            && !crate::agenda::in_project(&self.store, q)?
+                                .is_some_and(|(_, task)| crate::plugins::intent(&task).is_some()),
                     "Abre Plugins para consultar este servicio directamente."
                 );
-                let title = if bilingual { None } else { crate::agenda::title_reply(&memory, q)? };
+                let title = if bilingual {
+                    None
+                } else {
+                    crate::agenda::title_reply(&memory, q)?
+                };
                 let q = title.as_deref().unwrap_or(q);
-                let selected = if bilingual { None } else { crate::agenda::select(&memory, q)? };
+                let selected = if bilingual {
+                    None
+                } else {
+                    crate::agenda::select(&memory, q)?
+                };
                 let q = selected.as_ref().map_or(q, |(_, v)| v.as_str());
                 let response = q
                     .strip_prefix(":responder ")
@@ -381,7 +392,11 @@ impl Presence {
                     .map(|(id, _)| id)
                     .or_else(|| previous.as_ref().and_then(|prev| prev.task_id));
                 run.resume_id = previous.map(|prev| prev.id);
-                if !bilingual && run.task_id.is_none() && run.resume_id.is_none() && raw.trim() == run.prompt {
+                if !bilingual
+                    && run.task_id.is_none()
+                    && run.resume_id.is_none()
+                    && raw.trim() == run.prompt
+                {
                     if let Some(reaction) = crate::reaction::decide(&memory, &run.prompt)? {
                         run.provider = "Local".into();
                         run.goal = "Conversación".into();
@@ -566,7 +581,10 @@ impl Presence {
     ) -> Result<Option<Proposal>> {
         crate::defense::status(&self.store.root)?.check(&r.generation)?;
         if proposal.is_none() {
-            if r.task_id.is_none() && r.resume_id.is_none() && crate::nx_studio::matches_request(&r.prompt) {
+            if r.task_id.is_none()
+                && r.resume_id.is_none()
+                && crate::nx_studio::matches_request(&r.prompt)
+            {
                 crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
                 crate::nx_studio::handle(r, stop).await?;
                 crate::defense::status(&self.store.root)?.check_model(&r.generation)?;
@@ -1097,6 +1115,7 @@ impl Presence {
         let mut previous = String::new();
         let mut seen_reads = crate::review::Reads::default();
         let mut studied = std::collections::HashSet::new();
+        let mut blocked_scope_actions = 0u8;
 
         let compact_file = crate::hce::enabled()
             && std::env::var("DEM_HCE_NX").as_deref() == Ok("1")
@@ -1346,7 +1365,26 @@ impl Presence {
                 .any(|a| !crate::defense::user_scope(&r.prompt, a))
             {
                 crate::defense::reject_scope(&self.store.root, &r.generation)?;
-                bail!("Defensa local · El modelo solicitó una operación de terminal que queda fuera de la tarea. No se concedió acceso.");
+                blocked_scope_actions = blocked_scope_actions.saturating_add(1);
+                r.steps.push(crate::memory::Step {
+                    tool: "defense".into(),
+                    label: "Operación fuera del pedido bloqueada".into(),
+                    state: "blocked".into(),
+                    output: "La defensa local bloqueó la operación antes de ejecutarla. Se conservan el objetivo y el hilo.".into(),
+                });
+                if blocked_scope_actions <= 2 && r.rounds < 8 {
+                    correction = "La defensa local bloqueó la operación de terminal de tu plan antes de ejecutarla: la petición del usuario no la autoriza. La solicitud bloqueada está registrada en resultados_recientes. Mantén el objetivo y el contexto de esta conversación; replantea con acciones pertinentes al pedido, o responde explicando qué falta. No vuelvas a proponer la operación bloqueada.".into();
+                    r.status = "planning".into();
+                    m.save(r, None)?;
+                    continue;
+                }
+                r.evidence = "Resultado parcial".into();
+                r.goal = clip(&clean(&plan.goal), 240);
+                r.criteria.push(
+                    "Defensa local: operación de terminal no autorizada; no se ejecutó.".into(),
+                );
+                r.reply = format!("No ejecuté la operación de terminal porque no estaba autorizada por tu pedido. Conservé la conversación, el objetivo y el motivo del bloqueo. La defensa sigue activa. Corrige el pedido y retoma con :continue {}.", r.id);
+                return Ok(None);
             }
             if concise && !plan.actions.is_empty() {
                 ensure!(
