@@ -413,6 +413,20 @@ pub(crate) fn paid_inference_allowed() -> bool {
     active_cost_policy() == CostPolicy::Configured
 }
 
+fn no_provider_message() -> &'static str {
+    match active_cost_policy() {
+        CostPolicy::LocalOnly => {
+            "No hay proveedor activo: DEM_LOCAL_ONLY=1 o DEM_COST_POLICY=local-only bloquea los modelos remotos. Configura Ollama o llama.cpp en loopback, o retira el modo local para usar un proveedor externo."
+        }
+        CostPolicy::FreeOnly => {
+            "No hay proveedor activo en free-only. OpenRouter requiere DEM_OPENROUTER_SHARE_PROJECT_CONTEXT=1 y un modelo :free; con model=\"auto\", define DEM_OPENROUTER_FREE_MODELS. También puedes configurar un modelo local."
+        }
+        CostPolicy::Configured => {
+            "No hay proveedor activo. Revisa enabled, modelo y credenciales en ~/.config/dem/config.toml. Hugging Face además requiere DEM_ALLOW_PAID_HF=1; OpenRouter requiere consentimiento de contexto."
+        }
+    }
+}
+
 fn inference_allowed(family: &str, endpoint: &str, policy: CostPolicy) -> bool {
     if policy == CostPolicy::Configured {
         return true;
@@ -523,6 +537,7 @@ impl Router {
         for (family, c, default) in [
             ("HuggingFace", huggingface, defaults.get_huggingface()),
             ("OpenRouter", openrouter, defaults.get_openrouter()),
+            ("NVIDIA NIM", conf.get_nvidia(), defaults.get_nvidia()),
             ("Gemini", conf.get_gemini(), defaults.get_gemini()),
             ("DeepSeek", conf.get_deepseek(), defaults.get_deepseek()),
             ("MiMo", conf.get_mimo(), defaults.get_mimo()),
@@ -547,6 +562,10 @@ impl Router {
                 if !inference_allowed(family, &cfg.endpoint, active_cost_policy()) {
                     continue;
                 }
+                ensure!(
+                    family != "NVIDIA NIM" || !cfg.model.trim().is_empty(),
+                    "NVIDIA NIM requiere el ID exacto del modelo habilitado en tu cuenta."
+                );
                 let family =
                     if family == "Ollama" && cfg.endpoint.trim_end_matches('/').ends_with("/v1") {
                         let parsed = reqwest::Url::parse(&cfg.endpoint)?;
@@ -616,10 +635,7 @@ impl Router {
             .await
     }
     pub async fn diagnose(&self) -> Result<String> {
-        let model = self
-            .models
-            .first()
-            .context("Configura un proveedor en ~/.config/dem/config.toml")?;
+        let model = self.models.first().context(no_provider_message())?;
         self.diagnose_model(model).await
     }
     pub(crate) async fn diagnose_gemini(&self) -> Result<String> {
@@ -918,6 +934,7 @@ mod cost_policy_tests {
             "DeepSeek",
             "MiMo",
             "OpenAI",
+            "NVIDIA NIM",
             "HuggingFace",
             "other",
         ] {

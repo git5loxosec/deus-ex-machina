@@ -282,16 +282,13 @@ impl FreePayload<'_> {
                     .saturating_add(3072);
                 ensure!(minimum <= 262144, "Contexto excede el presupuesto gratuito");
                 // A configured list is an explicit priority list, not benchmark qualification.
-                let (ids, _) = crate::gateway_policy::eligible_catalog(
-                    catalog,
-                    minimum as u64,
-                    &["response_format".into()],
-                )?;
+                let (ids, _) =
+                    crate::gateway_policy::eligible_catalog(catalog, minimum as u64, &[])?;
                 Ok(candidates.iter().find(|id| ids.contains(id)).cloned())
             }
         }
     }
-    fn request(&self, model: &str) -> Value {
+    fn request(&self, model: &str, catalog: &Value) -> Value {
         match self {
             Self::Diagnostic => request(model),
             Self::Project { system, input, .. } => {
@@ -299,7 +296,13 @@ impl FreePayload<'_> {
                 body["messages"] =
                     json!([{"role":"system","content":system},{"role":"user","content":input}]);
                 body["max_tokens"] = json!(2048);
-                body["response_format"] = json!({"type":"json_object"});
+                if catalog_model(catalog, model).is_some_and(|row| {
+                    row["supported_parameters"]
+                        .as_array()
+                        .is_some_and(|parameters| parameters.iter().any(|p| p == "response_format"))
+                }) {
+                    body["response_format"] = json!({"type":"json_object"});
+                }
                 body
             }
         }
@@ -370,7 +373,7 @@ where
         reqwest::Method::POST,
         "/chat/completions",
         p.key,
-        Some(&payload.request(&candidate)),
+        Some(&payload.request(&candidate, &v)),
     )?;
     guard()?;
     if !q.check(SCOPE, now()?, true)? {
@@ -967,6 +970,7 @@ mod tests {
         );
         assert_eq!(body["provider"]["data_collection"], "deny");
         assert!(body.get("tools").is_none() && body.get("plugins").is_none());
+        assert_eq!(body["response_format"], json!({"type":"json_object"}));
         assert!(!q.check(SCOPE, 101, false).unwrap());
         for (key, value) in [
             ("model", json!("synthetic/other:free")),
@@ -991,6 +995,28 @@ mod tests {
         )
         .unwrap()
         .is_none());
+    }
+
+    #[test]
+    fn project_supports_free_models_without_json_mode() {
+        let mut row = sample_model();
+        row["id"] = json!("synthetic/plain:free");
+        row["context_length"] = json!(8192);
+        row["supported_parameters"] = json!(["max_tokens"]);
+        let catalog = json!({"data":[row]});
+        let candidates = vec!["synthetic/plain:free".to_owned()];
+        let payload = FreePayload::Project {
+            system: "fixed system fixture",
+            input: "synthetic task",
+            candidates: &candidates,
+        };
+
+        let selected = payload.select("auto", &catalog).unwrap().unwrap();
+        assert_eq!(selected, "synthetic/plain:free");
+        assert!(payload
+            .request(&selected, &catalog)
+            .get("response_format")
+            .is_none());
     }
 
     #[test]

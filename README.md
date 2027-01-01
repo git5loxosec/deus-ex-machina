@@ -32,6 +32,8 @@ Un proyecto puede durar cientos de conversaciones. Si hoy falla una compilación
 
 Inspecciona archivos, organiza tareas y ejecuta comandos con los permisos del proceso. Modifica componentes de Studio y recupera una revisión anterior. Indexa libros en la [biblioteca de estudio](docs/ESTUDIO.md). Prueba el [cliente MCP experimental](docs/MCP.md) con un servidor local de archivos configurado. Los [plugins externos](docs/PLUGINS.md) requieren configuración y pueden usar la red. La actividad continua en segundo plano y la mejora autónoma general siguen siendo metas de investigación.
 
+DEM admite proveedores locales y remotos configurables: OpenRouter, Hugging Face, NVIDIA NIM y Google AI Studio (Gemini). Las rutas gratuitas, el consentimiento para compartir contexto y la política de costes se verifican por separado; consulta la [guía de configuración](docs/GUIA.md#conectar-un-modelo) antes de habilitar una API.
+
 ## Instalar V42 en Termux
 
 Usa Android ARM64 sin root, Termux y Termux:API del mismo origen y unos 1,4 GB libres. El comando descarga la beta pública, comprueba su SHA-256 y abre Studio. Conserva el nombre original del ZIP para que el instalador lo encuentre. Usa un proyecto de prueba y mantén privada la URL de sesión.

@@ -1040,19 +1040,35 @@ fn pausa_de_modelos_por_ventana_y_generacion() {
     assert!(reject_scope(&d.0, "anterior").is_err());
     reject_scope(&d.0, &id).unwrap();
     reject_scope(&d.0, &id).unwrap();
-    assert!(reject_scope(&d.0, &id).is_err());
+    reject_scope(&d.0, &id).unwrap();
     let s = status(&d.0).unwrap();
-    assert!(s.model_hold);
     assert!(s.check(&id).is_ok());
-    assert!(s.check_model(&id).is_err());
+    assert!(s.check_model(&id).is_ok());
+    assert_eq!(s.events.len(), 3);
     pause(&d.0, "Prueba").unwrap();
     assert!(resume_models(&d.0).is_err());
     recover(&d.0).unwrap();
-    assert!(status(&d.0).unwrap().model_hold);
-    resume_models(&d.0).unwrap();
     let s = status(&d.0).unwrap();
     assert!(s.check_model(&s.generation).is_ok());
     assert!(s.check(&id).is_err());
+}
+
+#[test]
+fn migracion_retires_pausa_global_heredada_sin_reabrir_la_defensa() {
+    let d = Temp::new();
+    crate::defense::init(&d.0).unwrap();
+    let path = d.0.join(".proteccion42.json");
+    let mut saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    saved["model_hold"] = true.into();
+    saved["strikes"] = serde_json::json!([1, 2, 3]);
+    fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    crate::defense::init(&d.0).unwrap();
+    let status = crate::defense::status(&d.0).unwrap();
+    assert!(!status.model_hold);
+    assert!(status.reason.is_empty());
+    assert!(status.summary().contains("pausa global"));
+    assert!(status.check_model(&status.generation).is_ok());
 }
 
 #[test]
@@ -2009,6 +2025,7 @@ fn retoma_objetivo_real_tras_reabrir_sin_reautorizar() {
         assert!(matches!(kind, Intent::Model), "{text}");
         assert_eq!(parent.unwrap().id, r.id);
     }
+
     assert!(crate::conversation::follow(STUDIO, "Sí", &t.memory(), None)
         .unwrap()
         .is_some());
@@ -2036,4 +2053,54 @@ fn retoma_objetivo_real_tras_reabrir_sin_reautorizar() {
     assert!(crate::conversation::follow(STUDIO, "Adelante", &m, None)
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn checkpoint_conserva_hasta_doce_turnos_del_hilo() {
+    let t = Temp::new();
+    let m = t.memory();
+    let mut previous = Run::new("Inicio del hilo", "fallback", ".").unwrap();
+    previous.finish("done", "Respuesta inicial");
+    m.save(&mut previous, None).unwrap();
+    for n in 1..=8 {
+        let mut next = Run::new(&format!("Turno {n}"), "fallback", ".").unwrap();
+        next.resume_id = Some(previous.id.clone());
+        next.finish("done", &format!("Respuesta {n}"));
+        m.save(&mut next, None).unwrap();
+        previous = next;
+    }
+
+    let related = crate::journal::related(&m, &previous.id).unwrap();
+    assert_eq!(related.len(), 9);
+    assert_eq!(related[0]["mensaje"], "Inicio del hilo");
+    assert_eq!(related.last().unwrap()["mensaje"], "Turno 8");
+}
+
+#[test]
+fn una_operacion_bloqueada_conserva_la_continuidad_para_retomar() {
+    use crate::{continuity, intent::Intent};
+    let t = Temp::new();
+    let mut run = Run::new(
+        "Crea un botón para guardar las notas del proyecto",
+        "fallback",
+        ".",
+    )
+    .unwrap();
+    run.goal = "Guardar notas del proyecto".into();
+    run.steps.push(crate::memory::Step {
+        tool: "defense".into(),
+        label: "Operación fuera del pedido bloqueada".into(),
+        state: "blocked".into(),
+        output: "La defensa local bloqueó la operación antes de ejecutarla.".into(),
+    });
+    run.finish(
+        "partial",
+        "No ejecuté la operación no autorizada. Usa :continue para retomar.",
+    );
+    t.memory().save(&mut run, None).unwrap();
+
+    let (intent, parent) =
+        continuity::resolve(STUDIO, "Continúa", &t.memory(), None, true).unwrap();
+    assert!(matches!(intent, Intent::Model));
+    assert_eq!(parent.unwrap().id, run.id);
 }

@@ -35,6 +35,7 @@ pub struct ProviderConfig {
 pub struct ProvidersConfig {
     pub huggingface: Option<ProviderConfig>,
     pub openrouter: Option<ProviderConfig>,
+    pub nvidia: Option<ProviderConfig>,
     pub gemini: Option<ProviderConfig>,
     pub deepseek: Option<ProviderConfig>,
     pub mimo: Option<ProviderConfig>,
@@ -70,6 +71,12 @@ impl Default for Config {
                     api_key: String::new(),
                     model: "auto".into(),
                     endpoint: crate::gateway::API.into(),
+                }),
+                nvidia: Some(ProviderConfig {
+                    enabled: false,
+                    api_key: String::new(),
+                    model: String::new(),
+                    endpoint: "https://integrate.api.nvidia.com/v1".into(),
                 }),
                 gemini: Some(ProviderConfig {
                     enabled: true,
@@ -132,6 +139,10 @@ impl Config {
 
     pub fn get_openrouter(&self) -> Option<ProviderConfig> {
         self.providers.as_ref().and_then(|p| p.openrouter.clone())
+    }
+
+    pub fn get_nvidia(&self) -> Option<ProviderConfig> {
+        self.providers.as_ref().and_then(|p| p.nvidia.clone())
     }
 
     pub fn get_gemini(&self) -> Option<ProviderConfig> {
@@ -200,6 +211,9 @@ impl Config {
             }
             if crate::gateway::project_routing_allowed() {
                 check_and_resolve(&mut provs.openrouter, "OPENROUTER_API_KEY");
+            }
+            if crate::router::paid_inference_allowed() {
+                check_and_resolve(&mut provs.nvidia, "NVIDIA_API_KEY");
             }
             check_and_resolve(&mut provs.gemini, "GEMINI_API_KEY");
             check_and_resolve(&mut provs.deepseek, "DEEPSEEK_API_KEY");

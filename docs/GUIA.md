@@ -174,8 +174,8 @@ DEM responde en dos niveles. El primero deja disponible el trabajo local. El seg
 
 | Suceso | Respuesta de DEM |
 |---|---|
-| El plan del modelo pide Bash, un cambio de directorio o una operación de compilación sin indicios de que lo hayas solicitado | Rechaza el plan y registra el motivo. El filtro usa señales del texto, omite las etiquetas entre comillas y separa las referencias adjuntas. Una autorización de ejecución sigue siendo necesaria. |
-| Tres rechazos de alcance en menos de 120 segundos | Pausa el envío de nuevas tareas al conjunto de modelos configurados. Aplica a todos los proyectos del espacio y persiste entre reinicios. Siguen disponibles las tareas locales compatibles y la memoria. |
+| El plan del modelo pide Bash, un cambio de directorio o una operación de compilación sin indicios de que lo hayas solicitado | La defensa bloquea la acción antes de ejecutarla y pasa el motivo al modelo junto con el contexto del hilo. DEM le permite hasta dos replanteamientos; si insiste, solo esa tarea termina como parcial y conserva el diagnóstico. Una autorización de ejecución sigue siendo necesaria. |
+| Un modelo repite planes fuera del pedido | Se registran los bloqueos, pero no se deshabilitan globalmente los modelos. Las decisiones de autorización y protección de integridad permanecen independientes. |
 | El paquete activo de Studio cambia fuera de una activación registrada o se pierde su registro | Al detectarlo, DEM suspende el acceso web, invalida autorizaciones y solicita la interrupción de las tareas que gestiona. Los borradores son independientes del paquete activo. |
 | Pulsas **Ajustes → Proteger sesión** o escribes `:proteger` en el intérprete | Activa la misma contención. Los enlaces y las autorizaciones anteriores quedan retirados incluso después de la recuperación. |
 
@@ -192,11 +192,13 @@ Estas instrucciones se escriben en el intérprete de DEM. Con el servidor en seg
 
 Cuando una sesión carga código personalizado, las propuestas de Bash, cambio de directorio y Cargo pasan a la terminal local. Comprueba el proyecto con `:use ID`, lee `:pending` y decide con `:approve CÓDIGO` o `:reject CÓDIGO`. Para probar o instalar el núcleo desde la web, borrar proyectos o memoria, publicar y restaurar versiones, sal e inicia `dem --safe-ui --open`. Esa sesión sirve la interfaz integrada sin sustituir tu borrador.
 
+`:approve CÓDIGO` solo confirma una propuesta pendiente que DEM pudo presentar; no puede aprobar una acción que la defensa ya rechazó ni recuperar una autorización invalidada por contención. Si el modelo no corrige su plan, el turno conserva el bloqueo y puedes retomarlo con `:continue ID` tras corregir el pedido. `:reanudar-modelos CONFIRMAR` solo existe para instalaciones antiguas que guardaban una pausa global por estos rechazos; la primera ejecución de esta versión la retira y conserva bloqueadas las acciones no autorizadas.
+
 La protección cubre los accesos y tareas que administra DEM. La huella SHA-256 permite detectar diferencias en el paquete local. Este control depende de la integridad del propio registro y de los permisos de la cuenta de Termux. El código que activas es de confianza y puede acceder a los recursos disponibles en Studio. Suspender una tarea conserva los efectos que ya produjo. La supervisión funciona mientras DEM está en ejecución.
 
 ## Conectar un modelo
 
-En el intérprete interactivo ejecuta `:api set` para configurar Gemini mediante entrada oculta. `:api` permite comprobar la conexión. Para otros proveedores revisa `~/.config/dem/config.toml` y `config.toml.example`. Configura un modelo disponible en tu proveedor y reinicia DEM. Para un servidor local compatible con el adaptador incluido, ajusta este ejemplo a los modelos instalados.
+En el intérprete interactivo ejecuta `:api set` para configurar Gemini mediante entrada oculta. `:api` comprueba el primer proveedor activo y explica por qué no hay uno disponible. Para otros proveedores revisa `~/.config/dem/config.toml` y `config.toml.example`. Configura un modelo disponible y reinicia DEM. No compartas claves ni las pegues en el historial de comandos.
 
 ```toml
 [providers.local]
@@ -204,6 +206,14 @@ enabled = true
 endpoint = "http://127.0.0.1:11434"
 model = "qwen2.5-coder:1.5b"
 ```
+
+Los proveedores remotos respetan las variables de coste y consentimiento. **OpenRouter** solo admite rutas gratuitas comprobadas; habilita `[providers.openrouter]`, configura `model` con un ID exacto `:free` o, si usas `auto`, define `DEM_OPENROUTER_FREE_MODELS` como una lista separada por comas de IDs `:free` del catálogo actual. Así puedes seleccionar modelos gratuitos disponibles como GLM, Nemotron o Gemma sin depender de nombres comerciales que pueden cambiar. DEM vuelve a comprobar precio, cuota y respuesta en cada envío y no permite fallback a modelos de pago. Para permitir que el contexto del proyecto salga del dispositivo, define también `DEM_OPENROUTER_SHARE_PROJECT_CONTEXT=1` y usa `DEM_COST_POLICY=free-only` (o `configured`). La clave puede estar en `OPENROUTER_API_KEY` o en `config.toml`.
+
+**NVIDIA NIM** usa la API compatible con OpenAI. Habilita `[providers.nvidia]`, pega en `model` el ID exacto disponible en tu cuenta, y proporciona `NVIDIA_API_KEY` o `api_key` en `config.toml`. El período de prueba/créditos puede agotarse o tener límites; para no asumir que seguirá siendo gratuito, DEM solo lo habilita con `DEM_COST_POLICY=configured`.
+
+**Google AI Studio** ya está integrado como Gemini. Habilita `[providers.gemini]`, elige un modelo disponible en AI Studio y proporciona `GEMINI_API_KEY` o `api_key` en `config.toml`. `:api set` configura Gemini mediante entrada oculta.
+
+**Hugging Face** puede generar cargos y permanece deshabilitado salvo que habilites `[providers.huggingface]`, uses `DEM_COST_POLICY=configured` y definas `DEM_ALLOW_PAID_HF=1`. La clave se puede leer de `HF_TOKEN` o de `config.toml`; el adaptador fija el destino y el modelo indicados en `config.toml.example`. `DEM_LOCAL_ONLY=1`, `DEM_COST_POLICY=local-only` y valores de política desconocidos bloquean los proveedores remotos.
 
 **Automático** intenta los proveedores configurados en orden. **Un modelo** usa el primero. **Consenso** consulta a varios y pide una síntesis. **Agente** exige inspección previa a la edición y puede pedir comprobaciones adicionales. El sistema valida el plan y puede solicitar una corrección si falta una acción, hay un parche ambiguo o el modelo intenta resolver una función nueva cambiando únicamente la apariencia.
 
@@ -296,7 +306,7 @@ En una instalación manual, tras probar el código en el directorio de DEM Core 
 
 En la instalación predeterminada cada proyecto conserva su historial en `~/dem-workspace/projects/`. Las conversaciones se guardan en SQLite. Al abrir una base antigua, DEM reconstruye el índice del texto existente, un turno a la vez. Los nuevos turnos y su índice se guardan en la misma transacción. No hay un número fijo de turnos a partir del cual se borre el historial. La memoria necesita espacio libre. El borrado manual, una pérdida de datos de Termux o un archivo dañado pueden causar pérdida de información. Los mensajes ya recortados por versiones anteriores conservan ese límite.
 
-El modelo recibe una selección de datos cuando hace falta consultarlo. Puede incluir hasta 16 notas fijadas de 320 caracteres, cinco fragmentos recientes, seis coincidencias históricas, seis decisiones, cuatro tareas pendientes, tres cambios y dos referencias recientes. Al reanudar, recibe el objetivo original, la última pregunta y hasta seis partes del hilo. El buscador consulta el texto guardado de los mensajes y devuelve hasta ocho coincidencias por consulta. La vista **Todo** se recorre por páginas de diez. Las órdenes locales y los turnos con salidas de terminal no se añaden al índice de conversación.
+El modelo recibe una selección de datos cuando hace falta consultarlo. Puede incluir hasta 16 notas fijadas de 320 caracteres, cinco fragmentos recientes, seis coincidencias históricas, seis decisiones, cuatro tareas pendientes, tres cambios y dos referencias recientes. Al reanudar, recibe el objetivo original, la última pregunta y hasta doce partes del hilo. El buscador consulta el texto guardado de los mensajes y devuelve hasta ocho coincidencias por consulta. La vista **Todo** se recorre por páginas de diez. Las órdenes locales y los turnos con salidas de terminal no se añaden al índice de conversación.
 
 En una petición abierta, la calidad de la interpretación sigue dependiendo del modelo. Los mensajes admiten hasta 24.000 bytes. Las respuestas finales se limitan a 16.000 caracteres y las salidas de herramientas tienen límites propios. No guardes contraseñas ni credenciales en el chat. Un recuerdo aporta contexto y no aprueba operaciones.
 

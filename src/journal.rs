@@ -496,7 +496,7 @@ pub fn thread(m: &Memory, id: &str, after: i64) -> Result<Value> {
 // Las aclaraciones pueden estar separadas por decenas de consultas de memoria.
 pub fn related(m: &Memory, id: &str) -> Result<Vec<Value>> {
     let db = m.db()?;
-    let mut stmt=db.prepare("SELECT title,detail,state FROM journal WHERE root=(SELECT root FROM journal WHERE id=?1) AND seq<=(SELECT seq FROM journal WHERE id=?1) ORDER BY seq DESC LIMIT 6")?;
+    let mut stmt=db.prepare("SELECT title,detail,state FROM journal WHERE root=(SELECT root FROM journal WHERE id=?1) AND seq<=(SELECT seq FROM journal WHERE id=?1) ORDER BY seq DESC LIMIT 12")?;
     let mut data=stmt.query_map([id],|row|Ok(json!({"mensaje":row.get::<_,String>(0)?,"resultado":row.get::<_,String>(1)?,"estado":row.get::<_,String>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
     data.reverse();
     Ok(data)

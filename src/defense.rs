@@ -184,6 +184,13 @@ pub fn init(root: &Path) -> Result<()> {
             s.save(root)?
         }
     }
+    let mut s = status(root)?;
+    if s.model_hold {
+        s.model_hold = false;
+        s.strikes.clear();
+        s.note("Actualización de defensa: se retiró la pausa global por propuestas fuera de alcance. Las operaciones no autorizadas siguen bloqueadas.");
+        s.save(root)?;
+    }
     if !existed {
         _lock.0.set_len(1)?;
     }
@@ -269,16 +276,9 @@ pub fn reject_scope(root: &Path, generation: &str) -> Result<()> {
     let _lock = lock(root)?;
     let mut s = status(root)?;
     s.check_model(generation)?;
-    let t = now();
-    s.strikes.retain(|at| t.saturating_sub(*at) < 120);
-    s.strikes.push(t);
-    s.note("Solicitud de terminal fuera de alcance bloqueada.");
-    if s.strikes.len() >= 3 {
-        s.model_hold = true;
-        s.note("Pausa automática del acceso a los modelos.");
-    }
+    s.note("La defensa bloqueó una operación de terminal fuera del pedido y solicitó al modelo replantear la tarea.");
     s.save(root)?;
-    s.check_model(generation)
+    s.check(generation)
 }
 pub fn resume_models(root: &Path) -> Result<()> {
     let _lock = lock(root)?;

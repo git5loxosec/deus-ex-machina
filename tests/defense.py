@@ -24,12 +24,21 @@ def start():
             return json.loads(err.read())
     return app,url,api
 hits=[]
+requests=[]
 class Sim(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_POST(self):
         hits.append(1)
-        self.rfile.read(int(self.headers['Content-Length']))
-        data=json.dumps({'response':json.dumps(dict(answer='Simulación',actions=[dict(tool='run_shell',command='pwd')]))}).encode()
+        request=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        prompt=json.loads(request['prompt'])
+        requests.append(prompt)
+        plan=dict(answer='Simulación',actions=[dict(tool='run_shell',command='pwd')])
+        if not self.server.stubborn:
+            if prompt.get('ajuste'):
+                plan=dict(answer='',goal='Leer la página',actions=[dict(tool='read_file',path='index.html')])
+            elif any(item['tool']=='read_file' for item in prompt.get('resultados_recientes',[])):
+                plan=dict(answer='Contenido leído con contexto conservado',goal='Resumen de la página',actions=[])
+        data=json.dumps({'response':json.dumps(plan)}).encode()
         self.send_response(200);self.send_header('Content-Type','application/json')
         self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
 def last(project='principal'):
@@ -97,18 +106,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (projects/'dem-studio/studio.css').exists() and base.read_text()=='Contenido del usuario'
     print('OK · Cambio de integridad, resguardo y aprobación de Bash en Termux.',flush=True)
     server=ThreadingHTTPServer(('127.0.0.1',0),Sim)
+    server.stubborn=False
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         (Path(tmp)/'cfg/dem/config.toml').write_text(f'[providers.local]\nenabled=true\nmodel="prueba"\nendpoint="http://127.0.0.1:{server.server_port}"\n')
-        reply=cli('Resume el contenido de mi página',yes=False)
-        assert 'fuera de la tarea' in reply and not last()['ticket'],reply
-        print('OK · Se bloqueó la solicitud de Bash fuera de alcance del proveedor simulado.',flush=True)
-        assert 'fuera de la tarea' in cli('Resume mi página',yes=False)
-        assert 'Modelos en pausa' in cli('Resume mi página otra vez',yes=False)
-        assert 'Modelos en pausa' in cli(':defensa') and len(hits)==3,hits
-        assert 'Modelos en pausa' in cli('Describe los archivos',yes=False) and len(hits)==3
+        cli('Resume el contenido de mi página')
+        assert last()['status']=='done' and last()['reply']=='Contenido leído con contexto conservado',last()
+        assert len(hits)==3 and 'defensa local bloqueó' in requests[1]['ajuste'].lower(),requests
+        assert any(step['tool']=='defense' and step['state']=='blocked' for step in last()['steps'])
+        assert 'Contenido del usuario' in requests[2]['resultados_recientes'][0]['output'],requests[2]
+        print('OK · El modelo incorpora el bloqueo, conserva el hilo y replantea con una lectura local.',flush=True)
+        server.stubborn=True
+        for query, expected in [('Resume mi página',6),('Resume mi página otra vez',9),('Describe los archivos',12)]:
+            cli(query)
+            assert len(hits)==expected and last()['status']=='partial',last()
+            assert sum(step['tool']=='defense' for step in last()['steps'])==3,last()['steps']
+        assert 'Modelos en pausa' not in cli(':defensa') and len(hits)==12,hits
+        cli(':new aprobacion')
+        approval=ticket(cli(':run pwd','aprobacion'))
+        assert 'exit=0' in cli(':approve '+approval,'aprobacion') and len(hits)==12
         assert 'Conservar mis notas' in cli(':memory')
-        cli(':reanudar-modelos CONFIRMAR')
-        assert 'fuera de la tarea' in cli('Resume mi página',yes=False) and len(hits)==4
-        print('OK · Pausa automática persistente, cuarta petición sin red, memoria local y reanudación.',flush=True)
+        server.stubborn=False
+        cli('Resume el contenido de mi página otra vez')
+        assert len(hits)==15 and last()['status']=='done'
+        print('OK · Los intentos bloqueados no pausan globalmente los modelos ni las aprobaciones locales.',flush=True)
     finally:server.shutdown();server.server_close()

@@ -32,6 +32,8 @@ A project can outlast hundreds of conversations. If a build fails today, tomorro
 
 Inspect files, plan tasks and run commands with the permissions of the current process. Edit Studio components and restore a previous revision. Index books in the [study library](docs/ESTUDIO.md). Try the experimental [MCP client](docs/MCP.md) with a configured local filesystem server. [External plugins](docs/PLUGINS.md) require configuration and may use the network. Continuous background activity and general self-improvement remain research goals.
 
+DEM supports configurable local and remote providers: OpenRouter, Hugging Face, NVIDIA NIM, and Google AI Studio (Gemini). Free routes, project-context consent, and cost policy are checked separately; see the [provider setup guide](docs/GUIA.md#conectar-un-modelo) before enabling an API.
+
 ## Install V42 in Termux
 
 Use Android ARM64 without root, matching Termux and Termux:API apps and about 1.4 GB of free space. This command downloads the public beta, verifies its SHA-256 and opens Studio. Keep the original ZIP filename for the installer. Start with a test project and keep the session URL private.
