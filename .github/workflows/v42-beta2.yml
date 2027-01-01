@@ -1,0 +1,49 @@
+name: DEM V42 Beta 2 · Android ARM64
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare Android NDK
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Build ARM64 binary
+        run: |
+          rustup target add aarch64-linux-android
+          python3 -B scripts/probar_paquete.py
+          python3 -B scripts/empaquetar.py --sin-android
+          bash scripts/build-android.sh
+      - name: Download the verified V42 Beta 1 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v42-beta.1 \
+            --repo git5loxosec/deus-ex-machina \
+            --pattern DEM42-Beta-Privada-1.zip \
+            --dir "$RUNNER_TEMP"
+      - name: Package the V42 Beta 2 candidate
+        run: |
+          python3 -B scripts/package_v42_beta2.py \
+            --base "$RUNNER_TEMP/DEM42-Beta-Privada-1.zip" \
+            --sources dist/DEM-v2.0.0-GitHub.zip \
+            --binary bin/android-arm64/dem \
+            --output dist/DEM42-Beta-Privada-2.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEM42-Beta-Privada-2-candidate
+          path: |
+            dist/DEM42-Beta-Privada-2.zip
+            dist/DEM42-Beta-Privada-2.zip.sha256
+          compression-level: 0
+          retention-days: 14

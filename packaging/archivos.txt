@@ -8,6 +8,7 @@
 .github/workflows/compatibilidad.yml
 .github/workflows/hce.yml
 .github/workflows/regresion.yml
+.github/workflows/v42-beta2.yml
 .github/workflows/verificar.yml
 .gitignore
 CHANGELOG.md
@@ -157,6 +158,7 @@ scripts/package38.py
 scripts/package39.py
 scripts/package40.py
 scripts/package41.py
+scripts/package_v42_beta2.py
 scripts/probar_arm64.sh
 scripts/probar_paquete.py
 scripts/probar_plan_android.py

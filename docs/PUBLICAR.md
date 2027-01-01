@@ -60,6 +60,12 @@ git rev-parse HEAD
 
 Para validar solo el repositorio y las pruebas puedes usar `python3 -B scripts/empaquetar.py --sin-android`. El flujo **DEM CI** también genera Android al ejecutarlo manualmente o al subir una etiqueta de versión. Los archivos quedan disponibles para revisión en Actions.
 
+## Preparar V42 Beta 2
+
+El flujo manual **DEM V42 Beta 2 · Android ARM64** compila el ejecutable en GitHub Actions, verifica el paquete de fuentes, parte del ZIP publicado de Beta 1 y adjunta las fuentes actuales. El resultado `DEM42-Beta-Privada-2-candidate` es un artefacto temporal de Actions, disponible durante 14 días; no crea una etiqueta ni una publicación de GitHub. Comprueba el ZIP y su archivo `.sha256` antes de considerar una publicación.
+
+Este candidato no se prueba en un dispositivo físico. La instalación, la actualización desde Beta 1 y la conservación de proyectos existentes quedan pendientes de esa prueba; no presentes el artefacto como una versión probada o publicada. Para publicarlo más adelante, usa una nueva etiqueta beta, conserva Beta 1 y v2.0.0, y declara expresamente que falta la validación física.
+
 | Archivo | Contenido |
 | --- | --- |
 | `DEM-v2.0.0-Termux-Android.zip` | Ejecutable Android ARM64, instalador con respaldo, manual y fuentes integradas |
