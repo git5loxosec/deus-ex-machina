@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 import empaquetar as pkg
 import empaquetar_ensayo as trial
+import package_v42_beta2 as beta2
 from unittest.mock import patch
 
 
@@ -64,6 +65,73 @@ class Publicacion(unittest.TestCase):
         beta_asset = f'{pkg.REPO}/releases/download/v42-beta.1/DEM42-Beta-Privada-1.zip'
         self.assertIn(beta_asset, self.readme)
         pkg.check_readme(self.readme)
+
+    def test_empaqueta_beta2_con_fuentes_y_manifiestos_actualizados(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            base_path = work/'beta1.zip'
+            source_path = work/'sources.zip'
+            binary_path = work/'dem'
+            output_path = work/'beta2.zip'
+            old_binary = b'previous executable'
+            lib = b'onnx runtime'
+            model = b'local model'
+            old_dem_hash = beta2.digest(old_binary)
+            lib_hash = beta2.digest(lib)
+            old_launcher = (
+                f"'{old_dem_hash}  dem' '{lib_hash}  libonnxruntime.so'"
+            ).encode()
+            old_manifest = (
+                f'{old_dem_hash}  dem\n{beta2.digest(old_launcher)}  abrir.sh\n'
+                f'{lib_hash}  libonnxruntime.so\n{beta2.digest(model)}  models/model.bin\n'
+            ).encode()
+            old_manifest_hash = beta2.digest(old_manifest)
+            old_open_hash = beta2.digest(old_launcher)
+            old_installer = (
+                f'DEM42-Beta-Privada-1.zip {old_manifest_hash} {old_open_hash} '
+                'Revisa DEM42-Beta-Privada-1.zip.'
+            ).encode()
+            with ZipFile(base_path, 'w') as archive:
+                for name, data in {
+                    'dem': old_binary,
+                    'abrir.sh': old_launcher,
+                    'iniciar.sh': old_installer,
+                    'SHA256SUMS': old_manifest,
+                    'libonnxruntime.so': lib,
+                    'models/model.bin': model,
+                }.items():
+                    archive.writestr(name, data)
+            source_files = {'README.md': b'current DEM source'}
+            source_manifest = ''.join(
+                f'{beta2.digest(data)}  ./{name}\n'
+                for name, data in sorted(source_files.items())
+            ).encode()
+            with ZipFile(source_path, 'w') as archive:
+                for name, data in source_files.items():
+                    archive.writestr(name, data)
+                archive.writestr('SHA256SUMS.txt', source_manifest)
+            binary = bytearray(64)
+            binary[:6] = b'\x7fELF\x02\x01'
+            binary[18:20] = (183).to_bytes(2, 'little')
+            binary.extend(b'/system/bin/linker64\x00candidate')
+            binary_path.write_bytes(binary)
+
+            beta2.make_package(
+                base_path, source_path, binary_path, output_path,
+                expected_base_sha256=beta2.file_digest(base_path),
+                expected_manifest_sha256=None,
+            )
+
+            with ZipFile(output_path) as archive:
+                self.assertEqual(archive.read('dem'), bytes(binary))
+                self.assertEqual(archive.read('codigo/README.md'), source_files['README.md'])
+                installer = archive.read('iniciar.sh')
+                self.assertIn(b'DEM42-Beta-Privada-2.zip', installer)
+                self.assertNotIn(b'DEM42-Beta-Privada-1.zip', installer)
+                self.assertIn(b'Revisa DEM42-Beta-Privada-2.zip.', installer)
+                self.assertIn(beta2.digest(archive.read('SHA256SUMS')).encode(),
+                              installer)
+            self.assertTrue(Path(f'{output_path}.sha256').is_file())
 
     def test_version_incoherente(self):
         with self.assertRaises(ValueError):
